@@ -1,0 +1,394 @@
+{
+ "theme": "wpdev",
+ "deck": "Pengembangan Tema & Plugin WordPress",
+ "kicker": "KELAS",
+ "subtitle": "Hooks, block theme, plugin, CPT, keamanan, REST API, dan blok Gutenberg",
+ "slides": [
+  {
+   "title": "Pengembangan Tema & Plugin WordPress"
+  },
+  {
+   "title": "Dari pengguna ke pengembang",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Pengguna merakit situs dari tema dan plugin yang sudah ada",
+    "Pengembang menulis tema dan plugin sendiri dengan PHP, HTML, dan JS",
+    "Aturan emas: jangan pernah menyunting file inti WordPress",
+    "Semua kode kustom tinggal di wp-content",
+    "Versi stabil Desember 2026: WordPress 7.1.x, PHP 8.3+ disarankan"
+   ]
+  },
+  {
+   "title": "Pilihan lingkungan lokal",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Playground CLI: WordPress di WebAssembly, cukup Node.js",
+    "wp-env: paket resmi Gutenberg, bawaan pakai Docker",
+    "WordPress Studio: aplikasi desktop berbasis Playground",
+    "LocalWP: aplikasi desktop dari WP Engine, gratis",
+    "wp-now sudah usang, gantinya Playground CLI"
+   ],
+   "note": "Mesin pas-pasan? Mulai dari Playground CLI, tanpa Docker."
+  },
+  {
+   "title": "Menjalankan situs lokal",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Playground CLI: jalankan dari folder plugin, otomatis di-mount",
+    "Port bawaan Playground 9400, wp-env 8888",
+    "Login wp-env: admin / password"
+   ],
+   "code": "# di folder plugin atau tema\ncd testimoni-pelanggan\nnpx @wp-playground/cli@latest start\n\n# atau dengan wp-env (butuh Docker)\nnpm -g i @wordpress/env\nwp-env start     # http://localhost:8888\nwp-env stop"
+  },
+  {
+   "title": "Struktur folder WordPress",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Core: wp-admin dan wp-includes, ditimpa setiap update",
+    "wp-config.php: koneksi database dan kunci keamanan",
+    "wp-content: tema, plugin, dan unggahan milikmu"
+   ],
+   "code": "wordpress/\n├── wp-admin/          (core)\n├── wp-includes/       (core)\n├── wp-config.php\n└── wp-content/\n    ├── themes/\n    ├── plugins/\n    ├── mu-plugins/\n    └── uploads/"
+  },
+  {
+   "title": "Perjalanan satu request",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "index.php memuat wp-blog-header.php",
+    "wp-load dan wp-config menyambung ke database",
+    "wp-settings memuat plugin, lalu tema (functions.php)",
+    "WP membaca URL, menjalankan query utama, memilih template",
+    "Di sepanjang jalan, ratusan hook memberi kesempatan kodemu ikut"
+   ]
+  },
+  {
+   "title": "Template Hierarchy",
+   "kicker": "TEMPLATE",
+   "bullets": [
+    "WordPress memilih file template paling spesifik yang ada",
+    "Block theme: .html di templates/, classic: .php di akar tema",
+    "index selalu jadi cadangan terakhir"
+   ],
+   "code": "Post tunggal  : single-post-{slug} > single-post\n                > single > singular > index\nCPT tunggal   : single-{type}-{slug} > single-{type}\n                > single > singular > index\nArsip CPT     : archive-{type} > archive > index\nKategori      : category-{slug} > category-{id}\n                > category > archive > index\nHalaman       : page-{slug} > page-{id} > page\n                > singular > index"
+  },
+  {
+   "title": "The Loop",
+   "kicker": "TEMPLATE",
+   "bullets": [
+    "Mengulang post hasil query utama",
+    "the_post() menyiapkan data global untuk template tag",
+    "Block theme memakai blok Query Loop untuk hal yang sama"
+   ],
+   "code": "<?php if ( have_posts() ) : ?>\n  <?php while ( have_posts() ) : the_post(); ?>\n    <h2><?php the_title(); ?></h2>\n    <?php the_content(); ?>\n  <?php endwhile; ?>\n<?php else : ?>\n  <p>Belum ada tulisan.</p>\n<?php endif; ?>"
+  },
+  {
+   "title": "Template tag dan conditional tag",
+   "kicker": "TEMPLATE",
+   "bullets": [
+    "the_title(), the_permalink(), the_excerpt() langsung mencetak",
+    "get_the_title() dan kawan-kawan mengembalikan nilai",
+    "is_single(), is_page(), is_front_page(), is_archive() untuk percabangan",
+    "Conditional tag baru akurat setelah query utama dijalankan"
+   ]
+  },
+  {
+   "title": "Action vs filter",
+   "kicker": "HOOKS",
+   "bullets": [
+    "Hook: titik kait tempat WordPress memanggil kodemu",
+    "Action: lakukan sesuatu (cetak, simpan, daftar), tanpa return",
+    "Filter: terima nilai, ubah, lalu wajib return",
+    "Pasang dengan add_action / add_filter",
+    "Picu dengan do_action / apply_filters"
+   ]
+  },
+  {
+   "title": "Prioritas dan urutan",
+   "kicker": "HOOKS",
+   "bullets": [
+    "Prioritas bawaan 10, angka kecil jalan lebih dulu",
+    "Prioritas sama: urut sesuai waktu didaftarkan",
+    "Filter berantai: hasil satu callback jadi input berikutnya"
+   ],
+   "code": "<?php\nadd_filter( 'the_title', 'tambah_bintang', 20 );\nadd_filter( 'the_title', 'huruf_besar' );   // 10\nadd_filter( 'the_title', 'pangkas', 5 );\n\n// urutan: pangkas (5) > huruf_besar (10)\n//         > tambah_bintang (20)"
+  },
+  {
+   "title": "Argumen dan accepted_args",
+   "kicker": "HOOKS",
+   "bullets": [
+    "Argumen ke-4 add_filter: jumlah argumen yang diterima",
+    "Bawaan 1, jadi callback hanya dapat nilai pertama",
+    "do_action tanpa argumen tetap mengirim string kosong"
+   ],
+   "code": "<?php\nadd_filter( 'the_content', 'tp_tanda', 10, 2 );\n\nfunction tp_tanda( $isi, $extra ) {\n    return $isi . ' ' . $extra;\n}\n\napply_filters( 'the_content', 'Halo', 'dunia' );\n// 'Halo dunia'"
+  },
+  {
+   "title": "remove_action dan hook buatanmu",
+   "kicker": "HOOKS",
+   "bullets": [
+    "remove_action/remove_filter harus sama callback dan prioritasnya",
+    "Lepas setelah hook dipasang, mis. di after_setup_theme",
+    "Buat hook sendiri agar plugin bisa diperluas orang lain",
+    "Beri prefix: tp_sebelum_simpan, bukan sebelum_simpan"
+   ],
+   "code": "<?php\nremove_action( 'wp_head', 'wp_generator' );\n\n$html = apply_filters( 'tp_testimoni_html', $html, $post );\ndo_action( 'tp_setelah_simpan', $post_id );"
+  },
+  {
+   "title": "Child theme",
+   "kicker": "TEMA",
+   "bullets": [
+    "Mewarisi tema induk, aman dari update",
+    "style.css wajib punya header Template: folder-induk",
+    "functions.php anak dimuat sebelum milik induk",
+    "get_stylesheet_directory = anak, get_template_directory = induk"
+   ],
+   "code": "/*\nTheme Name: Toko Kue Child\nTemplate:   twentytwentyfive\nVersion:    1.0.0\nText Domain: toko-kue-child\n*/"
+  },
+  {
+   "title": "Anatomi block theme",
+   "kicker": "TEMA",
+   "bullets": [
+    "Minimal: style.css dan templates/index.html",
+    "theme.json mengatur warna, font, jarak, dan layout",
+    "Pattern di patterns/ terdaftar otomatis"
+   ],
+   "code": "toko-kue/\n├── style.css\n├── theme.json\n├── functions.php\n├── templates/\n│   ├── index.html\n│   └── single.html\n├── parts/\n│   ├── header.html\n│   └── footer.html\n└── patterns/\n    └── hero.php"
+  },
+  {
+   "title": "theme.json versi 3",
+   "kicker": "TEMA",
+   "bullets": [
+    "Skema versi 3 berlaku sejak WordPress 6.6",
+    "$schema memberi autocomplete di editor kode",
+    "Preset jadi variabel CSS: --wp--preset--color--matcha"
+   ],
+   "code": "{\n  \"$schema\": \"https://schemas.wp.org/trunk/theme.json\",\n  \"version\": 3,\n  \"settings\": {\n    \"color\": { \"palette\": [\n      { \"slug\": \"matcha\", \"color\": \"#9ECE6A\", \"name\": \"Matcha\" }\n    ] },\n    \"layout\": { \"contentSize\": \"720px\" }\n  },\n  \"styles\": { \"color\": { \"background\": \"#FFFFFF\" } }\n}"
+  },
+  {
+   "title": "Templates, parts, patterns",
+   "kicker": "TEMA",
+   "bullets": [
+    "Template dan part ditulis sebagai markup blok HTML",
+    "Blok template-part memanggil isi folder parts/",
+    "Pattern: file PHP dengan header Title dan Slug"
+   ],
+   "code": "<!-- wp:template-part {\"slug\":\"header\"} /-->\n<!-- wp:query {\"query\":{\"postType\":\"post\"}} -->\n  <!-- wp:post-template -->\n    <!-- wp:post-title {\"isLink\":true} /-->\n  <!-- /wp:post-template -->\n<!-- /wp:query -->\n<!-- wp:template-part {\"slug\":\"footer\"} /-->"
+  },
+  {
+   "title": "functions.php: enqueue dan supports",
+   "kicker": "TEMA",
+   "bullets": [
+    "Jangan tulis <link> atau <script> manual di template",
+    "Daftarkan aset di hook wp_enqueue_scripts",
+    "Block theme otomatis menyalakan banyak theme support"
+   ],
+   "code": "<?php\nadd_action( 'wp_enqueue_scripts', function () {\n    wp_enqueue_style( 'tk-utama',\n        get_stylesheet_uri(), [], '1.0.0' );\n    wp_enqueue_script( 'tk-menu',\n        get_theme_file_uri( 'js/menu.js' ), [], '1.0.0',\n        [ 'strategy' => 'defer', 'in_footer' => true ] );\n} );"
+  },
+  {
+   "title": "Plugin pertama",
+   "kicker": "PLUGIN",
+   "bullets": [
+    "Satu folder di wp-content/plugins, satu file utama",
+    "Header Plugin Name wajib, sisanya disarankan",
+    "Cegah akses langsung dengan cek ABSPATH"
+   ],
+   "code": "<?php\n/**\n * Plugin Name: Testimoni Pelanggan\n * Description: Kumpulkan dan tampilkan testimoni.\n * Version:     1.0.0\n * Requires at least: 6.6\n * Requires PHP: 8.1\n * License:     GPL-2.0-or-later\n * Text Domain: testimoni-pelanggan\n */\ndefined( 'ABSPATH' ) || exit;"
+  },
+  {
+   "title": "Aktivasi, deaktivasi, uninstall",
+   "kicker": "PLUGIN",
+   "bullets": [
+    "Aktivasi: siapkan opsi, daftarkan CPT, flush rewrite",
+    "Deaktivasi: bersihkan cron dan rewrite, jangan hapus data",
+    "Uninstall: hapus data, lewat uninstall.php"
+   ],
+   "code": "<?php\nregister_activation_hook( __FILE__, 'tp_aktif' );\nregister_deactivation_hook( __FILE__, 'tp_nonaktif' );\n\nfunction tp_aktif() {\n    tp_daftar_cpt();\n    flush_rewrite_rules();\n}\nfunction tp_nonaktif() { flush_rewrite_rules(); }\n// uninstall.php\ndefined( 'WP_UNINSTALL_PLUGIN' ) || exit;\ndelete_option( 'tp_pengaturan' );"
+  },
+  {
+   "title": "Prefix dan susunan plugin",
+   "kicker": "PLUGIN",
+   "bullets": [
+    "Semua fungsi, opsi, dan hook diberi prefix unik (tp_)",
+    "Atau bungkus dalam namespace / class",
+    "Pisah file: includes/, admin/, assets/",
+    "File utama hanya memuat dan memasang hook"
+   ]
+  },
+  {
+   "title": "Shortcode",
+   "kicker": "PLUGIN",
+   "bullets": [
+    "Didaftarkan di init dengan add_shortcode",
+    "Callback dapat $atts, $content, $tag",
+    "Selalu return string, jangan echo",
+    "shortcode_atts mengisi default dan membuang atribut asing"
+   ],
+   "code": "<?php\nadd_shortcode( 'jam_buka', function ( $atts ) {\n    $a = shortcode_atts(\n        [ 'hari' => 'Senin-Sabtu' ], $atts, 'jam_buka' );\n    return '<p>' . esc_html( $a['hari'] )\n        . ', 08.00-17.00</p>';\n} );\n// [jam_buka hari=\"Setiap hari\"]"
+  },
+  {
+   "title": "Custom post type",
+   "kicker": "DATA",
+   "bullets": [
+    "Jenis konten baru di luar post dan page",
+    "Kunci maksimal 20 karakter, huruf kecil",
+    "show_in_rest true agar bisa memakai Block Editor",
+    "Daftarkan di hook init"
+   ],
+   "code": "<?php\nadd_action( 'init', 'tp_daftar_cpt' );\nfunction tp_daftar_cpt() {\n    register_post_type( 'testimoni', [\n        'label'        => 'Testimoni',\n        'public'       => true,\n        'show_in_rest' => true,\n        'has_archive'  => true,\n        'supports'     => [ 'title', 'editor' ],\n    ] );\n}"
+  },
+  {
+   "title": "Taxonomy kustom",
+   "kicker": "DATA",
+   "bullets": [
+    "Pengelompokan seperti kategori atau tag, tapi milikmu",
+    "hierarchical true mirip kategori, false mirip tag",
+    "Hubungkan ke satu atau beberapa post type"
+   ],
+   "code": "<?php\nadd_action( 'init', function () {\n    register_taxonomy( 'produk_kue', [ 'testimoni' ], [\n        'label'        => 'Produk',\n        'hierarchical' => true,\n        'show_in_rest' => true,\n    ] );\n} );"
+  },
+  {
+   "title": "WP_Query",
+   "kicker": "DATA",
+   "bullets": [
+    "Query kustom tanpa mengganggu query utama",
+    "Selesai loop: panggil wp_reset_postdata()",
+    "Ubah query utama lewat pre_get_posts, bukan query_posts"
+   ],
+   "code": "<?php\n$q = new WP_Query( [\n    'post_type'      => 'testimoni',\n    'posts_per_page' => 3,\n    'orderby'        => 'date',\n    'order'          => 'DESC',\n] );\nwhile ( $q->have_posts() ) {\n    $q->the_post();\n    the_title( '<h3>', '</h3>' );\n}\nwp_reset_postdata();"
+  },
+  {
+   "title": "Post meta dan meta_query",
+   "kicker": "DATA",
+   "bullets": [
+    "Data tambahan per post: get/update/delete_post_meta",
+    "Argumen ketiga true: ambil satu nilai, bukan array",
+    "meta_query menyaring post berdasarkan meta"
+   ],
+   "code": "<?php\nupdate_post_meta( $id, 'tp_rating', 5 );\n$r = get_post_meta( $id, 'tp_rating', true );\n\nnew WP_Query( [\n    'post_type'  => 'testimoni',\n    'meta_query' => [ [\n        'key' => 'tp_rating', 'value' => 4,\n        'compare' => '>=', 'type' => 'NUMERIC',\n    ] ],\n] );"
+  },
+  {
+   "title": "Halaman admin dan Settings API",
+   "kicker": "ADMIN & KEAMANAN",
+   "bullets": [
+    "add_options_page di hook admin_menu",
+    "register_setting dengan sanitize_callback di admin_init",
+    "Form dikirim ke options.php, WordPress yang menyimpan"
+   ],
+   "code": "<?php\nadd_action( 'admin_init', function () {\n    register_setting( 'tp_grup', 'tp_pengaturan', [\n        'sanitize_callback' => 'tp_bersihkan',\n    ] );\n} );\nadd_action( 'admin_menu', function () {\n    add_options_page( 'Testimoni', 'Testimoni',\n        'manage_options', 'tp', 'tp_halaman' );\n} );"
+  },
+  {
+   "title": "Sanitasi masuk, escaping keluar",
+   "kicker": "ADMIN & KEAMANAN",
+   "bullets": [
+    "Sanitize early: bersihkan input sebelum disimpan",
+    "Escape late: amankan tepat saat dicetak",
+    "sanitize_text_field, sanitize_email, absint, sanitize_key",
+    "esc_html, esc_attr, esc_url, wp_kses_post sesuai konteks"
+   ],
+   "note": "Validasi menolak data salah, sanitasi membersihkan, escaping melindungi output."
+  },
+  {
+   "title": "Nonce dan capability",
+   "kicker": "ADMIN & KEAMANAN",
+   "bullets": [
+    "Nonce: bukti form berasal dari halamanmu (anti-CSRF)",
+    "Capability: apakah pengguna ini berhak?",
+    "Keduanya wajib, nonce bukan pengganti cek hak akses"
+   ],
+   "code": "<?php\n// di form\nwp_nonce_field( 'tp_simpan', 'tp_nonce' );\n\n// saat memproses\nif ( ! current_user_can( 'edit_posts' ) ) {\n    wp_die( 'Tidak diizinkan' );\n}\ncheck_admin_referer( 'tp_simpan', 'tp_nonce' );"
+  },
+  {
+   "title": "$wpdb->prepare",
+   "kicker": "ADMIN & KEAMANAN",
+   "bullets": [
+    "Query SQL manual wajib lewat prepare",
+    "Placeholder: %s string, %d integer, %f float, %i identifier",
+    "Jangan sambung input pengguna langsung ke SQL"
+   ],
+   "code": "<?php\nglobal $wpdb;\n$baris = $wpdb->get_results( $wpdb->prepare(\n    \"SELECT post_id FROM {$wpdb->postmeta}\n     WHERE meta_key = %s AND meta_value >= %d\",\n    'tp_rating',\n    4\n) );"
+  },
+  {
+   "title": "REST API: route sendiri",
+   "kicker": "REST & BLOK",
+   "bullets": [
+    "Daftarkan di hook rest_api_init",
+    "Namespace berversi: testimoni/v1",
+    "Alamat: /wp-json/testimoni/v1/items"
+   ],
+   "code": "<?php\nadd_action( 'rest_api_init', function () {\n    register_rest_route( 'testimoni/v1', '/items', [\n        'methods'             => 'GET',\n        'callback'            => 'tp_rest_daftar',\n        'permission_callback' => '__return_true',\n    ] );\n} );"
+  },
+  {
+   "title": "permission_callback dan args",
+   "kicker": "REST & BLOK",
+   "bullets": [
+    "Sejak WP 5.5 wajib ada, tanpa itu muncul notice",
+    "Route publik: '__return_true' secara eksplisit",
+    "Route tulis: cek current_user_can",
+    "args memvalidasi dan membersihkan parameter",
+    "Gagal: kembalikan WP_Error dengan status HTTP"
+   ]
+  },
+  {
+   "title": "Blok dengan block.json",
+   "kicker": "REST & BLOK",
+   "bullets": [
+    "block.json: identitas blok, atribut, dan file aset",
+    "apiVersion 3 adalah versi terbaru",
+    "Daftarkan di PHP: register_block_type( folder build )"
+   ],
+   "code": "{\n  \"$schema\": \"https://schemas.wp.org/trunk/block.json\",\n  \"apiVersion\": 3,\n  \"name\": \"testimoni/daftar\",\n  \"title\": \"Daftar Testimoni\",\n  \"category\": \"widgets\",\n  \"attributes\": { \"jumlah\": { \"type\": \"number\", \"default\": 3 } },\n  \"editorScript\": \"file:./index.js\",\n  \"render\": \"file:./render.php\"\n}"
+  },
+  {
+   "title": "@wordpress/scripts",
+   "kicker": "REST & BLOK",
+   "bullets": [
+    "create-block menyiapkan kerangka plugin blok",
+    "npm start: build otomatis saat file berubah",
+    "npm run build: hasil siap rilis di folder build/",
+    "Blok dinamis memakai render.php, blok statis memakai save()"
+   ],
+   "code": "npx @wordpress/create-block@latest daftar-testimoni\ncd daftar-testimoni\nnpm start          # mode pengembangan\nnpm run build      # versi produksi"
+  },
+  {
+   "title": "Internasionalisasi (i18n)",
+   "kicker": "RILIS",
+   "bullets": [
+    "Bungkus teks: __(), _e(), esc_html__(), _n()",
+    "Text domain = slug plugin, tulis sebagai string literal",
+    "Placeholder lewat sprintf plus komentar translators"
+   ],
+   "code": "<?php\nprintf(\n    /* translators: %d: jumlah testimoni */\n    _n( '%d testimoni', '%d testimoni', $n,\n        'testimoni-pelanggan' ),\n    $n\n);\necho esc_html__( 'Belum ada testimoni.',\n    'testimoni-pelanggan' );"
+  },
+  {
+   "title": "Standar coding dan Plugin Check",
+   "kicker": "RILIS",
+   "bullets": [
+    "WPCS: aturan PHP_CodeSniffer untuk gaya dan keamanan WordPress",
+    "Jalankan phpcs --standard=WordPress di CI",
+    "Plugin Check (PCP) memeriksa syarat direktori plugin",
+    "Spasi dalam kurung, Yoda condition, nama snake_case"
+   ]
+  },
+  {
+   "title": "Rilis ke direktori plugin",
+   "kicker": "RILIS",
+   "bullets": [
+    "Lisensi wajib kompatibel GPL",
+    "readme.txt: Stable tag, Tested up to, Requires PHP",
+    "Setelah disetujui, kode dikirim lewat SVN"
+   ],
+   "code": "=== Testimoni Pelanggan ===\nContributors: namamu\nTags: testimonial, review\nRequires at least: 6.6\nTested up to: 7.1\nRequires PHP: 8.1\nStable tag: 1.0.0\nLicense: GPLv2 or later"
+  },
+  {
+   "title": "Proyek: plugin Testimoni Pelanggan",
+   "kicker": "PROYEK",
+   "bullets": [
+    "CPT testimoni dengan meta rating",
+    "Shortcode [testimoni] dengan escaping",
+    "Filter tp_testimoni_html agar bisa diperluas",
+    "Route REST GET dan POST dengan permission_callback",
+    "Diuji dengan shim mini-WordPress"
+   ]
+  }
+ ]
+}
