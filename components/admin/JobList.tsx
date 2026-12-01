@@ -39,7 +39,7 @@ const PROGRESS = { queued: [3, "Langkah 1 dari 3: menunggu giliran"], rendering:
 const pct = (j: Job) => (j.status === "drafting" ? Math.max(j.progress, 10) : PROGRESS[j.status as keyof typeof PROGRESS][0]);
 const RECENT = 6;
 const active = (j: Job) => j.status === "queued" || j.status === "rendering" || j.status === "drafting";
-const when = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
 // What a job means now: a done job whose class is published is history, and a
 // failed job with a later success for the same slug needs no retry.
