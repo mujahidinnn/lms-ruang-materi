@@ -27,8 +27,8 @@ export async function sandboxEngine(p: EnginePayload, load: (src: string) => unk
   if (p.shim) load(`Object.assign(globalThis, (${p.shim})());`);
   const err = load(p.setup) ?? load(p.code);
   if (err !== undefined) return { logs, results: [], error: msg(err) };
-  // Let timers and async renders from the learner's code settle first.
-  if (p.web) await new Promise((r) => setTimeout(r, 50));
+  // Let timers, async renders and awaited requests from the learner's code settle first.
+  await new Promise((r) => setTimeout(r, 50));
 
   const results: EngineResult["results"] = [];
   for (const t of p.tests) {
