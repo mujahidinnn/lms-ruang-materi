@@ -110,7 +110,7 @@ function alurFokus() {
     b += box(x, 120, 250, 170, { r: 18, fill: f }) + `<circle cx="${x + 34}" cy="${154}" r="20" fill="${INK}"/>` + text(x + 34, 162, n, { size: 22, weight: 800, anchor: "middle", fill: "#ffffff" });
     b += text(x + 64, 162, t, { size: 23, weight: 800 }) + text(x + 20, 210, k, { size: 19, weight: 700, mono: true });
     const words = d.split(" "); let l1 = "", l2 = "";
-    for (const w of words) ((l1 + " " + w).length < 24 && !l2 ? (l1 = (l1 + " " + w).trim()) : (l2 = (l2 + " " + w).trim()));
+    for (const w of words) { if ((l1 + " " + w).length < 24 && !l2) l1 = (l1 + " " + w).trim(); else l2 = (l2 + " " + w).trim(); }
     b += text(x + 20, 246, l1, S({ size: 17 })) + text(x + 20, 270, l2, S({ size: 17 }));
     if (i < 3) b += arrow(x + 252, 205, x + 284, 205);
   });

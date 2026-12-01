@@ -4,7 +4,7 @@ import { Globe, Play, RotateCcw } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { EditorLanguage } from "@/components/code/CodeEditor";
 import { useSandbox, type RunResult } from "@/components/code/useSandbox";
-import { primaryButton, secondaryButton } from "@/components/ui/styles";
+import { primaryButton } from "@/components/ui/styles";
 import { splitDocument } from "@/lib/code/playground";
 import type { ExerciseFiles, SandboxKind } from "@/lib/code/sandbox-doc";
 

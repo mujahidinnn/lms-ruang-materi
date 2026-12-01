@@ -22,7 +22,6 @@ const AH = '<marker id="ah" markerWidth="14" markerHeight="14" refX="11" refY="7
 const arrow = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="5" stroke-linecap="round"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""} marker-end="url(#ah)"/>`;
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
-const bar = (x, y, w, h = 14) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${INK}" opacity="0.18"/>`;
 const PINK = "#f4b6c2";
 const mono = (x, y, s, o = {}) => text(x, y, s, { size: 19, weight: 600, mono: true, ...o });
 

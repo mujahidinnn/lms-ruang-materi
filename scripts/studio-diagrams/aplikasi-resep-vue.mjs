@@ -22,11 +22,7 @@ const AH = '<marker id="ah" markerWidth="14" markerHeight="14" refX="11" refY="7
 const arrow = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="5" stroke-linecap="round"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""} marker-end="url(#ah)"/>`;
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
-const bar = (x, y, w, h = 14) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${INK}" opacity="0.18"/>`;
-const btn = (x, y, w, s, fill = INK) => `<rect x="${x}" y="${y}" width="${w}" height="40" rx="10" fill="${fill}"/>` + text(x + w / 2, y + 27, s, { size: 18, weight: 700, anchor: "middle", fill: fill === INK ? "#ffffff" : INK });
-const radio = (x, y, on) => `<circle cx="${x}" cy="${y}" r="10" fill="#ffffff" stroke="${INK}" stroke-width="3"/>` + (on ? `<circle cx="${x}" cy="${y}" r="5" fill="${INK}"/>` : "");
 const OUT = "public/studio/aplikasi-resep-vue";
-const pill = (x, y, w, s, fill = M1) => box(x, y, w, 44, { r: 22, sw: 3, fill }) + text(x + w / 2, y + 29, s, S({ size: 19, weight: 700, anchor: "middle" }));
 
 // From keystroke to cards: debounce, URL, useFetch with abort, findMeals intersection, four states.
 function alurPencarian() {

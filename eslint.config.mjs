@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 // TypeScript and React hooks rules for .ts/.tsx; `astro check` covers .astro.
 export default defineConfig([
-  globalIgnores([".astro/**", "dist/**", "imports/**", "supabase/**", "docs/**", ".vercel/**", "public/**", "test-results/**", "playwright-report/**"]),
+  globalIgnores([".astro/**", "dist/**", "imports/**", "supabase/**", "docs/**", ".vercel/**", "public/**", "test-results/**", "playwright-report/**", ".cache/**"]),
   ...tseslint.configs.recommended,
   reactHooks.configs.flat["recommended-latest"] ?? reactHooks.configs["recommended-latest"],
   {

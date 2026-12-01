@@ -24,7 +24,6 @@ const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
 const bar = (x, y, w, h = 14) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${INK}" opacity="0.18"/>`;
 
-const chk = (x, y, on) => `<rect x="${x}" y="${y}" width="26" height="26" rx="5" fill="${on ? "#2f6b45" : "#ffffff"}" stroke="${INK}" stroke-width="3"/>` + (on ? `<path d="M${x + 6} ${y + 13}l5 6l10 -12" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` : "");
 const WA = "#18733e";
 const pill = (x, y, w, h, label, { fill = WA, color = "#ffffff", size = 17 } = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${fill}"/>` + text(x + w / 2, y + h / 2 + size * 0.36, label, { size, weight: 700, anchor: "middle", fill: color });
 const sec = (x, y, w, h, label, fill = "#ffffff") => box(x, y, w, h, { fill, r: 10, sw: 3 }) + text(x + 14, y + 28, label, { size: 19, weight: 700 });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { bacaUlang, basi, buat, buatManual, DEP, KODE, perbarui, ubah, ubahManual, subtotalDari, totalDari, type Hitung, type RefKey, type Refs } from "@/lib/sim/vue-reaktif";
+import { bacaUlang, basi, buat, buatManual, KODE, perbarui, ubah, ubahManual, subtotalDari, totalDari, type Hitung, type RefKey, type Refs } from "@/lib/sim/vue-reaktif";
 import Frame, { simButton, simGhost } from "./Frame";
 import Chips, { range, snippet } from "./Chips";
 
@@ -26,7 +26,7 @@ export default function VueReaktif({ title }: { title: string }) {
     if (v === MODE[1]) setM(buatManual(s.refs)); else setS(buat(m.refs));
     setTerakhir(null); setMode(v as (typeof MODE)[number]);
   };
-  const set = (k: RefKey, v: number) => { setTerakhir(k); manual ? setM((o) => ubahManual(o, k, v)) : setS((o) => ubah(o, k, v)); };
+  const set = (k: RefKey, v: number) => { setTerakhir(k); if (manual) setM((o) => ubahManual(o, k, v)); else setS((o) => ubah(o, k, v)); };
   const nilaiRef = (k: RefKey) => (k === "harga" ? rp(refs.harga) : k === "diskon" ? `${refs.diskon}%` : String(refs.jumlah));
   const edges: [keyof typeof POS, keyof typeof POS][] = [["harga", "subtotal"], ["jumlah", "subtotal"], ["subtotal", "total"], ["diskon", "total"], ["subtotal", "tampilan"], ["total", "tampilan"]];
   const aktif = (a: string, b: string) => (a === terakhir && s.ulang.includes(b as Hitung)) || (s.ulang.includes(a as Hitung) && (b === "tampilan" || s.ulang.includes(b as Hitung)));

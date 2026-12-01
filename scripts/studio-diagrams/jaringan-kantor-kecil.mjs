@@ -29,7 +29,6 @@ const node = (x, y, w, h, title, lines = [], fill = "#ffffff", mono = false) =>
 const circle = (cx, cy, r, { fill = "#ffffff", sw = 4 } = {}) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${INK}" stroke-width="${sw}"/>`;
 
 const M = (o = {}) => ({ size: 18, weight: 500, mono: true, ...o });
-const lines = (x, y, arr, o = {}) => arr.map((l, i) => text(x, y + i * 26, l, i === 0 ? S({ size: 19, weight: 800 }) : M(o))).join("");
 
 const PINK = "#f4b6c2";
 const ZONA = [

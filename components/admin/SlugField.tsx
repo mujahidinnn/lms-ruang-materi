@@ -24,7 +24,10 @@ type Props = {
 export default function SlugField({ kind, defaultValue = "", followTitle, topic, chapterId, name = "slug", onValue, className = "" }: Props) {
   const [value, setValue] = useState(defaultValue);
   const [touched, setTouched] = useState(Boolean(defaultValue));
-  const [status, setStatus] = useState<{ ok?: boolean; message?: string }>({});
+  const [remote, setRemote] = useState<{ slug?: string; ok?: boolean; message?: string }>({});
+  const status = !value || value === defaultValue ? {}
+    : !SLUG_RE.test(value) ? { ok: false, message: "Hanya huruf kecil, angka dan tanda hubung." }
+    : remote.slug === value ? remote : {};
   const ref = useRef<HTMLInputElement>(null);
 
   const set = (v: string) => {
@@ -40,19 +43,18 @@ export default function SlugField({ kind, defaultValue = "", followTitle, topic,
     const on = () => !touched && set(toSlug(title.value));
     title.addEventListener("input", on);
     return () => title.removeEventListener("input", on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `set` only wraps setters/onValue
   }, [followTitle, touched]);
 
   useEffect(() => {
-    if (!value || value === defaultValue) return setStatus({});
-    if (!SLUG_RE.test(value)) return setStatus({ ok: false, message: "Hanya huruf kecil, angka dan tanda hubung." });
+    if (!value || value === defaultValue || !SLUG_RE.test(value)) return;
     let stale = false;
-    setStatus({});
     const t = setTimeout(async () => {
       try {
         const res = await cek({ kind, slug: value, topic, chapterId });
-        if (!stale) setStatus(res);
+        if (!stale) setRemote({ ...res, slug: value });
       } catch {
-        if (!stale) setStatus({});
+        if (!stale) setRemote({});
       }
     }, 350);
     return () => {

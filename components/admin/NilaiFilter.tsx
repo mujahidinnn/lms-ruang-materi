@@ -21,7 +21,7 @@ export default function NilaiFilter({ exams, ujian, status, cari }: { exams: rea
     if (first.current) { first.current = false; return; }
     const t = setTimeout(() => go({ cari: term }), 400);
     return () => clearTimeout(t);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: only the search text re-runs this
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the search text re-runs this
   }, [term]);
 
   return (

@@ -22,7 +22,6 @@ const AH = '<marker id="ah" markerWidth="14" markerHeight="14" refX="11" refY="7
 const arrow = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="5" stroke-linecap="round"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""} marker-end="url(#ah)"/>`;
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
-const bar = (x, y, w, h = 14) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${INK}" opacity="0.18"/>`;
 
 const chk = (x, y, on) => `<rect x="${x}" y="${y}" width="26" height="26" rx="5" fill="${on ? "#2f6b45" : "#ffffff"}" stroke="${INK}" stroke-width="3"/>` + (on ? `<path d="M${x + 6} ${y + 13}l5 6l10 -12" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` : "");
 const DATA = [["a1", "Beli susu", true], ["a2", "Kerjakan PR", false], ["a3", "Cuci sepatu", false]];
@@ -49,7 +48,7 @@ function dataKeTampilan() {
   b += `<rect x="824" y="164" width="72" height="34" rx="10" fill="#ffffff" stroke="${INK}" stroke-width="2"/>` + text(860, 188, "Semua", S({ size: 16, anchor: "middle" }));
   b += `<rect x="906" y="164" width="72" height="34" rx="10" fill="${INK}"/>` + text(942, 188, "Aktif", { size: 16, weight: 700, anchor: "middle", fill: "#ffffff" });
   b += `<rect x="988" y="164" width="80" height="34" rx="10" fill="#ffffff" stroke="${INK}" stroke-width="2"/>` + text(1028, 188, "Selesai", S({ size: 16, anchor: "middle" }));
-  DATA.filter((d) => !d[2]).forEach(([id, t], i) => {
+  DATA.filter((d) => !d[2]).forEach(([, t], i) => {
     const y = 222 + i * 76;
     b += box(824, y, 312, 62, { r: 10, sw: 3 }) + chk(840, y + 18, false) + text(882, y + 39, t, S({ size: 21 })) + text(1120, y + 39, "Hapus", S({ size: 17, anchor: "end", fill: "#a33b2b" }));
     b += text(1150, y + 39, "", S());

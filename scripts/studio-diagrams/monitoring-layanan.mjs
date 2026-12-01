@@ -26,10 +26,8 @@ const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", we
 const node = (x, y, w, h, title, lines = [], fill = "#ffffff", mono = false) =>
   box(x - w / 2, y, w, h, { fill, r: 16 }) + text(x, y + 40, title, { size: 26, weight: 800, anchor: "middle" }) +
   lines.map((l, i) => text(x, y + 76 + i * 30, l, S({ anchor: "middle", mono }))).join("");
-const circle = (cx, cy, r, { fill = "#ffffff", sw = 4 } = {}) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${INK}" stroke-width="${sw}"/>`;
 
 const M = (o = {}) => ({ size: 18, weight: 500, mono: true, ...o });
-const lines = (x, y, arr, o = {}) => arr.map((l, i) => text(x, y + i * 26, l, i === 0 ? S({ size: 19, weight: 800 }) : M(o))).join("");
 
 const PINK = "#f4b6c2";
 const label = (x, y, s, o = {}) => text(x, y, s, S({ size: 18, weight: 700, ...o }));

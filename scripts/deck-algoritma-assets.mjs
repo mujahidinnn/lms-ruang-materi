@@ -35,7 +35,7 @@ for (const name of ICONS) {
 const logo = readFileSync(join(simpleIcons, "icons", "python.svg"), "utf8").replace("<path ", '<path fill="#ffffff" ');
 await sharp(Buffer.from(logo.replace("<svg ", '<svg width="512" height="512" ')), { density: 300 }).resize(512, 512).png().toFile(join(dir, "icons", "logo-python-w.png"));
 
-const INK = "#" + T.ink, G = "#" + T.accent, GL = "#" + T.accentLight, AM = "#f59e0b", AML = "#fef3c7", SL = "#f1f5f9", RED = "#ef4444", REDL = "#fee2e2", GR = "#64748b";
+const INK = "#" + T.ink, G = "#" + T.accent, GL = "#" + T.accentLight, AM = "#f59e0b", AML = "#fef3c7", SL = "#f1f5f9", RED = "#ef4444", GR = "#64748b";
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const t = (x, y, s, { size = 30, w = 600, a = "middle", fill = INK, mono = false } = {}) =>
   `<text x="${x}" y="${y}" font-size="${size}" font-weight="${w}" text-anchor="${a}" fill="${fill}"${mono ? ' font-family="DejaVu Sans Mono, monospace"' : ""}>${esc(s)}</text>`;
@@ -66,7 +66,7 @@ const D = {
     line(130, 690, 920, 690, INK, 4), line(130, 690, 130, 150, INK, 4),
     t(585, 745, "ukuran data (n)", { size: 26, w: 500, fill: GR }), t(60, 420, "langkah", { size: 26, w: 500, fill: GR }),
     curve(() => 0.04, G), curve((x) => Math.log2(1 + x * 30) / 14, "#0ea5e9"), curve((x) => x * 0.55, AM), curve((x) => (x * Math.log2(1 + x * 30)) / 4.8, "#8b5cf6"), curve((x) => x * x * 1.6, RED),
-    ...[["O(1)", G, 230], ["O(log n)", "#0ea5e9", 215], ["O(n)", AM, 375], ["O(n log n)", "#8b5cf6", 300], ["O(n^2)", RED, 135]].map(([n, c, y], i) => `<rect x="${940}" y="${180 + i * 52}" width="26" height="26" rx="6" fill="${c}"/>` + t(978, 202 + i * 52, n, { size: 22, a: "start", w: 600 })),
+    ...[["O(1)", G, 230], ["O(log n)", "#0ea5e9", 215], ["O(n)", AM, 375], ["O(n log n)", "#8b5cf6", 300], ["O(n^2)", RED, 135]].map(([n, c], i) => `<rect x="${940}" y="${180 + i * 52}" width="26" height="26" rx="6" fill="${c}"/>` + t(978, 202 + i * 52, n, { size: 22, a: "start", w: 600 })),
   ].join("")),
   "algo-hash": sheet(760, [
     t(600, 60, "Hash map: kunci menjadi indeks", { size: 40, w: 700 }),

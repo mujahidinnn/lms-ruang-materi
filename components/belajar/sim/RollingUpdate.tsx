@@ -23,8 +23,7 @@ export default function RollingUpdate({ title }: { title: string }) {
   const maju = () => setHist((h) => [...h, langkah(cfg, h[h.length - 1])]);
   useEffect(() => {
     if (!putar) return;
-    if (berhenti) { setPutar(false); return; }
-    const t = setTimeout(maju, 900);
+    const t = setTimeout(() => (berhenti ? setPutar(false) : maju()), berhenti ? 0 : 900);
     return () => clearTimeout(t);
   });
 

@@ -5,7 +5,7 @@
 // (.cache/verify-ekstensi-browser-fokus), not drawn here.
 import { mkdirSync, writeFileSync } from "node:fs";
 
-const INK = "#0f100d", M1 = "#e3edc8", M3 = "#b5d36f", PINK = "#f4b6c2";
+const INK = "#0f100d", M1 = "#e3edc8", M3 = "#b5d36f";
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const frame = (title, height, body, defs = "") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 ${height}" width="1200" height="${height}" role="img" aria-labelledby="t" font-family="system-ui, 'Segoe UI', Roboto, sans-serif">
 <title id="t">${esc(title)}</title>

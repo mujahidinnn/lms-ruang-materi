@@ -23,13 +23,9 @@ const arrow = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
 // A box with a bold title and smaller lines under it, centered on x.
-const node = (x, y, w, h, title, lines = [], fill = "#ffffff", mono = false) =>
-  box(x - w / 2, y, w, h, { fill, r: 16 }) + text(x, y + 40, title, { size: 26, weight: 800, anchor: "middle" }) +
-  lines.map((l, i) => text(x, y + 76 + i * 30, l, S({ anchor: "middle", mono }))).join("");
 const circle = (cx, cy, r, { fill = "#ffffff", sw = 4 } = {}) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${INK}" stroke-width="${sw}"/>`;
 
 const M = (o = {}) => ({ size: 18, weight: 500, mono: true, ...o });
-const lines = (x, y, arr, o = {}) => arr.map((l, i) => text(x, y + i * 26, l, i === 0 ? S({ size: 19, weight: 800 }) : M(o))).join("");
 
 const PINK = "#f4b6c2", GREY = "#f1f1ee";
 const dashBox = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="16" fill="none" stroke="${INK}" stroke-width="3" stroke-dasharray="12 9"/>`;
