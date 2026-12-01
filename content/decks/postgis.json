@@ -1,0 +1,374 @@
+{
+ "theme": "postgis",
+ "deck": "Basis Data Spasial dengan PostGIS",
+ "kicker": "KELAS",
+ "subtitle": "Menyimpan, mengukur, mencari, dan menyajikan data peta langsung dari PostgreSQL",
+ "slides": [
+  {
+   "title": "Basis Data Spasial dengan PostGIS"
+  },
+  {
+   "title": "Apa itu PostGIS?",
+   "kicker": "PENGENALAN",
+   "bullets": [
+    "Ekstensi PostgreSQL yang menambah tipe data dan fungsi spasial",
+    "Menyimpan titik, garis, dan poligon di kolom tabel biasa",
+    "Ratusan fungsi ST_* untuk mengukur, menguji, dan mengubah bentuk",
+    "Versi stabil terbaru: PostGIS 3.7 (Oktober 2026), PostgreSQL 14-19",
+    "Dipakai di balik banyak WebGIS, aplikasi ojek, dan peta pemerintah"
+   ]
+  },
+  {
+   "title": "Mengaktifkan PostGIS",
+   "kicker": "PENGENALAN",
+   "bullets": [
+    "Ekstensi diaktifkan per database, bukan per server",
+    "Butuh hak pembuat ekstensi, biasanya superuser atau pemilik database",
+    "Cek versi dengan postgis_full_version()",
+    "Tabel spatial_ref_sys berisi ribuan definisi SRID"
+   ],
+   "code": "CREATE EXTENSION IF NOT EXISTS postgis;\n\nSELECT postgis_full_version();\n\nSELECT srid, auth_name, auth_srid\nFROM spatial_ref_sys\nWHERE srid IN (4326, 3857, 32748);"
+  },
+  {
+   "title": "geometry vs geography",
+   "kicker": "TIPE DATA",
+   "bullets": [
+    "geometry: bidang datar, satuan mengikuti SRID, fungsi paling lengkap",
+    "geography: permukaan bumi lengkung, hasil ukur selalu meter",
+    "geography lebih akurat untuk jarak jauh, fungsinya lebih sedikit",
+    "Bisa di-cast: geom::geography dan geog::geometry"
+   ],
+   "note": "Bingung pilih? Simpan geometry 4326, cast ke geography saat mengukur."
+  },
+  {
+   "title": "SRID dan typmod",
+   "kicker": "TIPE DATA",
+   "bullets": [
+    "SRID = nomor sistem koordinat: 4326 (WGS 84 lon/lat), 3857 (Web Mercator)",
+    "32748 = WGS 84 / UTM zona 48S, satuan meter, cocok untuk Jawa Barat",
+    "typmod mengunci jenis bentuk dan SRID di definisi kolom",
+    "Insert dengan jenis atau SRID berbeda langsung ditolak"
+   ],
+   "code": "CREATE TABLE puskesmas (\n  id    int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  nama  text NOT NULL,\n  geom  geometry(Point, 4326) NOT NULL\n);"
+  },
+  {
+   "title": "Membuat titik",
+   "kicker": "MEMASUKKAN DATA",
+   "bullets": [
+    "Urutan selalu X lalu Y, artinya bujur (lon) dulu baru lintang (lat)",
+    "ST_MakePoint(x, y) membuat titik tanpa SRID",
+    "Bungkus dengan ST_SetSRID(..., 4326) agar cocok dengan kolom",
+    "Sejak 3.2: ST_Point(x, y, 4326) langsung dengan SRID"
+   ],
+   "code": "INSERT INTO puskesmas (nama, geom) VALUES\n ('Puskesmas Melati',\n  ST_SetSRID(ST_MakePoint(107.6000, -6.8950), 4326)),\n ('Puskesmas Kenanga',\n  ST_Point(107.6200, -6.9100, 4326));"
+  },
+  {
+   "title": "Dari teks WKT dan GeoJSON",
+   "kicker": "MEMASUKKAN DATA",
+   "bullets": [
+    "WKT: format teks seperti POINT(107.6 -6.9) atau POLYGON((...))",
+    "ST_GeomFromText(wkt, srid) membaca WKT",
+    "EWKT menambah SRID di depan: SRID=4326;POINT(...)",
+    "ST_GeomFromGeoJSON membaca geometri GeoJSON, SRID default 4326"
+   ],
+   "code": "SELECT ST_GeomFromText(\n  'LINESTRING(107.60 -6.90, 107.62 -6.91)', 4326);\n\nSELECT ST_GeomFromGeoJSON(\n  '{\"type\":\"Point\",\"coordinates\":[107.61,-6.87]}');"
+  },
+  {
+   "title": "Impor shapefile dengan shp2pgsql",
+   "kicker": "MEMASUKKAN DATA",
+   "bullets": [
+    "Shapefile = beberapa file: .shp, .shx, .dbf, sering juga .prj",
+    "-s mengatur SRID, -I membuat indeks GiST, -D memakai format dump",
+    "-W mengatur encoding .dbf, misalnya LATIN1",
+    "Hasil SQL langsung dialirkan ke psql lewat pipe"
+   ],
+   "code": "shp2pgsql -s 4326 -I -D kecamatan.shp public.kecamatan \\\n  | psql -d gis"
+  },
+  {
+   "title": "Impor GeoPackage dengan ogr2ogr",
+   "kicker": "MEMASUKKAN DATA",
+   "bullets": [
+    "ogr2ogr dari GDAL membaca hampir semua format: GPKG, GeoJSON, SHP, KML",
+    "-nln memberi nama tabel, -t_srs mengubah proyeksi saat impor",
+    "-lco GEOMETRY_NAME=geom agar nama kolom tidak wkb_geometry",
+    "Cek hasil dengan \\d kecamatan dan SELECT count(*)"
+   ],
+   "code": "ogr2ogr -f PostgreSQL \\\n  PG:\"host=localhost dbname=gis user=postgres\" \\\n  kecamatan.gpkg -nln kecamatan \\\n  -lco GEOMETRY_NAME=geom -t_srs EPSG:4326 \\\n  -nlt PROMOTE_TO_MULTI"
+  },
+  {
+   "title": "Membaca geometri sebagai teks",
+   "kicker": "KELUARAN",
+   "bullets": [
+    "Kolom geometry tampil sebagai heksadesimal WKB di psql",
+    "ST_AsText(geom) menghasilkan WKT yang bisa dibaca manusia",
+    "ST_AsEWKT(geom) ikut menampilkan SRID",
+    "ST_X dan ST_Y mengambil bujur dan lintang sebuah titik"
+   ],
+   "code": "SELECT nama,\n       ST_AsText(geom) AS wkt,\n       ST_X(geom) AS lon,\n       ST_Y(geom) AS lat\nFROM puskesmas;"
+  },
+  {
+   "title": "Keluaran GeoJSON",
+   "kicker": "KELUARAN",
+   "bullets": [
+    "ST_AsGeoJSON(geom) hanya mengeluarkan bagian geometry",
+    "ST_AsGeoJSON(baris.*) mengeluarkan satu Feature lengkap",
+    "Kolom selain geometri masuk ke properties",
+    "maxdecimaldigits default 9; 6 digit sudah presisi sekitar 0,1 m"
+   ],
+   "code": "SELECT ST_AsGeoJSON(geom, 6) FROM puskesmas;\n\nSELECT ST_AsGeoJSON(p.*, id_column => 'id')\nFROM puskesmas p;"
+  },
+  {
+   "title": "Kesalahan urutan koordinat",
+   "kicker": "KELUARAN",
+   "bullets": [
+    "GeoJSON dan WKT: [bujur, lintang]",
+    "Banyak aplikasi peta dan GPS menulis lintang dulu: -6.9, 107.6",
+    "Titik tertukar bisa jatuh di laut atau di benua lain",
+    "Cek cepat: lintang Indonesia sekitar -11 sampai 6"
+   ],
+   "note": "Lon dulu, lat kemudian. Ulangi sampai jadi refleks."
+  },
+  {
+   "title": "Mengukur jarak",
+   "kicker": "PENGUKURAN",
+   "bullets": [
+    "ST_Distance pada geometry 4326 menghasilkan derajat, bukan meter",
+    "Cast ke geography agar hasilnya meter di atas spheroid WGS 84",
+    "1 derajat lintang kira-kira 111 km",
+    "Monas ke Bundaran HI sekitar 2,2 km"
+   ],
+   "code": "SELECT ST_Distance(\n  ST_Point(106.8272, -6.1754, 4326)::geography,\n  ST_Point(106.8230, -6.1950, 4326)::geography\n) AS meter;"
+  },
+  {
+   "title": "Panjang dan luas",
+   "kicker": "PENGUKURAN",
+   "bullets": [
+    "ST_Length untuk garis, ST_Area untuk poligon",
+    "Pada geography: meter dan meter persegi",
+    "Pada geometry 4326: derajat dan derajat persegi (tidak berguna)",
+    "Bagi 1.000.000 untuk km persegi, 10.000 untuk hektare"
+   ],
+   "code": "SELECT nama,\n  ST_Area(geom::geography) / 1e6 AS luas_km2\nFROM kecamatan\nORDER BY luas_km2 DESC;"
+  },
+  {
+   "title": "Proyeksi dengan ST_Transform",
+   "kicker": "PENGUKURAN",
+   "bullets": [
+    "ST_Transform(geom, 32748) mengubah koordinat ke UTM 48S (meter)",
+    "Di proyeksi meter, fungsi geometry biasa langsung bersatuan meter",
+    "Cocok untuk wilayah kecil satu zona UTM",
+    "3857 bersatuan meter tetapi jaraknya membesar menjauhi ekuator"
+   ],
+   "code": "SELECT ST_Length(ST_Transform(geom, 32748)) AS meter\nFROM jalan WHERE nama = 'Jl. Contoh';"
+  },
+  {
+   "title": "Dalam radius: ST_DWithin",
+   "kicker": "PENGUKURAN",
+   "bullets": [
+    "ST_DWithin(a, b, jarak) bernilai true bila jaraknya paling jauh segitu",
+    "Pada geography jaraknya meter",
+    "Memakai indeks, jauh lebih cepat dari ST_Distance(...) < x",
+    "Pola khas: cari semua fasilitas dalam 2 km dari pengguna"
+   ],
+   "code": "SELECT nama\nFROM puskesmas\nWHERE ST_DWithin(\n  geom::geography,\n  ST_Point(107.61, -6.90, 4326)::geography,\n  2000);"
+  },
+  {
+   "title": "Hubungan spasial",
+   "kicker": "HUBUNGAN SPASIAL",
+   "bullets": [
+    "ST_Intersects: dua bentuk punya minimal satu titik yang sama",
+    "ST_Contains(A, B): B berada di dalam A",
+    "ST_Within(B, A): kebalikan argumen dari ST_Contains",
+    "ST_Touches: bersentuhan di batas, bagian dalam tidak bertumpuk",
+    "Semua mengembalikan boolean"
+   ]
+  },
+  {
+   "title": "Batas poligon itu penting",
+   "kicker": "HUBUNGAN SPASIAL",
+   "bullets": [
+    "Titik tepat di garis batas: ST_Contains false, ST_Intersects true",
+    "ST_Covers menganggap titik di batas ikut tercakup",
+    "Dua kecamatan bertetangga: ST_Touches true",
+    "Pilih predikat sesuai pertanyaan bisnisnya"
+   ],
+   "code": "SELECT ST_Contains(k, p), ST_Covers(k, p),\n       ST_Intersects(k, p)\nFROM (SELECT\n  'POLYGON((0 0,4 0,4 4,0 4,0 0))'::geometry k,\n  'POINT(4 2)'::geometry p) t;\n-- false | true | true"
+  },
+  {
+   "title": "Spatial join",
+   "kicker": "HUBUNGAN SPASIAL",
+   "bullets": [
+    "JOIN dengan kondisi spasial, bukan kesamaan id",
+    "Contoh: tiap puskesmas diberi nama kecamatannya",
+    "LEFT JOIN agar kecamatan tanpa puskesmas tetap muncul",
+    "Kedua tabel wajib memakai SRID yang sama"
+   ],
+   "code": "SELECT k.nama, count(p.id) AS jumlah\nFROM kecamatan k\nLEFT JOIN puskesmas p\n  ON ST_Contains(k.geom, p.geom)\nGROUP BY k.nama\nORDER BY jumlah DESC;"
+  },
+  {
+   "title": "Memperkaya data titik",
+   "kicker": "HUBUNGAN SPASIAL",
+   "bullets": [
+    "UPDATE ... FROM untuk mengisi kolom kecamatan sekali jalan",
+    "Laporan warga, sekolah, toko: semuanya bisa diberi wilayah",
+    "Hasilnya bisa dipakai GROUP BY tanpa hitung ulang geometri",
+    "Jalankan ulang bila batas wilayah berubah"
+   ],
+   "code": "UPDATE laporan l\nSET kecamatan = k.nama\nFROM kecamatan k\nWHERE ST_Within(l.geom, k.geom);"
+  },
+  {
+   "title": "Indeks GiST",
+   "kicker": "INDEKS DAN KNN",
+   "bullets": [
+    "B-tree tidak bisa mengurutkan bentuk dua dimensi",
+    "GiST menyimpan kotak pembatas (bounding box) tiap bentuk",
+    "Tahap 1: saring kandidat lewat kotak, tahap 2: hitung bentuk asli",
+    "Jalankan ANALYZE setelah impor besar"
+   ],
+   "code": "CREATE INDEX puskesmas_geom_idx\n  ON puskesmas USING GIST (geom);\n\nANALYZE puskesmas;"
+  },
+  {
+   "title": "Operator && dan EXPLAIN",
+   "kicker": "INDEKS DAN KNN",
+   "bullets": [
+    "a && b: true bila kotak pembatas keduanya bertumpuk",
+    "ST_Intersects, ST_Contains, ST_DWithin sudah memakai && di dalamnya",
+    "EXPLAIN menunjukkan rencana: cari Index Scan atau Bitmap Index Scan",
+    "Seq Scan di tabel besar = indeks tidak terpakai, periksa query"
+   ],
+   "code": "EXPLAIN\nSELECT nama FROM puskesmas\nWHERE geom && ST_MakeEnvelope(\n  107.58, -6.92, 107.63, -6.88, 4326);"
+  },
+  {
+   "title": "Tetangga terdekat dengan <->",
+   "kicker": "INDEKS DAN KNN",
+   "bullets": [
+    "a <-> b mengembalikan jarak, dipakai di ORDER BY",
+    "ORDER BY geom <-> titik LIMIT k memakai indeks GiST (KNN)",
+    "Satu sisi harus konstanta atau parameter, bukan kolom tabel lain",
+    "Pada geometry 4326 urutannya berbasis derajat: hitung meter terpisah"
+   ],
+   "code": "SELECT nama,\n  ST_Distance(geom::geography,\n    ST_Point($1, $2, 4326)::geography) AS meter\nFROM puskesmas\nORDER BY geom <-> ST_Point($1, $2, 4326)\nLIMIT 3;"
+  },
+  {
+   "title": "Indeks untuk geography",
+   "kicker": "INDEKS DAN KNN",
+   "bullets": [
+    "Indeks pada kolom geom tidak terpakai untuk ekspresi geom::geography",
+    "Pilihan 1: kolom bertipe geography dengan indeks GiST sendiri",
+    "Pilihan 2: indeks ekspresi USING GIST ((geom::geography))",
+    "Selalu buktikan dengan EXPLAIN, jangan menebak"
+   ],
+   "code": "CREATE INDEX puskesmas_geog_idx\n  ON puskesmas USING GIST ((geom::geography));"
+  },
+  {
+   "title": "Buffer: zona di sekitar bentuk",
+   "kicker": "OPERASI GEOMETRI",
+   "bullets": [
+    "ST_Buffer(geom, jarak) membuat poligon selebar jarak di sekeliling",
+    "Pada geography jaraknya meter",
+    "Contoh: zona 500 m di kiri-kanan sungai",
+    "Untuk sekadar mencari dalam radius, ST_DWithin lebih cepat"
+   ],
+   "code": "SELECT ST_Buffer(geom::geography, 500)::geometry\nFROM sungai WHERE nama = 'Sungai Contoh';"
+  },
+  {
+   "title": "Menggabungkan dengan ST_Union",
+   "kicker": "OPERASI GEOMETRI",
+   "bullets": [
+    "ST_Union sebagai agregat melebur banyak bentuk jadi satu",
+    "Batas di antara poligon yang bersebelahan hilang",
+    "Contoh: kelurahan dilebur menjadi kecamatan",
+    "Pakai GROUP BY untuk melebur per kelompok"
+   ],
+   "code": "SELECT kecamatan,\n       ST_Union(geom) AS geom\nFROM kelurahan\nGROUP BY kecamatan;"
+  },
+  {
+   "title": "Menyederhanakan dengan ST_Simplify",
+   "kicker": "OPERASI GEOMETRI",
+   "bullets": [
+    "Algoritma Douglas-Peucker membuang titik yang dekat garis lurus",
+    "Toleransi bersatuan SRID: 0.0001 derajat kira-kira 11 m",
+    "Data lebih ringan, peta web lebih cepat",
+    "Hasil bisa tidak valid; ST_SimplifyPreserveTopology lebih aman"
+   ],
+   "code": "SELECT nama, ST_NPoints(geom) AS awal,\n  ST_NPoints(ST_Simplify(geom, 0.001)) AS sesudah\nFROM kecamatan;"
+  },
+  {
+   "title": "Geometri tidak valid",
+   "kicker": "VALIDITAS",
+   "bullets": [
+    "Poligon yang batasnya memotong dirinya sendiri (bentuk dasi kupu-kupu)",
+    "Cincin tidak tertutup atau titiknya kurang dari empat",
+    "Fungsi seperti ST_Union dan ST_Intersection bisa error karenanya",
+    "ST_IsValid memberi true/false, ST_IsValidReason memberi alasan"
+   ],
+   "code": "SELECT ST_IsValidReason(\n  'POLYGON((0 0,2 2,2 0,0 2,0 0))'::geometry);\n-- Self-intersection[1 1]"
+  },
+  {
+   "title": "Memperbaiki dengan ST_MakeValid",
+   "kicker": "VALIDITAS",
+   "bullets": [
+    "ST_MakeValid membuat versi valid tanpa membuang titik",
+    "Dasi kupu-kupu menjadi MULTIPOLYGON dua segitiga",
+    "Jenis bentuk bisa berubah, sesuaikan dengan typmod kolom",
+    "Pasang CHECK (ST_IsValid(geom)) agar data baru selalu valid"
+   ],
+   "code": "UPDATE kecamatan\nSET geom = ST_Multi(ST_MakeValid(geom))\nWHERE NOT ST_IsValid(geom);"
+  },
+  {
+   "title": "FeatureCollection dari SQL",
+   "kicker": "MENYAJIKAN DATA",
+   "bullets": [
+    "Peta web (Leaflet, MapLibre) paling mudah menerima GeoJSON",
+    "json_build_object membentuk objek FeatureCollection",
+    "json_agg mengumpulkan semua Feature menjadi array",
+    "Satu query, satu respons JSON siap kirim"
+   ],
+   "code": "SELECT json_build_object(\n  'type', 'FeatureCollection',\n  'features', coalesce(json_agg(\n     ST_AsGeoJSON(p.*, id_column => 'id')::json),\n   '[]'::json))\nFROM puskesmas p;"
+  },
+  {
+   "title": "Vector tile dengan ST_AsMVT",
+   "kicker": "MENYAJIKAN DATA",
+   "bullets": [
+    "Data besar dipotong menjadi ubin z/x/y berformat Mapbox Vector Tile",
+    "ST_TileEnvelope(z, x, y) memberi kotak ubin dalam 3857",
+    "ST_AsMVTGeom memotong dan mengubah koordinat ke ruang ubin",
+    "ST_AsMVT mengemas baris menjadi bytea untuk dikirim ke peta"
+   ],
+   "code": "SELECT ST_AsMVT(t.*, 'puskesmas') FROM (\n  SELECT id, nama, ST_AsMVTGeom(\n    ST_Transform(geom, 3857),\n    ST_TileEnvelope(12, 3272, 2126)) AS geom\n  FROM puskesmas\n  WHERE ST_Transform(geom, 3857)\n        && ST_TileEnvelope(12, 3272, 2126)) t;"
+  },
+  {
+   "title": "API Node dan Express",
+   "kicker": "MENYAJIKAN DATA",
+   "bullets": [
+    "Paket pg: Pool koneksi, query dengan parameter $1, $2",
+    "Jangan pernah menyambung input pengguna ke string SQL",
+    "Validasi lat dan lon sebelum query",
+    "Kirim hasil json_build_object apa adanya"
+   ],
+   "code": "app.get(\"/api/puskesmas/terdekat\", async (req, res) => {\n  const lon = Number(req.query.lon), lat = Number(req.query.lat);\n  if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90))\n    return res.status(400).json({ error: \"koordinat salah\" });\n  const { rows } = await pool.query(SQL_TERDEKAT, [lon, lat]);\n  res.json(rows[0].fc);\n});"
+  },
+  {
+   "title": "Query terdekat untuk API",
+   "kicker": "MENYAJIKAN DATA",
+   "bullets": [
+    "Titik pengguna dibuat dari parameter $1 (lon) dan $2 (lat)",
+    "KNN memilih 5 kandidat, ST_Distance memberi meter",
+    "Hasil dibungkus FeatureCollection di database",
+    "Node hanya meneruskan JSON ke browser"
+   ],
+   "code": "WITH k AS (\n  SELECT id, nama, geom, round(ST_Distance(geom::geography,\n    ST_Point($1, $2, 4326)::geography)) AS meter\n  FROM puskesmas\n  ORDER BY geom <-> ST_Point($1, $2, 4326)\n  LIMIT 5)\nSELECT json_build_object('type', 'FeatureCollection',\n  'features', json_agg(ST_AsGeoJSON(k.*, id_column => 'id')::json\n    ORDER BY k.meter)) AS fc\nFROM k;"
+  },
+  {
+   "title": "Langkah berikutnya",
+   "kicker": "PENUTUP",
+   "bullets": [
+    "Proyek akhir: API Cari Puskesmas Terdekat",
+    "Coba data batas wilayah terbuka dan impor dengan ogr2ogr",
+    "Tampilkan hasil API di Leaflet atau MapLibre",
+    "Pelajari pgRouting untuk rute di jaringan jalan"
+   ],
+   "note": "Simpan rapi, ukur dengan geography, indeks selalu, validasi selalu."
+  }
+ ]
+}

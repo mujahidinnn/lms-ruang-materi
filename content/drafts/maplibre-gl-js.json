@@ -1,0 +1,1808 @@
+{
+ "title": "Peta Vektor dengan MapLibre GL JS",
+ "description": "Bangun peta web vektor yang cepat dan bergaya sendiri dengan MapLibre GL JS: style JSON, expression, interaksi, 3D, clustering, dan sumber tile terbuka.",
+ "summary": "MapLibre GL JS adalah library peta web open source yang menggambar vector tile dengan WebGL. Berbeda dengan peta raster yang mengirim gambar jadi, vector tile mengirim geometri dan atribut, lalu browser menggambarnya sesuai style JSON. Hasilnya peta yang tajam di zoom berapa pun, bisa diputar dan dimiringkan, dan fiturnya bisa diklik serta di-query.\n\nKelas ini dimulai dari cara kerja tile dan asal-usul MapLibre sebagai fork Mapbox GL JS 1.13, lalu memasang MapLibre versi 6 yang kini hanya ESM. Kamu akan membaca dan menulis MapLibre Style Specification: sources, layers, paint dan layout, glyphs, sprite, serta expression seperti match, case, interpolate, dan step. Setelah itu kamu menambah data GeoJSON sendiri, membuat choropleth, popup yang aman, efek hover dengan feature state, bangunan 3D, terrain, dan clustering.\n\nBagian akhir membahas sumber tile terbuka seperti OpenFreeMap, MapTiler, dan PMTiles dari Protomaps, serta kapan memilih MapLibre, Leaflet, atau OpenLayers. Latihan kodenya berupa alat bantu nyata: konversi koordinat ke tile, validator style, evaluator expression, filter fitur, sampai proyek akhir merakit style peta kota lengkap.",
+ "tips": [
+  "Selalu tulis koordinat sebagai [lng, lat]; kalau angka kedua lebih dari 90, berarti tertukar.",
+  "Tambahkan source dan layer buatanmu di dalam map.on(\"load\", ...) dan sisipkan di bawah label basemap dengan beforeId.",
+  "Biasakan bentuk expression [\"get\", \"atribut\"] di filter dan paint, jangan sintaks filter lama.",
+  "Untuk ratusan titik pakai layer circle, bukan Marker; untuk ribuan titik nyalakan cluster.",
+  "Jangan memasukkan teks dari pengguna ke setHTML tanpa escape; pakai setText bila cukup.",
+  "Tampilkan atribusi OpenStreetMap dan kunci versi mayor MapLibre (misalnya ^6) di URL CDN."
+ ],
+ "flashcards": [
+  {
+   "front": "Raster tile",
+   "back": "Tile berupa gambar jadi (PNG/JPEG, biasanya 256×256) yang gayanya sudah dibakar di server."
+  },
+  {
+   "front": "Vector tile",
+   "back": "Tile berisi geometri dan atribut; browser menggambarnya sesuai style."
+  },
+  {
+   "front": "Jumlah tile di zoom z",
+   "back": "2^z × 2^z = 4^z tile."
+  },
+  {
+   "front": "MVT",
+   "back": "Mapbox Vector Tile: format vector tile terbuka yang dikodekan dengan Protocol Buffers."
+  },
+  {
+   "front": "Extent MVT",
+   "back": "Ukuran grid koordinat bulat dalam tile, bawaannya 4096."
+  },
+  {
+   "front": "Kenapa WebGL",
+   "back": "GPU menggambar ribuan fitur secara paralel sehingga zoom, putar, dan miring tetap mulus."
+  },
+  {
+   "front": "WebGL2 di MapLibre 6",
+   "back": "Wajib; tanpa WebGL2 konstruktor Map melempar GPUInitializationError."
+  },
+  {
+   "front": "Asal MapLibre",
+   "back": "Fork Mapbox GL JS 1.13 pada Desember 2020 setelah Mapbox v2 menjadi proprietary."
+  },
+  {
+   "front": "Lisensi MapLibre GL JS",
+   "back": "BSD-3-Clause."
+  },
+  {
+   "front": "Memasang v6 dari CDN",
+   "back": "<script type=\"module\"> lalu import * as maplibregl dari .../maplibre-gl.mjs, plus CSS-nya."
+  },
+  {
+   "front": "setWorkerUrl",
+   "back": "Memberi tahu lokasi berkas worker saat memakai bundler."
+  },
+  {
+   "front": "Urutan koordinat",
+   "back": "MapLibre dan GeoJSON: [lng, lat]; Leaflet: [lat, lng]."
+  },
+  {
+   "front": "Root style wajib",
+   "back": "version: 8, sources, layers."
+  },
+  {
+   "front": "Jenis source utama",
+   "back": "vector, raster, geojson, raster-dem."
+  },
+  {
+   "front": "source-layer",
+   "back": "Nama layer data di dalam vector tile; wajib untuk source vector, dilarang untuk lainnya."
+  },
+  {
+   "front": "paint vs layout",
+   "back": "layout menata fitur dan mahal diubah; paint mewarnai dan murah diubah."
+  },
+  {
+   "front": "glyphs",
+   "back": "URL font SDF dengan {fontstack} dan {range}; dibutuhkan label teks."
+  },
+  {
+   "front": "sprite",
+   "back": "Lembar ikon + JSON posisi; dipakai lewat icon-image."
+  },
+  {
+   "front": "match",
+   "back": "Memilih hasil berdasarkan label literal, diakhiri nilai cadangan."
+  },
+  {
+   "front": "case",
+   "back": "Memilih hasil dari syarat boolean pertama yang benar, diakhiri nilai cadangan."
+  },
+  {
+   "front": "interpolate",
+   "back": "Gradasi halus di antara stop; dijepit di ujung."
+  },
+  {
+   "front": "step",
+   "back": "Nilai meloncat per kelas: pakai batas terbesar yang <= input."
+  },
+  {
+   "front": "Aturan [\"zoom\"]",
+   "back": "Hanya boleh jadi input step atau interpolate terluar."
+  },
+  {
+   "front": "beforeId",
+   "back": "Parameter kedua addLayer untuk menaruh layer di bawah layer lain."
+  },
+  {
+   "front": "queryRenderedFeatures",
+   "back": "Mencari fitur yang sedang tergambar di titik atau kotak layar."
+  },
+  {
+   "front": "feature-state",
+   "back": "Status per fitur (misalnya hover) yang dibaca di paint; fitur wajib punya id."
+  },
+  {
+   "front": "fill-extrusion",
+   "back": "Layer poligon 3D; tinggi dalam meter lewat fill-extrusion-height."
+  },
+  {
+   "front": "Properti cluster",
+   "back": "cluster, cluster_id, point_count, point_count_abbreviated."
+  },
+  {
+   "front": "PMTiles",
+   "back": "Satu berkas berisi semua tile, dibaca dengan HTTP range request; di MapLibre lewat addProtocol."
+  },
+  {
+   "front": "OpenFreeMap",
+   "back": "Vector tile OSM gratis tanpa API key; atribusi tetap wajib."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Alamat tile pada skema XYZ ditulis sebagai",
+   "code": "",
+   "options": [
+    "{x}/{y}/{z}",
+    "{z}/{x}/{y}",
+    "{y}/{x}/{z}",
+    "{lat}/{lng}/{z}"
+   ],
+   "answer": 1,
+   "explanation": "z dulu, lalu x dan y."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Format biner yang dipakai MVT adalah",
+   "code": "",
+   "options": [
+    "Protocol Buffers",
+    "JSON",
+    "XML",
+    "CSV"
+   ],
+   "answer": 0,
+   "explanation": "MVT dikodekan dengan Protocol Buffers."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Satu set vector tile bisa ditampilkan dengan banyak gaya berbeda tanpa merender ulang di server.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Gaya diterapkan di klien."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Lisensi MapLibre GL JS adalah",
+   "code": "",
+   "options": [
+    "MIT",
+    "GPL-3.0",
+    "Proprietary",
+    "BSD-3-Clause"
+   ],
+   "answer": 3,
+   "explanation": "MapLibre mempertahankan lisensi BSD-3-Clause dari Mapbox GL JS 1.x."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa yang kurang dari halaman ini sehingga peta tidak terlihat?",
+   "code": "<link rel=\"stylesheet\" href=\".../maplibre-gl.css\">\n<div id=\"map\"></div>\n<script type=\"module\">\n  import * as maplibregl from \".../maplibre-gl.mjs\";\n  new maplibregl.Map({ container: \"map\", style: URL_STYLE,\n    center: [110.37, -7.80], zoom: 12 });\n</script>",
+   "options": [
+    "Atribut type pada link",
+    "Opsi pitch",
+    "Tinggi pada div#map",
+    "Urutan center harus dibalik"
+   ],
+   "answer": 2,
+   "explanation": "div kosong tingginya 0, jadi peta tidak terlihat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Source mana yang cocok untuk citra satelit berbentuk tile JPG?",
+   "code": "",
+   "options": [
+    "raster",
+    "vector",
+    "geojson",
+    "raster-dem"
+   ],
+   "answer": 0,
+   "explanation": "Tile gambar memakai source raster."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Layer bertipe background membutuhkan properti source.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "background tidak memakai source."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Nilai berapa untuk jalan arteri 4 lajur?",
+   "code": "[\"case\",\n  [\"==\", [\"get\", \"kelas\"], \"tol\"], 4,\n  [\">=\", [\"get\", \"lajur\"], 4], 3,\n  1]",
+   "options": [
+    "4",
+    "1",
+    "3",
+    "Error"
+   ],
+   "answer": 2,
+   "explanation": "Syarat pertama salah, syarat kedua benar, jadi 3."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Expression untuk membaca atribut fitur adalah",
+   "code": "",
+   "options": [
+    "[\"read\", \"nama\"]",
+    "[\"get\", \"nama\"]",
+    "[\"prop\", \"nama\"]",
+    "[\"attr\", \"nama\"]"
+   ],
+   "answer": 1,
+   "explanation": "get membaca atribut fitur."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Layer GeoJSON poligon dengan garis tepi tebal paling mudah dibuat dengan",
+   "code": "",
+   "options": [
+    "Satu layer fill saja dengan fill-outline-color yang dibuat setebal mungkin",
+    "Layer symbol",
+    "Layer heatmap",
+    "Layer fill ditambah layer line dari source yang sama"
+   ],
+   "answer": 3,
+   "explanation": "fill-outline-color hanya setebal 1 piksel."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Handler map.on(\"click\", \"sekolah-titik\", fn) dipanggil ketika",
+   "code": "",
+   "options": [
+    "Pengguna mengklik fitur pada layer sekolah-titik",
+    "Peta mana pun diklik",
+    "Layer sekolah-titik selesai dimuat",
+    "Source sekolah berubah"
+   ],
+   "answer": 0,
+   "explanation": "Argumen kedua membatasi handler ke layer itu."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Feature state bisa dibaca di properti filter layer.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "feature-state hanya bisa dipakai di properti paint."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Metode kamera yang membuat animasi terbang naik lalu turun adalah",
+   "code": "",
+   "options": [
+    "jumpTo",
+    "setCenter",
+    "flyTo",
+    "panBy"
+   ],
+   "answer": 2,
+   "explanation": "flyTo membuat lintasan melengkung."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Ketika kuota paket Free MapTiler habis, yang terjadi adalah",
+   "code": "",
+   "options": [
+    "Tagihan otomatis dikirim",
+    "Layanan berhenti sampai bulan berikutnya kecuali naik paket",
+    "Peta berganti ke OpenFreeMap",
+    "Tile tetap dilayani tanpa batas, tetapi peta diberi tanda air MapTiler besar"
+   ],
+   "answer": 1,
+   "explanation": "Paket Free berhenti sampai bulan berikutnya."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Data OpenStreetMap boleh dipakai gratis asalkan atribusi dicantumkan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "ODbL mewajibkan atribusi."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Setiap kenaikan satu tingkat zoom, satu tile dibelah menjadi",
+   "code": "",
+   "options": [
+    "4 tile",
+    "2 tile",
+    "8 tile",
+    "16 tile"
+   ],
+   "answer": 0,
+   "explanation": "Tile dibagi dua di x dan dua di y."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa raster tile terlihat buram di zoom 12,5?",
+   "code": "",
+   "options": [
+    "Karena server menolak semua permintaan tile untuk zoom pecahan",
+    "Karena PNG tidak mendukung warna",
+    "Karena browser memperbesar gambar zoom 12",
+    "Karena WebGL mati"
+   ],
+   "answer": 2,
+   "explanation": "Gambar jadi hanya bisa diperbesar, bukan digambar ulang."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Extent bawaan koordinat dalam tile MVT adalah",
+   "code": "",
+   "options": [
+    "256",
+    "512",
+    "1024",
+    "4096"
+   ],
+   "answer": 3,
+   "explanation": "Spesifikasi MVT memakai extent bawaan 4096."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Dengan vector tile, label bisa tetap tegak walau peta diputar.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Label digambar ulang oleh klien."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Format tile yang lebih baru dari MapLibre dan diaktifkan dengan encoding \"mlt\" adalah",
+   "code": "",
+   "options": [
+    "MBTiles",
+    "MapLibre Tile (MLT)",
+    "GeoTIFF",
+    "KML"
+   ],
+   "answer": 1,
+   "explanation": "MLT didukung lewat encoding: \"mlt\" pada source vector."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kapan Mapbox GL JS v2 dirilis dengan lisensi proprietary sehingga memicu lahirnya MapLibre?",
+   "code": "",
+   "options": [
+    "Desember 2020",
+    "Januari 2018",
+    "Juli 2023",
+    "Maret 2016"
+   ],
+   "answer": 0,
+   "explanation": "Fork MapLibre dibuat Desember 2020."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perubahan penting MapLibre 2.0 adalah",
+   "code": "",
+   "options": [
+    "Proyeksi globe",
+    "Hanya ESM",
+    "Ditulis ulang ke TypeScript dan kode token Mapbox dihapus",
+    "Clustering titik GeoJSON ditambahkan untuk pertama kalinya ke dalam library"
+   ],
+   "answer": 2,
+   "explanation": "v2 memindahkan kode ke TypeScript dan menghapus accessToken serta URL mapbox://."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Contoh kode Mapbox GL JS v2 aman disalin ke proyek MapLibre karena lisensinya sama.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Mapbox GL JS v2 berlisensi proprietary."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berkas yang diimpor dari CDN untuk MapLibre 6 adalah",
+   "code": "",
+   "options": [
+    "maplibre-gl.js",
+    "maplibre-gl-csp.js",
+    "maplibre-gl.min.js",
+    "maplibre-gl.mjs"
+   ],
+   "answer": 3,
+   "explanation": "v6 hanya merilis bundle ESM .mjs."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Mana penulisan impor yang valid di MapLibre 6?",
+   "code": "// A\nimport maplibregl from \"maplibre-gl\";\n// B\nimport { Map, Popup } from \"maplibre-gl\";\n// C\nconst maplibregl = require(\"maplibre-gl\");",
+   "options": [
+    "A saja",
+    "B saja",
+    "A dan C",
+    "Ketiganya"
+   ],
+   "answer": 1,
+   "explanation": "v6 hanya ESM dan tanpa default export; named import atau import * as."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di MapLibre, zoom 0 menampilkan dunia selebar",
+   "code": "",
+   "options": [
+    "256 piksel",
+    "1024 piksel",
+    "512 piksel",
+    "4096 piksel"
+   ],
+   "answer": 2,
+   "explanation": "MapLibre memakai ukuran tile 512 piksel."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Koordinat Tugu Yogyakarta yang benar untuk center MapLibre adalah",
+   "code": "",
+   "options": [
+    "[-7.7956, 110.3695]",
+    "[110.3695, -7.7956]",
+    "[7.7956, -110.3695]",
+    "{ lat: 110.3695, lng: -7.7956 }"
+   ],
+   "answer": 1,
+   "explanation": "Urutan [lng, lat]."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kontrol untuk tombol zoom dan kompas adalah",
+   "code": "",
+   "options": [
+    "ScaleControl",
+    "AttributionControl",
+    "GeolocateControl",
+    "NavigationControl"
+   ],
+   "answer": 3,
+   "explanation": "NavigationControl berisi tombol zoom dan kompas."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Properti root style yang wajib ada adalah",
+   "code": "",
+   "options": [
+    "version, sources, layers",
+    "name, center, zoom",
+    "glyphs, sprite, layers",
+    "version, glyphs, sprite"
+   ],
+   "answer": 0,
+   "explanation": "Tiga properti itu wajib."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Source raster-dem digunakan untuk",
+   "code": "",
+   "options": [
+    "Label teks",
+    "Hillshade dan terrain 3D",
+    "Menyimpan titik GeoJSON hasil unggahan pengguna",
+    "Ikon sprite"
+   ],
+   "answer": 1,
+   "explanation": "raster-dem berisi ketinggian."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Layer dari source GeoJSON wajib punya source-layer.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "source-layer dilarang untuk source selain vector."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tipe layer untuk peta kepadatan titik bergradasi adalah",
+   "code": "",
+   "options": [
+    "fill",
+    "symbol",
+    "heatmap",
+    "background"
+   ],
+   "answer": 2,
+   "explanation": "heatmap menggambar permukaan kepadatan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa mengubah properti layout lebih mahal daripada paint?",
+   "code": "",
+   "options": [
+    "Layout memerlukan API key",
+    "Layout diproses saat tile disiapkan",
+    "Layout hanya bisa diubah di server tile, bukan di browser pengguna",
+    "Paint tidak pernah berubah"
+   ],
+   "answer": 1,
+   "explanation": "Perubahan layout memicu penataan ulang tile."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "URL sprite ditulis",
+   "code": "",
+   "options": [
+    "Dengan ekstensi .png",
+    "Dengan ekstensi .pbf",
+    "Berisi penanda {fontstack} dan {range} seperti URL glyphs agar ikon terpecah",
+    "Tanpa ekstensi; MapLibre menambahkan .json dan .png"
+   ],
+   "answer": 3,
+   "explanation": "MapLibre memuat .json, .png, dan @2x sendiri."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Penanda dalam URL glyphs adalah",
+   "code": "",
+   "options": [
+    "{fontstack} dan {range}",
+    "{z}, {x}, {y}",
+    "{font} dan {size}",
+    "{id} dan {url}"
+   ],
+   "answer": 0,
+   "explanation": "Contoh: .../fonts/{fontstack}/{range}.pbf."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berapa hasil expression ini untuk fitur { v: 50, maks: 20 }?",
+   "code": "[\"interpolate\", [\"linear\"], [\"get\", \"v\"],\n  0, 0,\n  100, [\"get\", \"maks\"]]",
+   "options": [
+    "50",
+    "20",
+    "10",
+    "100"
+   ],
+   "answer": 2,
+   "explanation": "50 berada di tengah 0..100, jadi setengah dari 20 = 10."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berapa lebar garis di zoom 18?",
+   "code": "[\"interpolate\", [\"linear\"], [\"zoom\"],\n  10, 1,\n  16, 8]",
+   "options": [
+    "8",
+    "10,3",
+    "1",
+    "9"
+   ],
+   "answer": 0,
+   "explanation": "Di atas stop terakhir nilainya dijepit ke 8."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Warna apa untuk kepadatan 999?",
+   "code": "[\"step\", [\"get\", \"kepadatan\"],\n  \"#fff5eb\", 1000, \"#fdbe85\", 5000, \"#fd8d3c\"]",
+   "options": [
+    "#fdbe85",
+    "#fd8d3c",
+    "#fff5eb",
+    "null"
+   ],
+   "answer": 2,
+   "explanation": "999 belum mencapai batas 1000, jadi memakai nilai dasar."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Label pada match boleh berupa",
+   "code": "",
+   "options": [
+    "Expression apa saja, termasuk [\"get\"] dan [\"zoom\"] yang bersarang",
+    "Nilai literal atau array nilai literal",
+    "Hanya angka",
+    "Hanya [\"zoom\"]"
+   ],
+   "answer": 1,
+   "explanation": "Label match harus literal."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Pada expression match, nilai cadangan boleh dihilangkan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "match wajib diakhiri nilai cadangan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Interpolasi yang perubahannya makin cepat di zoom tinggi adalah",
+   "code": "",
+   "options": [
+    "[\"linear\"]",
+    "[\"step\"] dengan batas tiap zoom",
+    "[\"match\"]",
+    "[\"exponential\", basis]"
+   ],
+   "answer": 3,
+   "explanation": "exponential cocok untuk lebar jalan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Event yang terpicu setiap kali style (termasuk hasil setStyle) selesai dimuat adalah",
+   "code": "",
+   "options": [
+    "style.load",
+    "click",
+    "moveend",
+    "idle"
+   ],
+   "answer": 0,
+   "explanation": "Data buatan perlu ditambah ulang setelah ganti style."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa efek baris ini?",
+   "code": "map.setFilter(\"sekolah-titik\", null);",
+   "options": [
+    "Menghapus layer sekolah-titik beserta source-nya dari style peta",
+    "Menyembunyikan semua fitur",
+    "Menghapus filter sehingga semua fitur tampil",
+    "Menghapus source sekolah"
+   ],
+   "answer": 2,
+   "explanation": "Filter null berarti tanpa filter."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa choropleth sebaiknya memakai nilai yang dinormalisasi?",
+   "code": "",
+   "options": [
+    "Agar warna di peta lebih cerah dan kontras walau dibuka di layar ponsel murah",
+    "Agar wilayah luas tidak tampak padat hanya karena ukurannya",
+    "Agar step tidak dibutuhkan",
+    "Agar tile lebih kecil"
+   ],
+   "answer": 1,
+   "explanation": "Jumlah mentah bias terhadap luas wilayah."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengganti isi source GeoJSON yang datanya berubah sebaiknya dengan",
+   "code": "",
+   "options": [
+    "removeSource lalu addSource",
+    "setStyle",
+    "addLayer ulang",
+    "getSource(id).setData(data)"
+   ],
+   "answer": 3,
+   "explanation": "setData memperbarui source tanpa membuat ulang layer."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hasil queryRenderedFeatures diurutkan",
+   "code": "",
+   "options": [
+    "Fitur paling atas di urutan pertama",
+    "Menurut abjad atribut nama dari A ke Z",
+    "Menurut id terkecil",
+    "Acak"
+   ],
+   "answer": 0,
+   "explanation": "Fitur dari layer yang digambar terakhir muncul pertama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi queryRenderedFeatures yang sebaiknya selalu diisi agar tidak mendapat ribuan fitur basemap adalah",
+   "code": "",
+   "options": [
+    "filter",
+    "layers",
+    "zoom",
+    "source-layer"
+   ],
+   "answer": 1,
+   "explanation": "layers membatasi pencarian ke layer tertentu."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Masalah apa pada kode ini?",
+   "code": "map.on(\"click\", \"sekolah\", (e) => {\n  new maplibregl.Popup()\n    .setLngLat(e.lngLat)\n    .setHTML(e.features[0].properties.nama_dari_formulir)\n    .addTo(map);\n});",
+   "options": [
+    "setLngLat tidak boleh memakai e.lngLat",
+    "addTo harus selalu dipanggil sebelum setLngLat, kalau tidak popup muncul di 0,0",
+    "Teks dari formulir dimasukkan sebagai HTML sehingga rawan XSS",
+    "Popup harus dibuat di luar handler"
+   ],
+   "answer": 2,
+   "explanation": "Escape teks atau pakai setText."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Marker digambar oleh WebGL bersama layer lain.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Marker adalah elemen DOM."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dengan generateId: true, id fitur GeoJSON diambil dari",
+   "code": "",
+   "options": [
+    "Atribut nama",
+    "Gabungan koordinat bujur dan lintang tiap fitur",
+    "Waktu pemuatan",
+    "Urutan fitur dalam array features"
+   ],
+   "answer": 3,
+   "explanation": "generateId memberi id berdasarkan indeks fitur."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pengguna desktop memiringkan dan memutar peta MapLibre dengan",
+   "code": "",
+   "options": [
+    "Klik kanan lalu seret",
+    "Klik dua kali",
+    "Shift + klik",
+    "Roda mouse saja"
+   ],
+   "answer": 0,
+   "explanation": "Klik kanan atau Ctrl + seret mengatur bearing dan pitch."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Atribut tinggi gedung pada skema OpenMapTiles adalah",
+   "code": "",
+   "options": [
+    "height_m",
+    "render_height",
+    "building_height_m",
+    "elevation"
+   ],
+   "answer": 1,
+   "explanation": "Layer building OpenMapTiles memakai render_height dan render_min_height."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi map.setTerrain(null) akan",
+   "code": "",
+   "options": [
+    "Menghapus source DEM",
+    "Menaikkan exaggeration",
+    "Mematikan terrain 3D",
+    "Mengubah proyeksi ke globe"
+   ],
+   "answer": 2,
+   "explanation": "null mematikan terrain."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Bawaan clusterRadius pada source GeoJSON adalah",
+   "code": "",
+   "options": [
+    "10",
+    "512",
+    "100",
+    "50"
+   ],
+   "answer": 3,
+   "explanation": "Nilai bawaan 50."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Basemap planet Protomaps (zoom 0 sampai 15) berukuran sekitar",
+   "code": "",
+   "options": [
+    "120 GB",
+    "120 MB",
+    "12 TB",
+    "1,2 GB"
+   ],
+   "answer": 0,
+   "explanation": "Sekitar 120 GB; potong wilayah dengan pmtiles extract."
+  }
+ ],
+ "prerequisites": [
+  "leaflet"
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Style Peta Kota",
+  "brief": "Kamu diminta dinas pendidikan membuat peta sebaran sekolah di sebuah kota. Datanya sudah ada di `KOTA` (tiga FeatureCollection: `kecamatan`, `jalan`, `sekolah`, plus `pusat` berupa `[lng, lat]`), dan aturan tampilannya ada di `ATURAN`. Tugasmu menulis `rakitStyle(kota, aturan)` yang mengembalikan **style JSON MapLibre lengkap**.\n\n**Wajib:**\n\n- `version: 8`, `name` dari `aturan.nama`, `glyphs` dari `aturan.glyphs`, `center` dari `kota.pusat`, `zoom` dari `aturan.zoom`.\n- Tiga source GeoJSON bernama `kecamatan`, `jalan`, `sekolah`. Data kecamatan harus diberi properti baru `kepadatan = Math.round(penduduk / luas_km2)`. **Jangan mengubah objek `KOTA` asli**: buat fitur baru.\n- Enam layer dengan urutan persis:\n  1. `latar` (background): `background-color` = `aturan.latar`.\n  2. `kec-isi` (fill, source `kecamatan`): `fill-color` berupa `step` atas `[\"get\", \"kepadatan\"]` memakai `aturan.kelasKepadatan`, `fill-opacity` 0.7.\n  3. `kec-garis` (line, source `kecamatan`): `line-color` `#ffffff`, `line-width` 1.\n  4. `jalan` (line, source `jalan`): `line-color` berupa `match` atas `[\"get\", \"kelas\"]` dari `aturan.warnaJalan` dengan cadangan `aturan.warnaJalanLain`; `line-width` = `[\"interpolate\", [\"linear\"], [\"zoom\"], 10, 1, 16, aturan.lebarJalanMaks]`.\n  5. `sekolah` (circle, source `sekolah`): `circle-color` berupa `match` atas `[\"get\", \"jenjang\"]` dari `aturan.warnaJenjang` dengan cadangan `#888888`, `circle-radius` 6.\n  6. `sekolah-label` (symbol, source `sekolah`, `minzoom` 13): layout `text-field` `[\"get\", \"nama\"]`, `text-font` = `aturan.font`, `text-size` 12, `text-offset` `[0, 1.2]`.\n- Style harus lolos `validasiStyle` (sudah tersedia), dan semua expression bisa dihitung dengan `evaluasi` (juga tersedia).\n\n**Contoh hasil:** kecamatan Gondomanan (120.000 jiwa, 8 km²) punya kepadatan 15.000, jadi `fill-color`-nya `#d94701`. Jalan `tol` berwarna `#e76f51`, jalan setapak yang tidak ada di daftar berwarna `#cccccc`, dan di zoom 13 lebar jalan 4,5 px.",
+  "prompt": "Lengkapi `rakitStyle(kota, aturan)` agar menghasilkan style JSON lengkap sesuai brief dan lolos validator.",
+  "starter": {
+   "code": "function rakitStyle(kota, aturan) {\n  // TODO: source GeoJSON (hitung kepadatan tanpa mengubah kota), lalu enam layer\n  return {\n    version: 8,\n    sources: {},\n    layers: []\n  };\n}\n"
+  },
+  "solution": {
+   "code": "function rakitStyle(kota, aturan) {\n  const kecamatan = {\n    type: \"FeatureCollection\",\n    features: kota.kecamatan.features.map((f) => ({\n      ...f,\n      properties: { ...f.properties, kepadatan: Math.round(f.properties.penduduk / f.properties.luas_km2) }\n    }))\n  };\n  const k = aturan.kelasKepadatan;\n  const langkah = k.batas.flatMap((b, i) => [b, k.warna[i + 1]]);\n  const pasangan = (obj) => Object.entries(obj).flat();\n  return {\n    version: 8,\n    name: aturan.nama,\n    glyphs: aturan.glyphs,\n    center: kota.pusat,\n    zoom: aturan.zoom,\n    sources: {\n      kecamatan: { type: \"geojson\", data: kecamatan },\n      jalan: { type: \"geojson\", data: kota.jalan },\n      sekolah: { type: \"geojson\", data: kota.sekolah }\n    },\n    layers: [\n      { id: \"latar\", type: \"background\", paint: { \"background-color\": aturan.latar } },\n      { id: \"kec-isi\", type: \"fill\", source: \"kecamatan\",\n        paint: { \"fill-color\": [\"step\", [\"get\", \"kepadatan\"], k.warna[0], ...langkah], \"fill-opacity\": 0.7 } },\n      { id: \"kec-garis\", type: \"line\", source: \"kecamatan\", paint: { \"line-color\": \"#ffffff\", \"line-width\": 1 } },\n      { id: \"jalan\", type: \"line\", source: \"jalan\",\n        paint: {\n          \"line-color\": [\"match\", [\"get\", \"kelas\"], ...pasangan(aturan.warnaJalan), aturan.warnaJalanLain],\n          \"line-width\": [\"interpolate\", [\"linear\"], [\"zoom\"], 10, 1, 16, aturan.lebarJalanMaks]\n        } },\n      { id: \"sekolah\", type: \"circle\", source: \"sekolah\",\n        paint: { \"circle-color\": [\"match\", [\"get\", \"jenjang\"], ...pasangan(aturan.warnaJenjang), \"#888888\"], \"circle-radius\": 6 } },\n      { id: \"sekolah-label\", type: \"symbol\", source: \"sekolah\", minzoom: 13,\n        layout: { \"text-field\": [\"get\", \"nama\"], \"text-font\": aturan.font, \"text-size\": 12, \"text-offset\": [0, 1.2] } }\n    ]\n  };\n}\n"
+  },
+  "setup": "const TIPE_LAYER = [\"background\", \"fill\", \"line\", \"symbol\", \"circle\", \"fill-extrusion\", \"heatmap\", \"raster\", \"hillshade\"];\n\nfunction validasiStyle(style) {\n  const galat = [];\n  if (style.version !== 8) galat.push(\"versi\");\n  const sources = style.sources || {};\n  const dipakai = new Set();\n  for (const layer of style.layers || []) {\n    if (dipakai.has(layer.id)) galat.push(\"id-ganda:\" + layer.id);\n    dipakai.add(layer.id);\n    if (!TIPE_LAYER.includes(layer.type)) {\n      galat.push(\"tipe:\" + layer.id);\n      continue;\n    }\n    if (layer.type === \"background\") continue;\n    const src = sources[layer.source];\n    if (!src) {\n      galat.push(\"source:\" + layer.id);\n      continue;\n    }\n    if (src.type === \"vector\" && !layer[\"source-layer\"]) galat.push(\"source-layer:\" + layer.id);\n    if (src.type !== \"vector\" && layer[\"source-layer\"]) galat.push(\"source-layer:\" + layer.id);\n  }\n  return galat;\n}\n\nfunction evaluasi(e, props, zoom) {\n  if (!Array.isArray(e)) return e;\n  const v = (x) => evaluasi(x, props, zoom);\n  const op = e[0];\n  if (op === \"get\") return props[e[1]] === undefined ? null : props[e[1]];\n  if (op === \"zoom\") return zoom;\n  if (op === \"==\") return v(e[1]) === v(e[2]);\n  if (op === \">=\") return v(e[1]) >= v(e[2]);\n  if (op === \"<\") return v(e[1]) < v(e[2]);\n  if (op === \"match\") {\n    const masuk = v(e[1]);\n    for (let i = 2; i < e.length - 1; i += 2) {\n      const label = Array.isArray(e[i]) ? e[i] : [e[i]];\n      if (label.includes(masuk)) return v(e[i + 1]);\n    }\n    return v(e[e.length - 1]);\n  }\n  if (op === \"case\") {\n    for (let i = 1; i < e.length - 1; i += 2) if (v(e[i]) === true) return v(e[i + 1]);\n    return v(e[e.length - 1]);\n  }\n  if (op === \"step\") {\n    const x = v(e[1]);\n    let hasil = v(e[2]);\n    for (let i = 3; i < e.length; i += 2) if (x >= e[i]) hasil = v(e[i + 1]);\n    return hasil;\n  }\n  if (op === \"interpolate\") {\n    const x = v(e[2]);\n    const s = e.slice(3);\n    if (x <= s[0]) return v(s[1]);\n    if (x >= s[s.length - 2]) return v(s[s.length - 1]);\n    for (let i = 0; i < s.length - 2; i += 2) {\n      if (x >= s[i] && x <= s[i + 2]) {\n        const t = (x - s[i]) / (s[i + 2] - s[i]);\n        return v(s[i + 1]) + t * (v(s[i + 3]) - v(s[i + 1]));\n      }\n    }\n  }\n  throw new Error(\"operator tidak dikenal: \" + op);\n}\n\nconst poli = (nama, penduduk, luas_km2, x) => ({ type: \"Feature\", id: x,\n  properties: { nama, penduduk, luas_km2 },\n  geometry: { type: \"Polygon\", coordinates: [[[x, 0], [x + 0.01, 0], [x + 0.01, 0.01], [x, 0.01], [x, 0]]] } });\nconst KOTA = {\n  pusat: [110.3695, -7.7956],\n  kecamatan: { type: \"FeatureCollection\", features: [\n    poli(\"Gondomanan\", 120000, 8, 1), poli(\"Mergangsan\", 45000, 15, 2), poli(\"Umbulharjo\", 9000, 12, 3)] },\n  jalan: { type: \"FeatureCollection\", features: [] },\n  sekolah: { type: \"FeatureCollection\", features: [] }\n};\nconst ATURAN = {\n  nama: \"Peta Sekolah Kota\",\n  glyphs: \"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf\",\n  font: [\"Noto Sans Regular\"],\n  zoom: 12,\n  latar: \"#f8f4f0\",\n  kelasKepadatan: { batas: [1000, 5000, 15000], warna: [\"#fff5eb\", \"#fdbe85\", \"#fd8d3c\", \"#d94701\"] },\n  warnaJalan: { tol: \"#e76f51\", arteri: \"#f4a261\", lokal: \"#ffffff\" },\n  warnaJalanLain: \"#cccccc\",\n  lebarJalanMaks: 8,\n  warnaJenjang: { SD: \"#e63946\", SMP: \"#f4a261\", SMK: \"#0b1426\" }\n};\nconst S = () => rakitStyle(KOTA, ATURAN);\nconst L = (id) => S().layers.find((l) => l.id === id);\n",
+  "tests": [
+   {
+    "name": "Lolos validasiStyle",
+    "check": "validasiStyle(S()).length === 0 && S().layers.length === 6"
+   },
+   {
+    "name": "Urutan layer persis",
+    "check": "S().layers.map((l) => l.id).join() === 'latar,kec-isi,kec-garis,jalan,sekolah,sekolah-label'"
+   },
+   {
+    "name": "Root style: versi, nama, glyphs, center, zoom",
+    "check": "(() => { const s = S(); return s.version === 8 && s.name === 'Peta Sekolah Kota' && s.glyphs === ATURAN.glyphs && s.center.join() === '110.3695,-7.7956' && s.zoom === 12; })()"
+   },
+   {
+    "name": "Tiga source GeoJSON",
+    "check": "['kecamatan', 'jalan', 'sekolah'].every((k) => S().sources[k] && S().sources[k].type === 'geojson')"
+   },
+   {
+    "name": "Kepadatan dihitung dan diwarnai benar",
+    "check": "(() => { const s = S(); const e = L('kec-isi').paint['fill-color']; const w = s.sources.kecamatan.data.features.map((f) => evaluasi(e, f.properties, 12)); return s.sources.kecamatan.data.features[0].properties.kepadatan === 15000 && w.join() === '#d94701,#fdbe85,#fff5eb'; })()"
+   },
+   {
+    "name": "Data KOTA asli tidak diubah",
+    "check": "(S(), !('kepadatan' in KOTA.kecamatan.features[0].properties))"
+   },
+   {
+    "name": "Warna dan lebar jalan",
+    "check": "(() => { const p = L('jalan').paint; return evaluasi(p['line-color'], { kelas: 'tol' }, 12) === '#e76f51' && evaluasi(p['line-color'], { kelas: 'setapak' }, 12) === '#cccccc' && evaluasi(p['line-width'], {}, 13) === 4.5; })()"
+   },
+   {
+    "name": "Warna sekolah per jenjang",
+    "check": "(() => { const e = L('sekolah').paint['circle-color']; return evaluasi(e, { jenjang: 'SMK' }, 14) === '#0b1426' && evaluasi(e, { jenjang: 'MA' }, 14) === '#888888' && L('sekolah').paint['circle-radius'] === 6; })()"
+   },
+   {
+    "name": "Label sekolah",
+    "check": "(() => { const l = L('sekolah-label'); return l.type === 'symbol' && l.minzoom === 13 && JSON.stringify(l.layout['text-field']) === '[\"get\",\"nama\"]' && l.layout['text-font'][0] === 'Noto Sans Regular' && l.layout['text-offset'].join() === '0,1.2'; })()"
+   }
+  ]
+ },
+ "chapters": [
+  {
+   "slug": "raster-dan-vector-tile",
+   "title": "Raster Tile, Vector Tile, dan WebGL",
+   "est_minutes": 30,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan cara kerja raster tile dan skema alamat `/{z}/{x}/{y}`.\n- Membedakan raster tile dengan vector tile beserta kelebihan masing-masing.\n- Mengenal format Mapbox Vector Tile (MVT) dan Protocol Buffers.\n- Memahami alasan MapLibre menggambar peta dengan WebGL.\n\n## Peta web dipotong jadi kotak-kotak\n\nCoba buka peta apa pun di browser lalu geser pelan-pelan. Kamu akan melihat peta muncul per kotak, bukan sekaligus. Itu karena peta web modern tidak dikirim sebagai satu gambar raksasa. Permukaan bumi diproyeksikan ke bidang datar dengan proyeksi **Web Mercator**, lalu bidang itu dipotong menjadi kotak-kotak kecil yang disebut **tile**.\n\nPotongan ini disusun bertingkat menurut **zoom**:\n\n| Zoom | Tile per sisi | Jumlah tile |\n|---|---|---|\n| 0 | 1 | 1 |\n| 1 | 2 | 4 |\n| 2 | 4 | 16 |\n| 10 | 1.024 | 1.048.576 |\n| z | 2^z | 4^z |\n\nDi zoom 0 seluruh dunia muat dalam satu tile. Setiap naik satu zoom, tiap tile dibelah empat. Alamat sebuah tile ditulis `z/x/y`: `x` dihitung dari bujur -180 ke timur, `y` dihitung dari atas (utara) ke bawah. Server tile menyajikannya di URL seperti `https://tile.openstreetmap.org/{z}/{x}/{y}.png`.\n\nUntuk mencari tile yang memuat suatu titik, rumus Web Mercator-nya:\n\n```text\nn = 2^z\nx = floor((lng + 180) / 360 × n)\ny = floor((1 − ln(tan φ + 1/cos φ) / π) / 2 × n)     φ = lintang dalam radian\n```\n\nContoh: Monas di `[106.8272, -6.1754]` pada zoom 10 berada di tile `10/815/529`. Kamu akan menulis fungsi ini sendiri di latihan bab ini.\n\n## Raster tile: gambar yang sudah jadi\n\nPada peta **raster tile**, tiap tile adalah gambar PNG atau JPEG, biasanya berukuran 256×256 piksel. Server sudah menggambar semuanya: warna jalan, ketebalan sungai, posisi label. Browser cukup menempelkan gambar-gambar itu berdampingan. Library seperti Leaflet bekerja dengan cara ini, dan itulah sebabnya Leaflet ringan dan mudah dipahami.\n\nCara ini punya beberapa keterbatasan:\n\n- **Gaya terkunci di server.** Kalau kamu ingin jalan tol berwarna oranye, semua tile harus dirender ulang di server.\n- **Buram di antara zoom.** Di zoom 12,5 browser hanya bisa memperbesar gambar zoom 12, jadi garis tampak kabur. Layar HiDPI butuh tile @2x tersendiri.\n- **Label ikut berputar.** Kalau peta diputar, tulisan di dalam gambar ikut miring atau terbalik.\n- **Tidak bisa ditanya.** Gambar tidak tahu bahwa piksel abu-abu itu adalah gedung sekolah bernama SMKN 1.\n\n## Vector tile: kirim data, bukan gambar\n\nPada **vector tile**, pembagian `z/x/y`-nya sama, tetapi isinya berbeda. Tile tidak berisi piksel, melainkan **geometri dan atribut**: garis jalan beserta kelasnya, poligon gedung beserta tingginya, titik tempat beserta namanya. Browser menerima data ini lalu **menggambarnya sendiri** sesuai aturan gaya (style) yang dikirim terpisah.\n\nKonsekuensinya besar:\n\n- Satu set tile bisa ditampilkan dengan banyak gaya: terang, gelap, bertema sekolah, tanpa perlu server merender ulang.\n- Garis dan teks tetap tajam di zoom pecahan dan di layar HiDPI karena digambar ulang, bukan diperbesar.\n- Label bisa tetap tegak dan terbaca walau peta diputar atau dimiringkan.\n- Fitur bisa di-query: klik sebuah gedung, dan kamu mendapat atributnya.\n- Tile vektor dari zoom tertentu bisa dipakai untuk zoom yang lebih dekat (overzoom), jadi server tidak perlu menyimpan tile sampai zoom 22.\n\n![Raster tile dibandingkan vector tile](slide:3)\n\n## MVT dan Protocol Buffers\n\nFormat vector tile yang paling luas dipakai adalah **Mapbox Vector Tile (MVT)**. Spesifikasinya terbuka dan isinya dikodekan dengan **Protocol Buffers (protobuf)**, format biner buatan Google yang jauh lebih ringkas daripada teks JSON. Berkasnya biasa berekstensi `.pbf` atau `.mvt`.\n\nStruktur satu tile MVT kira-kira begini:\n\n```text\ntile 14/13053/8473\n├── layer \"water\"          → poligon laut, danau\n├── layer \"transportation\" → garis jalan, atribut class = motorway, primary, ...\n├── layer \"building\"       → poligon gedung, atribut render_height\n└── layer \"place\"          → titik nama kota dan kampung\n```\n\nBeberapa hal penting:\n\n- Satu tile berisi beberapa **layer data**. Saat menulis style nanti, kamu menyebut layer ini lewat properti `source-layer`.\n- Koordinat di dalam tile **bukan** bujur dan lintang, melainkan bilangan bulat relatif terhadap pojok tile. Ukuran grid bawaannya (extent) 4096. Bilangan bulat kecil seperti ini hemat tempat.\n- Nama layer dan atributnya ditentukan oleh **skema** penyedia tile. Skema OpenMapTiles, misalnya, memakai `transportation`, `building`, `water`. Skema lain bisa berbeda, jadi selalu baca dokumentasi skemanya.\n\nMapLibre juga sudah mendukung format yang lebih baru, **MapLibre Tile (MLT)**, lewat properti `encoding: \"mlt\"` pada source vector. Untuk belajar, cukup kamu ingat bahwa bawaannya tetap MVT.\n\n## Kenapa WebGL?\n\nKalau browser yang menggambar, pekerjaannya berat. Satu layar kota bisa berisi puluhan ribu segmen jalan dan gedung. Saat kamu menggeser, memutar, atau memiringkan peta, semuanya harus digambar ulang sekitar 60 kali per detik agar terasa mulus.\n\nMenggambar sebanyak itu dengan DOM atau Canvas 2D di CPU tidak akan sanggup. Karena itu MapLibre memakai **WebGL**, API browser untuk mengakses **GPU**. Geometri diubah menjadi segitiga-segitiga, dikirim ke GPU sekali, lalu GPU menggambar jutaan segitiga secara paralel. Ketika kamera berubah, cukup matriks kameranya yang diperbarui.\n\nSejak versi 6, MapLibre GL JS **mewajibkan WebGL2**. Dukungan WebGL1 dihapus. Di perangkat yang tidak mendukung WebGL2, konstruktor `Map` melempar `GPUInitializationError` (bisa diimpor dari paket `maplibre-gl`), jadi kamu bisa menangkapnya dan menampilkan pesan atau peta cadangan:\n\n```js\ntry {\n  const map = new Map({ ... });\n} catch (e) {\n  if (e instanceof GPUInitializationError) tampilkanPetaStatis();\n}\n```\n\nHarga yang dibayar: MapLibre lebih berat daripada Leaflet, butuh pemahaman style JSON, dan tidak berjalan di lingkungan tanpa GPU. Untuk peta bergaya sendiri, 3D, dan data padat, harga itu sepadan.\n\n## Rangkuman\n\n- Peta web dipotong menjadi tile berskema `z/x/y`; zoom z punya 4^z tile.\n- Raster tile berisi gambar jadi: sederhana, tetapi gayanya terkunci dan buram di zoom pecahan.\n- Vector tile berisi geometri dan atribut; browser yang menggambar sesuai style, sehingga tajam, bisa diputar, dan bisa di-query.\n- MVT dikodekan dengan protobuf, berisi beberapa layer data dengan koordinat bulat (extent bawaan 4096).\n- MapLibre memakai WebGL agar GPU menggambar ribuan fitur dengan mulus; versi 6 mewajibkan WebGL2.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa jumlah tile di zoom 3 pada skema Web Mercator?",
+     "code": "",
+     "options": [
+      "8",
+      "64",
+      "16",
+      "512"
+     ],
+     "answer": 1,
+     "explanation": "Zoom z punya 2^z × 2^z tile; 8 × 8 = 64."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa isi sebuah vector tile?",
+     "code": "",
+     "options": [
+      "Gambar PNG 256×256 yang sudah diberi warna dan label oleh server",
+      "Berkas CSS untuk mewarnai peta",
+      "Geometri dan atribut fitur yang digambar oleh browser",
+      "Daftar URL raster tile"
+     ],
+     "answer": 2,
+     "explanation": "Vector tile mengirim data (geometri + atribut), bukan piksel."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Koordinat di dalam tile MVT disimpan sebagai bujur dan lintang desimal.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Koordinat MVT berupa bilangan bulat relatif terhadap tile, dengan extent bawaan 4096."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa MapLibre memakai WebGL?",
+     "code": "",
+     "options": [
+      "Agar GPU bisa menggambar ribuan fitur dengan mulus setiap frame",
+      "Agar peta bisa dibuka tanpa koneksi internet",
+      "Karena WebGL wajib dipakai untuk membaca dan mengurai berkas GeoJSON",
+      "Agar tile raster bisa diunduh lebih cepat"
+     ],
+     "answer": 0,
+     "explanation": "WebGL memberi akses ke GPU yang menggambar segitiga secara paralel."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa yang terjadi di MapLibre 6 bila perangkat tidak mendukung WebGL2?",
+     "code": "",
+     "options": [
+      "Peta otomatis turun ke WebGL1 tanpa pesan kesalahan apa pun",
+      "Peta digambar dengan Canvas 2D",
+      "Peta berubah menjadi raster tile",
+      "Konstruktor Map melempar GPUInitializationError"
+     ],
+     "answer": 3,
+     "explanation": "Dukungan WebGL1 dihapus di v6; kesalahan ini bisa ditangkap untuk menampilkan cadangan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Koordinat ke nomor tile",
+     "prompt": "Lengkapi dua fungsi untuk skema tile Web Mercator (XYZ, y dihitung dari atas):\n\n- `jumlahTile(z)`: banyak tile di zoom `z` (2^z × 2^z).\n- `tileXY(lng, lat, z)`: objek `{ x, y }` tile yang memuat titik itu.\n\nRumus: `n = 2 ** z`, `x = floor((lng + 180) / 360 × n)`, `y = floor((1 − ln(tan φ + 1/cos φ) / π) / 2 × n)` dengan φ = lintang dalam radian. Jepit hasil agar berada di 0..n−1 (titik tepat di bujur 180 atau di ujung lintang tetap masuk tile terakhir).\n\nContoh: Monas `[106.8272, -6.1754]` di zoom 10 ada di tile `{ x: 815, y: 529 }`.",
+     "starter": {
+      "code": "function jumlahTile(z) {\n  // TODO\n  return 0;\n}\n\nfunction tileXY(lng, lat, z) {\n  // TODO: hitung x dan y\n  return { x: 0, y: 0 };\n}\n"
+     },
+     "solution": {
+      "code": "function jumlahTile(z) {\n  return 4 ** z;\n}\n\nfunction tileXY(lng, lat, z) {\n  const n = 2 ** z;\n  const rad = (lat * Math.PI) / 180;\n  const x = Math.floor(((lng + 180) / 360) * n);\n  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);\n  return { x: Math.min(x, n - 1), y: Math.min(Math.max(y, 0), n - 1) };\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Zoom 0 hanya satu tile",
+       "check": "jumlahTile(0) === 1"
+      },
+      {
+       "name": "Zoom 10 punya 1.048.576 tile",
+       "check": "jumlahTile(10) === 1048576"
+      },
+      {
+       "name": "Monas di zoom 10 adalah 815/529",
+       "check": "JSON.stringify(tileXY(106.8272, -6.1754, 10)) === '{\"x\":815,\"y\":529}'"
+      },
+      {
+       "name": "Tugu Jogja di zoom 12 adalah 3303/2136",
+       "check": "JSON.stringify(tileXY(110.3695, -7.7956, 12)) === '{\"x\":3303,\"y\":2136}'"
+      },
+      {
+       "name": "Barat laut titik 0,0 di zoom 1 masuk tile 0/0",
+       "check": "JSON.stringify(tileXY(-0.0001, 0.0001, 1)) === '{\"x\":0,\"y\":0}'"
+      },
+      {
+       "name": "Bujur 180 tetap di tile terakhir",
+       "check": "tileXY(180, 0, 2).x === 3"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "asal-usul-dan-memasang",
+   "title": "Asal-usul MapLibre dan Peta Pertama",
+   "est_minutes": 30,
+   "slide_from": 6,
+   "slide_to": 10,
+   "body": "## Tujuan\n\n- Menceritakan asal-usul MapLibre GL JS dan alasan lisensinya penting.\n- Memasang MapLibre versi 6 lewat CDN maupun npm.\n- Membuat peta pertama dengan `new Map({ container, style, center, zoom })`.\n- Menghindari kesalahan klasik urutan `[lng, lat]`.\n\n## Dari Mapbox GL JS ke MapLibre\n\nMapLibre GL JS tidak lahir dari nol. Leluhurnya adalah **Mapbox GL JS**, library peta WebGL buatan perusahaan Mapbox yang sampai versi 1.x berlisensi terbuka **BSD-3-Clause**. Pada **Desember 2020**, Mapbox merilis Mapbox GL JS v2 dengan lisensi proprietary: kode v2 hanya boleh dipakai bersama layanan dan akun Mapbox.\n\nKomunitas pengguna (perusahaan peta, pemerintah, dan pengembang open source) lalu **mem-fork versi 1.13**, versi terakhir yang masih BSD. Fork itu diberi nama **MapLibre GL JS**, tetap berlisensi BSD-3-Clause, dan dikelola organisasi MapLibre secara terbuka. Sejak itu jalannya berbeda:\n\n| Versi | Perubahan penting |\n|---|---|\n| 1.x | Hampir identik dengan Mapbox GL JS 1.13 |\n| 2.0 | Ditulis ulang ke TypeScript; kode token dan URL `mapbox://` dihapus |\n| 2.2 | Terrain 3D |\n| 4.0 | API berbasis Promise (misalnya `addProtocol`, `loadImage`) |\n| 5.0 | Proyeksi globe |\n| 6.0 | Hanya ESM, hanya WebGL2 |\n\nPelajaran penting: **jangan menyalin kode atau contoh Mapbox GL JS v2 ke proyek MapLibre**. Selain lisensinya berbeda, banyak API-nya sudah berbeda arah. Pakai dokumentasi di maplibre.org.\n\n## Memasang lewat CDN\n\nKelas ini memakai MapLibre GL JS **6.20.0**, rilis terbaru saat materi ditulis. Versi 6 hanya dirilis sebagai **ES module**. Berkas lama `maplibre-gl.js` yang dulu dipasang dengan `<script src>` sudah tidak ada, jadi kamu memakai `<script type=\"module\">`:\n\n```html\n<link rel=\"stylesheet\" href=\"https://unpkg.com/maplibre-gl@^6.20.0/dist/maplibre-gl.css\">\n<div id=\"map\" style=\"height: 400px\"></div>\n<script type=\"module\">\n  import * as maplibregl from \"https://unpkg.com/maplibre-gl@^6.20.0/dist/maplibre-gl.mjs\";\n\n  const map = new maplibregl.Map({\n    container: \"map\",\n    style: \"https://tiles.openfreemap.org/styles/liberty\",\n    center: [106.8272, -6.1754],\n    zoom: 12\n  });\n</script>\n```\n\nTiga hal yang sering terlupa:\n\n1. **CSS wajib dimuat.** Tanpa `maplibre-gl.css`, tombol kontrol, popup, dan atribusi berantakan.\n2. **Kontainer harus punya tinggi.** `<div>` kosong tingginya 0, jadi peta tidak terlihat.\n3. **Kunci versi mayor.** Dokumentasi resmi menyarankan `@^6.x`, bukan `@latest`, agar halamanmu tidak rusak saat versi mayor berikutnya keluar.\n\nSaat dimuat dari CDN, MapLibre otomatis menemukan berkas worker-nya (`maplibre-gl-worker.mjs`). Worker adalah thread terpisah yang mengurai tile agar halaman tidak tersendat.\n\n## Memasang lewat npm\n\nDi proyek dengan bundler seperti Vite:\n\n```bash\nnpm install maplibre-gl\n```\n\n```js\nimport { Map, NavigationControl, setWorkerUrl } from \"maplibre-gl\";\nimport \"maplibre-gl/dist/maplibre-gl.css\";\nimport workerUrl from \"maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url\";\n\nsetWorkerUrl(workerUrl);\n```\n\nAda dua perubahan v6 yang perlu kamu ingat. Pertama, **default import tidak didukung lagi**: tulis `import { Map } from \"maplibre-gl\"` atau `import * as maplibregl from \"maplibre-gl\"`, bukan `import maplibregl from \"maplibre-gl\"`. Kedua, di dalam bundler kamu perlu memanggil `setWorkerUrl()` sekali agar worker ditemukan. Di framework yang merender di server (Astro, Nuxt, Next.js), buat peta hanya di sisi browser, karena butuh `window` dan WebGL.\n\n![Memasang lewat npm](slide:8)\n\n## Peta pertama\n\nOpsi minimal konstruktor `Map`:\n\n| Opsi | Isi |\n|---|---|\n| `container` | id elemen atau elemen HTML-nya |\n| `style` | URL style JSON atau objek style |\n| `center` | titik tengah `[lng, lat]` |\n| `zoom` | tingkat zoom awal |\n\nOpsi lain yang sering dipakai: `pitch`, `bearing`, `minZoom`, `maxZoom` (bawaan 22), dan `hash: true` agar posisi peta tersimpan di URL. Kontrol ditambahkan dengan `addControl`:\n\n```js\nmap.addControl(new maplibregl.NavigationControl(), \"top-right\");\nmap.addControl(new maplibregl.ScaleControl());\nmap.addControl(new maplibregl.GeolocateControl());\n```\n\n`NavigationControl` memberi tombol zoom dan kompas; `ScaleControl` menampilkan skala; `GeolocateControl` mencari posisi pengguna (butuh HTTPS). Atribusi sumber data tampil otomatis di pojok kanan bawah; jangan disembunyikan, karena penyedia data seperti OpenStreetMap mewajibkannya.\n\n## Urutan [lng, lat]\n\nIni kesalahan nomor satu pemula: **MapLibre dan GeoJSON memakai urutan `[bujur, lintang]`**, sesuai urutan sumbu x lalu y. Leaflet dan Google Maps memakai `[lintang, bujur]`. Kalau kamu baru pindah dari Leaflet, hampir pasti pernah tertukar.\n\n```text\nBenar  (MapLibre): center: [106.8272, -6.1754]   → Monas, Jakarta\nSalah             : center: [-6.1754, 106.8272]  → lintang 106? tidak ada\n```\n\nCara cepat mengecek: lintang hanya boleh di antara -90 dan 90, bujur di antara -180 dan 180. Untuk Indonesia, bujur sekitar 95 sampai 141 dan lintang sekitar -11 sampai 6. Jadi kalau angka di posisi kedua bernilai 100-an, pasti tertukar. MapLibre juga menerima objek `{ lng, lat }` atau `{ lon, lat }`; bentuk objek bernama ini lebih aman dari salah urutan.\n\nSatu catatan lagi tentang zoom: di MapLibre, dunia selebar **512 piksel** di zoom 0, sedangkan peta raster 256 piksel (seperti Leaflet dengan tile standar) selebar 256 piksel. Akibatnya, tampilan zoom 12 di MapLibre kira-kira sama dengan zoom 13 di peta raster tersebut. Jangan kaget kalau angka zoom yang sama terlihat berbeda.\n\n## Mengecek peta sudah siap\n\nPeta dibuat secara asinkron: konstruktor `Map` langsung kembali, sedangkan style dan tile diunduh di belakang layar. Ada beberapa event penting yang perlu kamu kenal sejak awal:\n\n| Event | Terpicu saat |\n|---|---|\n| `load` | Style dan sumber daya awal selesai dimuat, peta siap ditambah layer |\n| `moveend` | Kamera berhenti bergerak setelah geser, zoom, atau animasi |\n| `idle` | Semua tile yang terlihat sudah tergambar dan tidak ada animasi |\n| `error` | Ada kesalahan, misalnya URL style salah atau tile gagal diunduh |\n\nSelain memakai callback, `map.once(\"load\")` tanpa fungsi mengembalikan **Promise**, jadi kamu bisa menulis `await map.once(\"load\")` di fungsi `async`. Mulai versi 5, `map.on(...)` mengembalikan objek dengan metode `unsubscribe()` untuk berhenti mendengarkan event.\n\nUntuk memastikan versi yang terpasang, impor `getVersion` lalu tampilkan hasilnya di konsol:\n\n```js\nimport { getVersion } from \"maplibre-gl\";\nconsole.log(getVersion()); // misalnya \"6.20.0\"\n```\n\nSelalu pasang listener `error` saat mengembangkan aplikasi. Banyak masalah pemula, seperti URL style yang salah ketik atau API key yang habis, hanya terlihat sebagai peta kosong tanpa pesan apa pun di layar.\n\n## Rangkuman\n\n- MapLibre GL JS adalah fork Mapbox GL JS 1.13 yang dibuat pada Desember 2020 setelah Mapbox v2 menjadi proprietary; lisensinya BSD-3-Clause.\n- Versi 6 hanya ESM: pakai `<script type=\"module\">` dengan `maplibre-gl.mjs`, dan named import atau `import * as`.\n- Muat CSS-nya, beri tinggi pada kontainer, dan panggil `setWorkerUrl` bila memakai bundler.\n- `new Map({ container, style, center, zoom })` adalah peta minimal; kontrol ditambah lewat `addControl`.\n- Koordinat selalu `[lng, lat]`; lintang di luar -90..90 adalah tanda koordinat tertukar.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "MapLibre GL JS adalah fork dari versi Mapbox GL JS yang mana?",
+     "code": "",
+     "options": [
+      "2.0",
+      "1.13",
+      "0.54",
+      "3.0"
+     ],
+     "answer": 1,
+     "explanation": "Versi 1.13 adalah versi terakhir Mapbox GL JS yang berlisensi BSD."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara memuat MapLibre 6 dari CDN yang benar adalah",
+     "code": "",
+     "options": [
+      "<script src=\".../maplibre-gl.js\">",
+      "<link rel=\"script\" href=\".../maplibre-gl.js\">",
+      "import dari .../maplibre-gl.mjs di dalam <script type=\"module\">",
+      "require(\"maplibre-gl\") di dalam tag script biasa tanpa atribut type"
+     ],
+     "answer": 2,
+     "explanation": "v6 hanya ESM; berkas maplibre-gl.js lama sudah tidak dirilis."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Peta ini akan berpusat di mana?",
+     "code": "new maplibregl.Map({\n  container: \"map\",\n  style: \"https://tiles.openfreemap.org/styles/liberty\",\n  center: [-6.1754, 106.8272],\n  zoom: 12\n});",
+     "options": [
+      "Monas, Jakarta",
+      "Laut di lepas pantai Afrika Barat, dekat titik 0,0 dan ekuator",
+      "Kutub Utara",
+      "Tidak valid: lintang 106,8 berada di luar -90..90"
+     ],
+     "answer": 3,
+     "explanation": "MapLibre membaca [lng, lat], jadi 106,8 dianggap lintang, padahal lintang hanya -90 sampai 90."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di MapLibre 6, `import maplibregl from \"maplibre-gl\"` (default import) masih didukung.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Pakai named import atau import * as maplibregl."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa fungsi setWorkerUrl saat memakai bundler seperti Vite?",
+     "code": "",
+     "options": [
+      "Mengatur URL style peta",
+      "Memberi tahu lokasi berkas worker yang mengurai tile",
+      "Mengganti server tile",
+      "Menyimpan posisi kamera peta di URL halaman agar bisa dibagikan"
+     ],
+     "answer": 1,
+     "explanation": "Di dalam bundler, worker tidak bisa ditemukan otomatis, jadi lokasinya diberikan sekali dengan setWorkerUrl."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Penjaga urutan [lng, lat]",
+     "prompt": "Data dari API dan formulir sering datang dalam bentuk yang berbeda-beda. Lengkapi tiga fungsi:\n\n- `keLngLat(titik)`: terima objek `{ lat, lng }` atau `{ lat, lon }` dan kembalikan array `[lng, lat]`.\n- `valid([lng, lat])`: `true` bila bujur di -180..180 dan lintang di -90..90.\n- `mungkinTertukar(pasangan)`: `true` bila pasangan **tidak** valid sebagai `[lng, lat]` tetapi valid setelah dibalik.\n\nContoh: `keLngLat({ lat: -6.1754, lng: 106.8272 })` menghasilkan `[106.8272, -6.1754]`, dan `mungkinTertukar([-6.1754, 106.8272])` bernilai `true`.",
+     "starter": {
+      "code": "function keLngLat(titik) {\n  // TODO\n  return [titik.lat, titik.lng];\n}\n\nfunction valid(p) {\n  // TODO\n  return true;\n}\n\nfunction mungkinTertukar(p) {\n  // TODO\n  return false;\n}\n"
+     },
+     "solution": {
+      "code": "function keLngLat(titik) {\n  const lng = titik.lng !== undefined ? titik.lng : titik.lon;\n  return [lng, titik.lat];\n}\n\nfunction valid(p) {\n  return p[0] >= -180 && p[0] <= 180 && p[1] >= -90 && p[1] <= 90;\n}\n\nfunction mungkinTertukar(p) {\n  return !valid(p) && valid([p[1], p[0]]);\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Objek lat/lng diubah ke [lng, lat]",
+       "check": "keLngLat({ lat: -6.1754, lng: 106.8272 }).join() === '106.8272,-6.1754'"
+      },
+      {
+       "name": "Objek lat/lon juga didukung",
+       "check": "keLngLat({ lat: -7.7956, lon: 110.3695 }).join() === '110.3695,-7.7956'"
+      },
+      {
+       "name": "Monas valid sebagai [lng, lat]",
+       "check": "valid([106.8272, -6.1754]) === true"
+      },
+      {
+       "name": "Lintang 106 tidak valid",
+       "check": "valid([-6.1754, 106.8272]) === false"
+      },
+      {
+       "name": "Pasangan terbalik terdeteksi",
+       "check": "mungkinTertukar([-6.1754, 106.8272]) === true && mungkinTertukar([106.8272, -6.1754]) === false"
+      },
+      {
+       "name": "Angka di luar jangkauan keduanya bukan sekadar tertukar",
+       "check": "mungkinTertukar([200, 100]) === false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "style-specification",
+   "title": "Style Specification: Sources dan Layers",
+   "est_minutes": 35,
+   "slide_from": 11,
+   "slide_to": 15,
+   "body": "## Tujuan\n\n- Membaca struktur style JSON MapLibre: `version`, `sources`, `layers`, `glyphs`, `sprite`.\n- Membedakan jenis source: `vector`, `raster`, `geojson`, `raster-dem`.\n- Mengenal tipe layer dan kapan memakai masing-masing.\n- Membedakan properti `paint` dan `layout`.\n\n## Style adalah resep peta\n\nDi bab sebelumnya kamu memberi opsi `style` berupa URL. URL itu mengarah ke sebuah berkas JSON yang mengikuti **MapLibre Style Specification**. Berkas inilah yang menentukan seluruh tampilan peta: data apa yang diambil, digambar dengan bentuk apa, warnanya apa, dan mulai zoom berapa.\n\nKerangka style paling sederhana:\n\n```json\n{\n  \"version\": 8,\n  \"name\": \"Peta Kota\",\n  \"glyphs\": \"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf\",\n  \"sprite\": \"https://tiles.openfreemap.org/sprites/ofm_f384/ofm\",\n  \"center\": [110.3695, -7.7956],\n  \"zoom\": 12,\n  \"sources\": {},\n  \"layers\": []\n}\n```\n\nProperti `version` **wajib** dan nilainya selalu `8`. `sources` dan `layers` juga wajib. Sisanya opsional: `name`, `center`, `zoom`, `pitch`, `bearing`, `glyphs`, `sprite`, juga `terrain`, `sky`, `light`, dan `projection` yang akan kamu temui di bab 3D.\n\n## Sources: dari mana data datang\n\n`sources` adalah objek. Kuncinya nama source buatanmu, nilainya deskripsi source. Jenis yang paling sering dipakai:\n\n| type | Isi | Contoh pemakaian |\n|---|---|---|\n| `vector` | Vector tile MVT, lewat `url` (TileJSON) atau `tiles` | Basemap OpenMapTiles |\n| `raster` | Tile gambar, lewat `url` atau `tiles` | Citra satelit, peta lama hasil pindai |\n| `geojson` | Data GeoJSON langsung atau URL | Titik sekolah, batas kecamatan |\n| `raster-dem` | Tile ketinggian (DEM) yang dikodekan jadi warna | Hillshade dan terrain 3D |\n\nAda juga `image` dan `video` untuk menempel satu gambar atau video di koordinat tertentu, tapi jarang dipakai.\n\n```json\n\"sources\": {\n  \"openmaptiles\": { \"type\": \"vector\", \"url\": \"https://tiles.openfreemap.org/planet\" },\n  \"satelit\": { \"type\": \"raster\", \"tiles\": [\"https://contoh.id/sat/{z}/{x}/{y}.jpg\"], \"tileSize\": 256 },\n  \"sekolah\": { \"type\": \"geojson\", \"data\": \"/data/sekolah.geojson\" }\n}\n```\n\nURL TileJSON (`url`) adalah berkas kecil berisi daftar URL tile, batas zoom, dan atribusi. Kalau penyedia tidak memberi TileJSON, tulis langsung daftar `tiles` dengan pola `{z}/{x}/{y}`.\n\n## Layers: bagaimana data digambar\n\n`layers` adalah **array**, dan urutannya penting: layer pertama digambar paling bawah, layer terakhir paling atas. Itu sebabnya style yang baik dimulai dari `background`, lalu air dan tanah, jalan, gedung, dan berakhir dengan label.\n\nTipe layer yang tersedia:\n\n| type | Menggambar |\n|---|---|\n| `background` | Warna atau pola latar seluruh peta, tanpa source |\n| `fill` | Poligon terisi (wilayah, danau, taman) |\n| `line` | Garis (jalan, sungai, batas) |\n| `circle` | Titik sebagai lingkaran |\n| `symbol` | Teks label dan ikon |\n| `fill-extrusion` | Poligon yang ditinggikan jadi 3D |\n| `heatmap` | Peta kepadatan titik |\n| `raster` | Tile gambar |\n| `hillshade` | Bayangan relief dari `raster-dem` |\n\nSetiap layer punya `id` unik dan `type`. Selain `background`, layer wajib menyebut `source`. Kalau source-nya `vector`, layer **wajib** punya `source-layer` yang menunjuk layer data di dalam tile (misalnya `water` atau `transportation`). Untuk source jenis lain, termasuk `geojson`, `source-layer` justru dilarang. Opsi `minzoom` dan `maxzoom` mengatur rentang zoom tempat layer tampil, dan `filter` memilih fitur mana yang digambar.\n\n## Paint vs layout\n\nProperti gaya dibagi ke dua kelompok:\n\n- **layout**: memengaruhi cara fitur ditata sebelum digambar, misalnya `visibility`, `line-cap`, `line-join`, `text-field`, `text-font`, `text-size`, `icon-image`. Properti layout diproses saat tile disiapkan, jadi mengubahnya lebih mahal.\n- **paint**: memengaruhi warna dan tampilan akhir, misalnya `fill-color`, `line-width`, `circle-radius`, `fill-opacity`. Properti paint murah diubah dan bisa dianimasikan dengan transisi.\n\n```json\n{\n  \"id\": \"jalan-utama\",\n  \"type\": \"line\",\n  \"source\": \"openmaptiles\",\n  \"source-layer\": \"transportation\",\n  \"filter\": [\"==\", [\"get\", \"class\"], \"primary\"],\n  \"layout\": { \"line-cap\": \"round\", \"line-join\": \"round\" },\n  \"paint\": { \"line-color\": \"#f2a900\", \"line-width\": 3 }\n}\n```\n\nMenyembunyikan layer dilakukan lewat layout: `map.setLayoutProperty(\"jalan-utama\", \"visibility\", \"none\")`. Mengganti warna lewat paint: `map.setPaintProperty(\"jalan-utama\", \"line-color\", \"#e76f51\")`.\n\n![Paint dan layout dalam satu layer](slide:14)\n\n## Glyphs dan sprite\n\nLabel di peta MapLibre tidak memakai font sistem, karena WebGL harus menggambar huruf sebagai tekstur. Font disediakan dalam bentuk **glyph SDF** (signed distance field) yang diunduh per potongan 256 karakter. URL-nya ditulis di `glyphs` dengan dua penanda: `{fontstack}` (nama font, misalnya `Noto Sans Regular`) dan `{range}` (misalnya `0-255`). Layer `symbol` memilih font lewat `text-font`, dan nama itu harus tersedia di server glyph.\n\n**Sprite** adalah satu lembar gambar berisi banyak ikon kecil beserta berkas JSON yang mencatat posisi tiap ikon. URL di properti `sprite` ditulis tanpa ekstensi; MapLibre menambahkan `.json`, `.png`, dan versi `@2x` sendiri. Layer `symbol` memakai ikon itu lewat `icon-image`, misalnya `\"icon-image\": \"school\"`.\n\nTanpa `glyphs`, layer symbol yang memakai `text-field` tidak bisa menampilkan teks. Kalau peta tampil tetapi semua nama jalan hilang, periksa properti ini dulu.\n\n## Membongkar style basemap\n\nCara tercepat belajar Style Specification adalah membaca style yang sudah jadi. Buka `https://tiles.openfreemap.org/styles/liberty` di browser: kamu akan melihat source `openmaptiles` bertipe `vector`, ratusan layer dengan `source-layer` seperti `water`, `transportation`, dan `building`, serta URL `glyphs` dan `sprite`.\n\nDari kode, kamu juga bisa memeriksanya setelah peta dimuat:\n\n```js\nmap.on(\"load\", () => {\n  const style = map.getStyle();\n  console.log(Object.keys(style.sources));\n  console.log(style.layers.map((l) => `${l.id} (${l.type})`));\n});\n```\n\nBeberapa kebiasaan yang membantu saat menulis style sendiri:\n\n- Beri `id` layer yang deskriptif, misalnya `jalan-tol` atau `kec-isi`, bukan `layer1`.\n- Kelompokkan urutan layer: latar, air dan tanah, jalan, gedung, data buatanmu, lalu label paling atas.\n- Pisahkan warna dan lebar ke variabel JavaScript bila style dirakit dengan kode, agar mudah diganti.\n- Validasi style sebelum dipakai. MapLibre menulis peringatan di konsol dengan lokasi kesalahan, misalnya `layers[3].paint.line-color`.\n\nDi latihan bab ini kamu menulis validator mini yang memeriksa aturan-aturan dasar di atas: versi, id ganda, tipe layer, source yang ada, dan `source-layer`.\n\n## Rangkuman\n\n- Style JSON wajib punya `version: 8`, `sources`, dan `layers`.\n- Source utama: `vector`, `raster`, `geojson`, `raster-dem`; masing-masing diberi nama bebas.\n- Urutan `layers` adalah urutan gambar: pertama paling bawah, terakhir paling atas.\n- Layer dari source `vector` wajib punya `source-layer`; layer dari `geojson` tidak boleh punya.\n- `layout` menata fitur (mahal diubah), `paint` mewarnai (murah diubah).\n- `glyphs` menyediakan font label, `sprite` menyediakan ikon.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nilai properti version pada style MapLibre adalah",
+     "code": "",
+     "options": [
+      "7",
+      "10",
+      "1",
+      "8"
+     ],
+     "answer": 3,
+     "explanation": "Style Specification yang dipakai adalah versi 8."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Layer yang memakai source bertipe vector wajib punya properti",
+     "code": "",
+     "options": [
+      "source-layer",
+      "layer-source-id",
+      "tiles",
+      "glyphs"
+     ],
+     "answer": 0,
+     "explanation": "source-layer menunjuk layer data di dalam vector tile."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Layer yang ditulis paling akhir di array layers digambar paling atas.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Urutan array adalah urutan gambar: pertama di bawah, terakhir di atas."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Properti mana yang termasuk kelompok layout?",
+     "code": "",
+     "options": [
+      "line-color",
+      "fill-opacity",
+      "visibility",
+      "circle-radius"
+     ],
+     "answer": 2,
+     "explanation": "visibility adalah properti layout; tiga lainnya properti paint."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Semua nama jalan hilang padahal peta tampil. Properti root style yang pertama perlu diperiksa adalah",
+     "code": "",
+     "options": [
+      "sprite",
+      "glyphs",
+      "center",
+      "bearing"
+     ],
+     "answer": 1,
+     "explanation": "Teks label butuh font SDF dari URL glyphs."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Validator style mini",
+     "prompt": "Tulis `validasiStyle(style)` yang mengembalikan **array kode galat** (kosong bila style sehat). Daftar tipe yang sah sudah ada di `TIPE_LAYER`. Periksa berurutan untuk tiap layer:\n\n1. `style.version` harus `8`, bila tidak tambahkan `\"versi\"` (sekali, di awal).\n2. `id` layer yang sudah muncul sebelumnya: `\"id-ganda:<id>\"`.\n3. `type` tidak ada di `TIPE_LAYER`: `\"tipe:<id>\"` lalu lanjut ke layer berikutnya.\n4. Layer `background` tidak butuh source.\n5. Selain itu, `source` harus ada di `style.sources`, bila tidak `\"source:<id>\"`.\n6. Source `vector` wajib punya `source-layer`; source jenis lain tidak boleh punya. Pelanggaran: `\"source-layer:<id>\"`.\n\nContoh: layer `sekolah` bertipe `circle` yang menunjuk source `sekolah` padahal source itu tidak ada menghasilkan `[\"source:sekolah\"]`.",
+     "starter": {
+      "code": "function validasiStyle(style) {\n  const galat = [];\n  // TODO: periksa versi dan tiap layer\n  return galat;\n}\n"
+     },
+     "solution": {
+      "code": "function validasiStyle(style) {\n  const galat = [];\n  if (style.version !== 8) galat.push(\"versi\");\n  const sources = style.sources || {};\n  const dipakai = new Set();\n  for (const layer of style.layers || []) {\n    if (dipakai.has(layer.id)) galat.push(\"id-ganda:\" + layer.id);\n    dipakai.add(layer.id);\n    if (!TIPE_LAYER.includes(layer.type)) {\n      galat.push(\"tipe:\" + layer.id);\n      continue;\n    }\n    if (layer.type === \"background\") continue;\n    const src = sources[layer.source];\n    if (!src) {\n      galat.push(\"source:\" + layer.id);\n      continue;\n    }\n    if (src.type === \"vector\" && !layer[\"source-layer\"]) galat.push(\"source-layer:\" + layer.id);\n    if (src.type !== \"vector\" && layer[\"source-layer\"]) galat.push(\"source-layer:\" + layer.id);\n  }\n  return galat;\n}\n"
+     },
+     "setup": "const TIPE_LAYER = [\"background\", \"fill\", \"line\", \"symbol\", \"circle\", \"fill-extrusion\", \"heatmap\", \"raster\", \"hillshade\"];\nconst SEHAT = {\n  version: 8,\n  sources: {\n    omt: { type: \"vector\", url: \"https://tiles.openfreemap.org/planet\" },\n    titik: { type: \"geojson\", data: { type: \"FeatureCollection\", features: [] } }\n  },\n  layers: [\n    { id: \"latar\", type: \"background\", paint: { \"background-color\": \"#f8f4f0\" } },\n    { id: \"air\", type: \"fill\", source: \"omt\", \"source-layer\": \"water\" },\n    { id: \"titik\", type: \"circle\", source: \"titik\" }\n  ]\n};\n",
+     "tests": [
+      {
+       "name": "Style sehat tidak punya galat",
+       "check": "validasiStyle(SEHAT).length === 0"
+      },
+      {
+       "name": "Versi selain 8 ditolak",
+       "check": "validasiStyle({ ...SEHAT, version: 7 }).join() === 'versi'"
+      },
+      {
+       "name": "Source yang tidak ada terdeteksi",
+       "check": "validasiStyle({ ...SEHAT, layers: [{ id: 'sekolah', type: 'circle', source: 'sekolah' }] }).join() === 'source:sekolah'"
+      },
+      {
+       "name": "Tipe tidak dikenal dan id ganda",
+       "check": "validasiStyle({ ...SEHAT, layers: [SEHAT.layers[0], { id: 'latar', type: 'polygon' }] }).join() === 'id-ganda:latar,tipe:latar'"
+      },
+      {
+       "name": "Aturan source-layer untuk vector dan geojson",
+       "check": "validasiStyle({ ...SEHAT, layers: [{ id: 'a', type: 'fill', source: 'omt' }, { id: 'b', type: 'circle', source: 'titik', 'source-layer': 'poi' }] }).join() === 'source-layer:a,source-layer:b'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "expressions",
+   "title": "Expression: match, case, interpolate, step",
+   "est_minutes": 40,
+   "slide_from": 16,
+   "slide_to": 19,
+   "body": "## Tujuan\n\n- Membaca dan menulis expression MapLibre berbentuk array.\n- Memakai `get`, `match`, dan `case` untuk gaya berdasarkan atribut.\n- Memakai `interpolate` dan `step` dengan input atribut maupun `[\"zoom\"]`.\n- Memahami aturan penting tentang di mana `[\"zoom\"]` boleh dipakai.\n\n## Expression: rumus di dalam style\n\nSampai sekarang kamu memberi nilai tetap: `\"circle-color\": \"#0b1426\"`. Peta yang informatif butuh nilai yang **berubah per fitur**: sekolah SD merah, SMP oranye; jalan tol tebal, jalan lokal tipis. Untuk itu style MapLibre punya **expression**.\n\nExpression ditulis sebagai array JSON. Elemen pertama adalah nama operator, sisanya argumen:\n\n```text\n[operator, argumen1, argumen2, ...]\n```\n\nArgumen boleh berupa nilai biasa atau expression lain, jadi expression bisa bersarang seperti rumus Excel. Expression dihitung **untuk setiap fitur** saat menggambar. Beberapa operator dasar:\n\n| Expression | Hasil |\n|---|---|\n| `[\"get\", \"nama\"]` | Nilai atribut `nama` fitur itu, atau `null` bila tidak ada |\n| `[\"has\", \"nama\"]` | `true` bila atribut ada |\n| `[\"zoom\"]` | Zoom kamera saat ini |\n| `[\"==\", a, b]`, `[\"<\", a, b]`, `[\">=\", a, b]` | Perbandingan, hasilnya boolean |\n| `[\"all\", ...]`, `[\"any\", ...]`, `[\"!\", x]` | Logika dan, atau, bukan |\n| `[\"concat\", a, b]` | Menyambung teks |\n| `[\"coalesce\", a, b]` | Nilai pertama yang tidak `null` |\n\nExpression bisa dipakai di properti `paint`, `layout`, dan di `filter` layer.\n\n## match: memilih berdasarkan nilai\n\n`match` cocok untuk atribut berkategori. Bentuknya: input, lalu pasangan label dan hasil, diakhiri nilai cadangan.\n\n```json\n\"circle-color\": [\"match\", [\"get\", \"jenjang\"],\n  \"SD\", \"#e63946\",\n  [\"SMP\", \"MTs\"], \"#f4a261\",\n  \"#2a9d8f\"\n]\n```\n\nBacanya: kalau `jenjang` adalah `SD`, warnanya merah; kalau `SMP` **atau** `MTs`, oranye; selain itu hijau toska. Label boleh berupa array beberapa nilai. **Nilai cadangan wajib ada**, dan label harus berupa nilai literal, bukan expression.\n\n## case: memilih berdasarkan syarat\n\n`case` lebih umum: setiap cabang berupa syarat boolean apa saja. Cabang dicek berurutan, dan yang pertama bernilai benar menang.\n\n```json\n\"line-width\": [\"case\",\n  [\"==\", [\"get\", \"kelas\"], \"tol\"], 4,\n  [\">=\", [\"get\", \"lajur\"], 4], 3,\n  1\n]\n```\n\nJalan tol 6 lajur lebarnya 4, bukan 3, karena syarat pertama sudah benar. Jalan arteri 4 lajur lebarnya 3, jalan lokal 2 lajur jatuh ke cadangan 1. Gunakan `match` kalau kamu hanya membandingkan satu atribut dengan daftar nilai; gunakan `case` kalau syaratnya campuran.\n\n## interpolate: gradasi halus\n\n`interpolate` menghitung nilai di antara titik-titik acuan (stop). Bentuknya: jenis interpolasi, input, lalu pasangan stop dan hasil. Stop harus angka yang naik berurutan.\n\n```json\n\"line-width\": [\"interpolate\", [\"linear\"], [\"zoom\"],\n  10, 1,\n  16, 8\n]\n```\n\nDi zoom 10 lebar garis 1 px, di zoom 16 lebarnya 8 px. Di antara keduanya nilainya dihitung linear. Zoom 13 berada tepat di tengah, jadi lebarnya `1 + (13 − 10) / (16 − 10) × (8 − 1) = 4,5` px. Di bawah stop pertama nilainya tetap 1, di atas stop terakhir tetap 8 (dijepit).\n\nSelain `[\"linear\"]`, ada `[\"exponential\", basis]` yang membuat perubahan makin cepat di zoom tinggi (cocok untuk lebar jalan), dan `[\"cubic-bezier\", ...]`. Hasil interpolasi boleh berupa angka atau **warna**, sehingga `interpolate` juga dipakai untuk gradasi warna:\n\n```json\n\"fill-color\": [\"interpolate\", [\"linear\"], [\"get\", \"kepadatan\"],\n  0, \"#fff5eb\",\n  20000, \"#d94701\"\n]\n```\n\n## step: kelas bertingkat\n\n`step` menghasilkan nilai yang **meloncat** per kelas, bukan bergradasi. Bentuknya: input, nilai dasar, lalu pasangan batas dan hasil.\n\n```json\n\"fill-color\": [\"step\", [\"get\", \"kepadatan\"],\n  \"#fff5eb\",\n  1000, \"#fdbe85\",\n  5000, \"#fd8d3c\",\n  15000, \"#d94701\"\n]\n```\n\nAturannya: ambil hasil dari batas terbesar yang **kurang dari atau sama dengan** input. Kepadatan 999 memakai nilai dasar `#fff5eb`. Kepadatan 1000 tepat sudah masuk kelas `#fdbe85`. Kepadatan 5000 masuk `#fd8d3c`, dan 20000 masuk `#d94701`.\n\n![step membagi nilai menjadi kelas](slide:19)\n\n`step` dengan input zoom juga berguna, misalnya menampilkan ukuran ikon berbeda per tingkat zoom: `[\"step\", [\"zoom\"], 0.6, 14, 1]`.\n\n## Aturan penting tentang zoom\n\nAda satu aturan yang sering membuat pemula bingung: di properti paint dan layout, **`[\"zoom\"]` hanya boleh menjadi input `step` atau `interpolate` yang paling luar**. Jadi ini salah:\n\n```json\n\"circle-radius\": [\"*\", [\"zoom\"], 0.5]\n```\n\nPenulisan yang benar dibungkus `interpolate`:\n\n```json\n\"circle-radius\": [\"interpolate\", [\"linear\"], [\"zoom\"], 10, 5, 16, 8]\n```\n\nHasil di tiap stop boleh berupa expression data, misalnya `16, [\"get\", \"radius\"]`, sehingga zoom dan atribut bisa digabung.\n\nSatu catatan lagi: filter gaya lama seperti `[\"==\", \"jenjang\", \"SD\"]` (tanpa `get`) masih ada di style-style tua. Sejak MapLibre 6, mencampur sintaks lama itu dengan expression memunculkan peringatan validasi di konsol. Biasakan selalu menulis bentuk expression `[\"==\", [\"get\", \"jenjang\"], \"SD\"]`.\n\n## Mengapa membuat evaluator sendiri?\n\nDi latihan bab ini kamu akan menulis `evaluasi(expr, props, zoom)`, versi mini mesin expression MapLibre. Tujuannya bukan menggantikan MapLibre, tetapi agar kamu benar-benar paham urutan cabang `case`, batas `step`, dan penjepitan `interpolate`. Evaluator yang sama akan dipakai untuk menguji proyek akhir.\n\n## Expression untuk teks\n\nExpression tidak hanya untuk warna dan ukuran. Properti layout `text-field` juga menerima expression, sehingga label bisa dirakit dari beberapa atribut:\n\n```json\n\"text-field\": [\"concat\",\n  [\"get\", \"nama\"], \"\\n\",\n  [\"to-string\", [\"coalesce\", [\"get\", \"siswa\"], \"?\"]], \" siswa\"\n]\n```\n\n`concat` menyambung teks, `to-string` mengubah angka menjadi teks, dan `coalesce` memberi nilai pengganti kalau atribut `siswa` kosong. Hasilnya label dua baris seperti \"SMKN 1\" dan \"1200 siswa\".\n\nExpression juga bisa dipakai di `filter` untuk menyembunyikan fitur, misalnya hanya menampilkan label sekolah yang siswanya lebih dari 300. Kalau ragu hasil sebuah expression, uji dulu di editor seperti Maputnik atau tulis ulang dengan evaluator mini dari latihan bab ini.\n\n## Rangkuman\n\n- Expression adalah array `[operator, ...argumen]` yang dihitung per fitur dan boleh bersarang.\n- `match` memilih hasil dari label literal dan wajib punya nilai cadangan; `case` memilih dari syarat boolean yang dicek berurutan.\n- `interpolate` menghasilkan gradasi halus dan dijepit di stop pertama dan terakhir; hasilnya boleh angka atau warna.\n- `step` meloncat per kelas: pakai hasil dari batas terbesar yang `<=` input.\n- `[\"zoom\"]` hanya boleh jadi input `step` atau `interpolate` terluar.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Berapa lebar garis di zoom 13?",
+     "code": "\"line-width\": [\"interpolate\", [\"linear\"], [\"zoom\"],\n  10, 2,\n  14, 10\n]",
+     "options": [
+      "8",
+      "6",
+      "10",
+      "7"
+     ],
+     "answer": 0,
+     "explanation": "2 + (13 − 10) / (14 − 10) × (10 − 2) = 2 + 0,75 × 8 = 8."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Warna apa untuk kepadatan tepat 5000?",
+     "code": "[\"step\", [\"get\", \"kepadatan\"],\n  \"#fff5eb\",\n  1000, \"#fdbe85\",\n  5000, \"#fd8d3c\",\n  15000, \"#d94701\"]",
+     "options": [
+      "#fff5eb",
+      "#fdbe85",
+      "#fd8d3c",
+      "#d94701"
+     ],
+     "answer": 2,
+     "explanation": "step memakai hasil dari batas terbesar yang <= input; 5000 <= 5000."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Expression [\"*\", [\"zoom\"], 2] boleh dipakai langsung sebagai nilai circle-radius.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "[\"zoom\"] hanya boleh menjadi input step atau interpolate terluar."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Warna apa untuk sekolah dengan jenjang \"MA\"?",
+     "code": "[\"match\", [\"get\", \"jenjang\"],\n  \"SD\", \"#e63946\",\n  [\"SMP\", \"MTs\"], \"#f4a261\",\n  \"#2a9d8f\"]",
+     "options": [
+      "#e63946",
+      "#2a9d8f",
+      "#f4a261",
+      "Error karena MA tidak terdaftar"
+     ],
+     "answer": 1,
+     "explanation": "MA tidak cocok dengan label mana pun, jadi memakai nilai cadangan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kapan case lebih tepat daripada match?",
+     "code": "",
+     "options": [
+      "Saat hanya membandingkan satu atribut dengan daftar teks",
+      "Saat membuat gradasi warna halus di antara beberapa nilai atribut angka yang berurutan",
+      "Saat syarat tiap cabang berbeda-beda, misalnya membandingkan atribut yang berbeda",
+      "Saat input berupa zoom"
+     ],
+     "answer": 2,
+     "explanation": "case menerima syarat boolean apa pun dan dicek berurutan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Evaluator expression mini",
+     "prompt": "Bangun `evaluasi(expr, props, zoom)` yang menghitung expression MapLibre untuk satu fitur. Nilai yang bukan array dikembalikan apa adanya. Dukung:\n\n- `[\"get\", k]`: `props[k]`, atau `null` bila tidak ada; `[\"zoom\"]`: nilai `zoom`.\n- `[\"==\", a, b]`, `[\">=\", a, b]`, `[\"<\", a, b]`.\n- `[\"match\", input, label1, hasil1, ..., cadangan]`: label boleh berupa array beberapa nilai.\n- `[\"case\", syarat1, hasil1, ..., cadangan]`.\n- `[\"step\", input, dasar, batas1, hasil1, ...]`: ambil hasil dari batas terbesar yang `<= input`, atau `dasar`.\n- `[\"interpolate\", [\"linear\"], input, s1, h1, s2, h2, ...]`: interpolasi linear angka, dijepit di ujung.\n\nArgumen boleh berupa expression lagi, jadi evaluasi secara rekursif. Contoh: `[\"interpolate\", [\"linear\"], [\"zoom\"], 10, 1, 16, 8]` di zoom 13 bernilai `4.5`.",
+     "starter": {
+      "code": "function evaluasi(e, props, zoom) {\n  if (!Array.isArray(e)) return e;\n  const op = e[0];\n  if (op === \"get\") return props[e[1]];\n  // TODO: zoom, ==, >=, <, match, case, step, interpolate\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function evaluasi(e, props, zoom) {\n  if (!Array.isArray(e)) return e;\n  const v = (x) => evaluasi(x, props, zoom);\n  const op = e[0];\n  if (op === \"get\") return props[e[1]] === undefined ? null : props[e[1]];\n  if (op === \"zoom\") return zoom;\n  if (op === \"==\") return v(e[1]) === v(e[2]);\n  if (op === \">=\") return v(e[1]) >= v(e[2]);\n  if (op === \"<\") return v(e[1]) < v(e[2]);\n  if (op === \"match\") {\n    const masuk = v(e[1]);\n    for (let i = 2; i < e.length - 1; i += 2) {\n      const label = Array.isArray(e[i]) ? e[i] : [e[i]];\n      if (label.includes(masuk)) return v(e[i + 1]);\n    }\n    return v(e[e.length - 1]);\n  }\n  if (op === \"case\") {\n    for (let i = 1; i < e.length - 1; i += 2) if (v(e[i]) === true) return v(e[i + 1]);\n    return v(e[e.length - 1]);\n  }\n  if (op === \"step\") {\n    const x = v(e[1]);\n    let hasil = v(e[2]);\n    for (let i = 3; i < e.length; i += 2) if (x >= e[i]) hasil = v(e[i + 1]);\n    return hasil;\n  }\n  if (op === \"interpolate\") {\n    const x = v(e[2]);\n    const s = e.slice(3);\n    if (x <= s[0]) return v(s[1]);\n    if (x >= s[s.length - 2]) return v(s[s.length - 1]);\n    for (let i = 0; i < s.length - 2; i += 2) {\n      if (x >= s[i] && x <= s[i + 2]) {\n        const t = (x - s[i]) / (s[i + 2] - s[i]);\n        return v(s[i + 1]) + t * (v(s[i + 3]) - v(s[i + 1]));\n      }\n    }\n  }\n  throw new Error(\"operator tidak dikenal: \" + op);\n}\n"
+     },
+     "setup": "const WARNA = [\"match\", [\"get\", \"jenjang\"], \"SD\", \"#e63946\", [\"SMP\", \"MTs\"], \"#f4a261\", \"#2a9d8f\"];\nconst LEBAR = [\"case\", [\"==\", [\"get\", \"kelas\"], \"tol\"], 4, [\">=\", [\"get\", \"lajur\"], 4], 3, 1];\nconst KELAS = [\"step\", [\"get\", \"kepadatan\"], \"#fff5eb\", 1000, \"#fdbe85\", 5000, \"#fd8d3c\", 15000, \"#d94701\"];\nconst GARIS = [\"interpolate\", [\"linear\"], [\"zoom\"], 10, 1, 16, 8];\n",
+     "tests": [
+      {
+       "name": "get dan nilai biasa",
+       "check": "evaluasi(['get', 'nama'], { nama: 'SMKN 1' }, 0) === 'SMKN 1' && evaluasi(['get', 'x'], {}, 0) === null && evaluasi(7, {}, 0) === 7"
+      },
+      {
+       "name": "match dengan label array dan cadangan",
+       "check": "evaluasi(WARNA, { jenjang: 'MTs' }, 0) === '#f4a261' && evaluasi(WARNA, { jenjang: 'SMK' }, 0) === '#2a9d8f'"
+      },
+      {
+       "name": "case memilih syarat pertama yang benar",
+       "check": "evaluasi(LEBAR, { kelas: 'tol', lajur: 6 }, 0) === 4 && evaluasi(LEBAR, { kelas: 'arteri', lajur: 4 }, 0) === 3 && evaluasi(LEBAR, { kelas: 'lokal', lajur: 2 }, 0) === 1"
+      },
+      {
+       "name": "step memakai batas terbesar yang terlewati",
+       "check": "evaluasi(KELAS, { kepadatan: 999 }, 0) === '#fff5eb' && evaluasi(KELAS, { kepadatan: 5000 }, 0) === '#fd8d3c' && evaluasi(KELAS, { kepadatan: 20000 }, 0) === '#d94701'"
+      },
+      {
+       "name": "interpolate dengan zoom, termasuk dijepit",
+       "check": "evaluasi(GARIS, {}, 13) === 4.5 && evaluasi(GARIS, {}, 5) === 1 && evaluasi(GARIS, {}, 18) === 8"
+      },
+      {
+       "name": "Expression bersarang",
+       "check": "evaluasi(['interpolate', ['linear'], ['get', 'v'], 0, 0, 100, ['get', 'maks']], { v: 25, maks: 40 }, 0) === 10"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "source-dan-layer-geojson",
+   "title": "Source dan Layer GeoJSON",
+   "est_minutes": 40,
+   "slide_from": 20,
+   "slide_to": 23,
+   "body": "## Tujuan\n\n- Menambahkan source dan layer GeoJSON dengan `addSource` dan `addLayer` setelah event `load`.\n- Menggambar titik, garis, dan poligon dari satu source.\n- Menyaring fitur dengan `filter`, `setFilter`, dan memperbarui data dengan `setData`.\n- Membuat peta choropleth dengan `fill` dan `step`.\n\n## Tunggu sampai style siap\n\nBasemap biasanya kamu ambil dari URL style jadi, misalnya OpenFreeMap. Data milikmu sendiri, seperti daftar sekolah atau batas kecamatan, ditambahkan dengan kode. Tapi ada satu syarat: **style harus selesai dimuat dulu**. Menambah layer sebelum itu akan gagal karena style belum ada.\n\nCaranya, lakukan di dalam event `load`:\n\n```js\nconst map = new maplibregl.Map({\n  container: \"map\",\n  style: \"https://tiles.openfreemap.org/styles/positron\",\n  center: [110.3695, -7.7956],\n  zoom: 12\n});\n\nmap.on(\"load\", () => {\n  map.addSource(\"sekolah\", {\n    type: \"geojson\",\n    data: \"/data/sekolah.geojson\"\n  });\n\n  map.addLayer({\n    id: \"sekolah-titik\",\n    type: \"circle\",\n    source: \"sekolah\",\n    paint: {\n      \"circle-radius\": 6,\n      \"circle-color\": \"#0b1426\",\n      \"circle-stroke-width\": 2,\n      \"circle-stroke-color\": \"#ffffff\"\n    }\n  });\n});\n```\n\n`data` boleh berupa URL berkas GeoJSON atau objek GeoJSON langsung. Ingat, koordinat di GeoJSON juga `[lng, lat]`. Untuk data besar, URL lebih baik karena berkasnya diunduh dan diurai di worker, tidak memblokir halaman.\n\nAda juga event `style.load` yang terpicu setiap kali style (termasuk style pengganti dari `setStyle`) selesai dimuat. Kalau aplikasimu bisa berganti basemap, data buatanmu perlu ditambahkan ulang setelah pergantian itu.\n\n## Satu source, banyak layer\n\nSatu source GeoJSON bisa dipakai oleh banyak layer. Pola yang paling sering:\n\n| Geometri | Layer yang cocok |\n|---|---|\n| Point | `circle` untuk titik, `symbol` untuk ikon atau label |\n| LineString | `line` |\n| Polygon | `fill` untuk isi, ditambah `line` untuk garis tepi |\n\nKenapa poligon butuh dua layer? Karena `fill` hanya punya `fill-outline-color` setebal 1 piksel. Untuk tepi yang lebih tebal, tambahkan layer `line` yang menunjuk source yang sama.\n\n```js\nmap.addSource(\"kecamatan\", { type: \"geojson\", data: \"/data/kecamatan.geojson\" });\nmap.addLayer({ id: \"kec-isi\", type: \"fill\", source: \"kecamatan\",\n  paint: { \"fill-color\": \"#ffd166\", \"fill-opacity\": 0.4 } });\nmap.addLayer({ id: \"kec-garis\", type: \"line\", source: \"kecamatan\",\n  paint: { \"line-color\": \"#0b1426\", \"line-width\": 1.5 } });\n```\n\nLayer GeoJSON **tidak memakai** `source-layer`, karena GeoJSON hanya punya satu kumpulan fitur.\n\nSecara bawaan, `addLayer` menaruh layer paling atas, menutupi nama jalan dari basemap. Parameter kedua, `beforeId`, menyisipkan layer di bawah layer lain:\n\n```js\nconst labelPertama = map.getStyle().layers.find((l) => l.type === \"symbol\");\nmap.addLayer({ id: \"kec-isi\", type: \"fill\", source: \"kecamatan\",\n  paint: { \"fill-color\": \"#ffd166\", \"fill-opacity\": 0.4 } }, labelPertama.id);\n```\n\nSekarang wilayah kecamatan berada di bawah semua label, sehingga nama tempat tetap terbaca.\n\n## Filter: memilih fitur yang digambar\n\nLayer bisa diberi `filter`, sebuah expression yang menghasilkan boolean untuk tiap fitur. Hanya fitur bernilai `true` yang digambar.\n\n```js\nmap.addLayer({\n  id: \"smk-besar\",\n  type: \"circle\",\n  source: \"sekolah\",\n  filter: [\"all\",\n    [\"==\", [\"get\", \"jenjang\"], \"SMK\"],\n    [\">=\", [\"get\", \"siswa\"], 500]\n  ],\n  paint: { \"circle-radius\": 8, \"circle-color\": \"#e63946\" }\n});\n```\n\nFilter bisa diganti kapan saja tanpa membuat ulang layer, misalnya dari menu pilihan:\n\n```js\ndocument.querySelector(\"#jenjang\").addEventListener(\"change\", (e) => {\n  map.setFilter(\"sekolah-titik\", [\"==\", [\"get\", \"jenjang\"], e.target.value]);\n});\n```\n\n`map.setFilter(id, null)` menghapus filter sehingga semua fitur tampil lagi.\n\n## setData: mengganti isi source\n\nKalau datanya berubah, misalnya hasil pencarian atau posisi bus yang diperbarui tiap beberapa detik, jangan menghapus lalu menambah source baru. Ambil source-nya lalu panggil `setData`:\n\n```js\nconst baru = await fetch(\"/api/sekolah?kecamatan=Gondomanan\").then((r) => r.json());\nawait map.getSource(\"sekolah\").setData(baru);\n```\n\nDi MapLibre 6, `setData` hanya menerima satu argumen (data atau URL) dan mengembalikan **Promise** yang selesai saat data sudah diproses. Parameter kedua yang dulu ada sudah dihapus.\n\n## Choropleth: mewarnai wilayah dengan angka\n\nPeta **choropleth** mewarnai wilayah menurut sebuah angka: kepadatan penduduk, persentase siswa putus sekolah, curah hujan. Di MapLibre, choropleth adalah layer `fill` dengan `fill-color` berupa `step` (kelas) atau `interpolate` (gradasi).\n\n![Peta choropleth kepadatan](slide:23)\n\nBeberapa aturan supaya choropleth jujur:\n\n1. **Normalisasi dulu.** Jangan mewarnai jumlah penduduk mentah, karena wilayah luas otomatis tampak \"padat\". Pakai nilai per km² atau per 1.000 penduduk.\n2. **Batas kelas naik berurutan.** `step` mensyaratkan batas angka yang naik ketat.\n3. **Jumlah warna = jumlah batas + 1.** Tiga batas membagi data jadi empat kelas.\n4. **Pakai skala warna berurutan**, dari terang (rendah) ke gelap (tinggi).\n5. **Buat legenda sendiri.** MapLibre tidak membuat legenda; tulis dalam HTML di samping peta.\n\nKalau angka kepadatan belum ada di data, hitung dulu di JavaScript sebelum memanggil `addSource`, atau pakai expression `[\"/\", [\"get\", \"penduduk\"], [\"get\", \"luas_km2\"]]` langsung sebagai input `step`.\n\nDi latihan bab ini kamu membuat dua alat bantu: fungsi yang meniru `filter` MapLibre untuk menyaring fitur, dan pembuat layer choropleth yang menyusun expression `step` dari daftar batas dan warna.\n\n## Kesalahan umum dengan GeoJSON\n\nBeberapa masalah yang sering muncul saat pertama kali menambah data:\n\n- **Layer tidak muncul sama sekali.** Periksa konsol. Penyebab tersering: `addLayer` dipanggil sebelum `load`, `id` source salah ketik, atau tipe layer tidak cocok dengan geometri (layer `fill` untuk data titik tidak menggambar apa pun).\n- **Titik muncul di laut dekat Afrika.** Koordinat GeoJSON tertukar menjadi `[lat, lng]`, atau nilainya terbaca sebagai teks. GeoJSON yang benar selalu `[lng, lat]` dalam angka.\n- **Data dari aplikasi pemetaan lain tampil bergeser jauh.** GeoJSON harus memakai koordinat WGS 84 (derajat). Kalau berkasnya masih dalam sistem lain seperti UTM, konversi dulu dengan QGIS atau ogr2ogr.\n- **Peta lambat saat data besar.** GeoJSON berukuran puluhan megabyte tetap harus diunduh dan dipotong menjadi tile di browser. Untuk data sebesar itu, ubah menjadi vector tile atau PMTiles.\n\n## Rangkuman\n\n- Tambahkan source dan layer buatanmu di dalam `map.on(\"load\", ...)`.\n- Satu source GeoJSON bisa dipakai banyak layer: `circle` untuk titik, `line` untuk garis, `fill` + `line` untuk poligon.\n- Parameter `beforeId` pada `addLayer` menaruh layer di bawah label basemap.\n- `filter` memilih fitur yang digambar; `setFilter` menggantinya; `setData` mengganti isi source dan mengembalikan Promise.\n- Choropleth = layer `fill` dengan `step` atau `interpolate` atas nilai yang sudah dinormalisasi.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa addSource dan addLayer diletakkan di dalam map.on(\"load\", ...)?",
+     "code": "",
+     "options": [
+      "Agar data diunduh lebih cepat",
+      "Karena style harus selesai dimuat sebelum layer ditambahkan",
+      "Agar layer baru otomatis berada di bawah semua label nama jalan dari basemap",
+      "Karena GeoJSON hanya bisa dibaca setelah klik"
+     ],
+     "answer": 1,
+     "explanation": "Sebelum style dimuat, menambah layer akan gagal."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Parameter kedua addLayer(layer, beforeId) berguna untuk",
+     "code": "",
+     "options": [
+      "Menaruh layer baru di bawah layer lain, misalnya di bawah label",
+      "Memberi nama source",
+      "Menentukan zoom minimum dan maksimum tempat layer baru boleh tampil di layar",
+      "Menyalin layer"
+     ],
+     "answer": 0,
+     "explanation": "beforeId menyisipkan layer sebelum (di bawah) layer yang disebut."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di MapLibre 6, setData pada source GeoJSON mengembalikan Promise.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "setData(data) mengembalikan Promise yang selesai saat data diproses."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Choropleth tiga batas kelas membutuhkan berapa warna?",
+     "code": "",
+     "options": [
+      "2",
+      "3",
+      "6",
+      "4"
+     ],
+     "answer": 3,
+     "explanation": "Jumlah warna = jumlah batas + 1."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Fitur mana yang digambar oleh filter ini?",
+     "code": "[\"all\",\n  [\"==\", [\"get\", \"jenjang\"], \"SMK\"],\n  [\">=\", [\"get\", \"siswa\"], 500]]",
+     "options": [
+      "Semua SMK",
+      "SMK dengan siswa minimal 500",
+      "Semua sekolah dengan siswa minimal 500",
+      "SMK atau sekolah dengan siswa minimal 500"
+     ],
+     "answer": 1,
+     "explanation": "all mensyaratkan kedua kondisi benar."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Filter fitur seperti MapLibre",
+     "prompt": "Tulis `cocok(filter, fitur)` dan `saring(fc, filter)`.\n\n`cocok` menilai filter expression terhadap `fitur.properties`. Dukung: `[\"all\", ...]`, `[\"any\", ...]`, `[\"!\", f]`, `[\"has\", k]`, serta perbandingan `==`, `!=`, `<`, `<=`, `>`, `>=` yang argumen kirinya `[\"get\", k]` dan kanannya nilai biasa. Properti yang tidak ada dianggap `null`, dan perbandingan urutan (`<`, `>`, dan kawannya) dengan `null` bernilai `false`.\n\n`saring(fc, filter)` mengembalikan array **nama** (`properties.nama`) fitur dari FeatureCollection `fc` yang cocok, urutannya tetap.\n\nContoh: `saring(SEKOLAH, [\"==\", [\"get\", \"jenjang\"], \"SMK\"])` menghasilkan `[\"SMKN 1\", \"SMK Bina\", \"SMKN 4\"]`.",
+     "starter": {
+      "code": "function cocok(filter, fitur) {\n  // TODO\n  return true;\n}\n\nfunction saring(fc, filter) {\n  return fc.features.filter((f) => cocok(filter, f)).map((f) => f.properties.nama);\n}\n"
+     },
+     "solution": {
+      "code": "function cocok(filter, fitur) {\n  const p = fitur.properties;\n  const [op, ...arg] = filter;\n  if (op === \"all\") return arg.every((f) => cocok(f, fitur));\n  if (op === \"any\") return arg.some((f) => cocok(f, fitur));\n  if (op === \"!\") return !cocok(arg[0], fitur);\n  if (op === \"has\") return arg[0] in p;\n  const kiri = p[arg[0][1]] === undefined ? null : p[arg[0][1]];\n  const kanan = arg[1];\n  if (op === \"==\") return kiri === kanan;\n  if (op === \"!=\") return kiri !== kanan;\n  if (kiri === null) return false;\n  if (op === \"<\") return kiri < kanan;\n  if (op === \"<=\") return kiri <= kanan;\n  if (op === \">\") return kiri > kanan;\n  if (op === \">=\") return kiri >= kanan;\n  throw new Error(\"operator tidak dikenal: \" + op);\n}\n\nfunction saring(fc, filter) {\n  return fc.features.filter((f) => cocok(filter, f)).map((f) => f.properties.nama);\n}\n"
+     },
+     "setup": "const titik = (nama, props) => ({ type: \"Feature\", geometry: { type: \"Point\", coordinates: [106.8, -6.2] }, properties: { nama, ...props } });\nconst SEKOLAH = { type: \"FeatureCollection\", features: [\n  titik(\"SMKN 1\", { jenjang: \"SMK\", siswa: 1200, akreditasi: \"A\", akreditasi_skor: 95 }),\n  titik(\"SDN 3\", { jenjang: \"SD\", siswa: 320, akreditasi: \"B\", akreditasi_skor: 84 }),\n  titik(\"SMK Bina\", { jenjang: \"SMK\", siswa: 210 }),\n  titik(\"SMKN 4\", { jenjang: \"SMK\", siswa: 860, akreditasi: \"A\" })\n] };\n",
+     "tests": [
+      {
+       "name": "Filter == sederhana",
+       "check": "saring(SEKOLAH, ['==', ['get', 'jenjang'], 'SMK']).join() === 'SMKN 1,SMK Bina,SMKN 4'"
+      },
+      {
+       "name": "all menggabungkan dua syarat",
+       "check": "saring(SEKOLAH, ['all', ['==', ['get', 'jenjang'], 'SMK'], ['>=', ['get', 'siswa'], 500]]).join() === 'SMKN 1,SMKN 4'"
+      },
+      {
+       "name": "any menggabungkan dua syarat",
+       "check": "saring(SEKOLAH, ['any', ['==', ['get', 'jenjang'], 'SD'], ['<', ['get', 'siswa'], 300]]).join() === 'SDN 3,SMK Bina'"
+      },
+      {
+       "name": "has dan ! untuk properti yang hilang",
+       "check": "saring(SEKOLAH, ['!', ['has', 'akreditasi']]).join() === 'SMK Bina'"
+      },
+      {
+       "name": "Perbandingan urutan dengan null bernilai false",
+       "check": "saring(SEKOLAH, ['<', ['get', 'akreditasi_skor'], 99]).join() === 'SMKN 1,SDN 3'"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Pembuat layer choropleth",
+     "prompt": "Tulis `layerChoropleth({ id, source, properti, batas, warna })` yang mengembalikan layer `fill` untuk source GeoJSON:\n\n- `paint[\"fill-color\"]` = `[\"step\", [\"get\", properti], warna[0], batas[0], warna[1], batas[1], warna[2], ...]`.\n- `paint[\"fill-opacity\"]` = `0.75`.\n- Lempar `Error` bila `warna.length !== batas.length + 1`, atau bila `batas` tidak naik ketat.\n- Layer tidak punya `source-layer` (source-nya GeoJSON).\n\nContoh: batas `[1000, 5000]` dan warna `[\"#eee\", \"#aaa\", \"#333\"]` menghasilkan `[\"step\", [\"get\", \"kepadatan\"], \"#eee\", 1000, \"#aaa\", 5000, \"#333\"]`.",
+     "starter": {
+      "code": "function layerChoropleth(o) {\n  // TODO\n  return { id: o.id, type: \"fill\", source: o.source, paint: {} };\n}\n"
+     },
+     "solution": {
+      "code": "function layerChoropleth(o) {\n  if (o.warna.length !== o.batas.length + 1) throw new Error(\"jumlah warna harus batas + 1\");\n  for (let i = 1; i < o.batas.length; i++) {\n    if (o.batas[i] <= o.batas[i - 1]) throw new Error(\"batas harus naik\");\n  }\n  const langkah = [];\n  o.batas.forEach((b, i) => langkah.push(b, o.warna[i + 1]));\n  return {\n    id: o.id,\n    type: \"fill\",\n    source: o.source,\n    paint: {\n      \"fill-color\": [\"step\", [\"get\", o.properti], o.warna[0], ...langkah],\n      \"fill-opacity\": 0.75\n    }\n  };\n}\n"
+     },
+     "setup": "const OPSI = { id: \"kec-isi\", source: \"kecamatan\", properti: \"kepadatan\",\n  batas: [1000, 5000, 15000], warna: [\"#fff5eb\", \"#fdbe85\", \"#fd8d3c\", \"#d94701\"] };\n",
+     "tests": [
+      {
+       "name": "Tipe fill dengan source GeoJSON",
+       "check": "(() => { const l = layerChoropleth(OPSI); return l.type === 'fill' && l.source === 'kecamatan' && l.id === 'kec-isi' && !('source-layer' in l); })()"
+      },
+      {
+       "name": "Expression step tersusun benar",
+       "check": "JSON.stringify(layerChoropleth(OPSI).paint['fill-color']) === JSON.stringify(['step', ['get', 'kepadatan'], '#fff5eb', 1000, '#fdbe85', 5000, '#fd8d3c', 15000, '#d94701'])"
+      },
+      {
+       "name": "Opasitas 0,75",
+       "check": "layerChoropleth(OPSI).paint['fill-opacity'] === 0.75"
+      },
+      {
+       "name": "Jumlah warna salah ditolak",
+       "check": "(() => { try { layerChoropleth({ ...OPSI, warna: ['#fff', '#000'] }); return false; } catch (e) { return true; } })()"
+      },
+      {
+       "name": "Batas tidak naik ditolak",
+       "check": "(() => { try { layerChoropleth({ ...OPSI, batas: [1000, 1000, 15000] }); return false; } catch (e) { return true; } })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "interaksi",
+   "title": "Interaksi: Query, Popup, Marker, Hover",
+   "est_minutes": 35,
+   "slide_from": 24,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Mencari fitur di bawah kursor dengan `queryRenderedFeatures`.\n- Menangani klik per layer dengan `map.on(\"click\", layerId, ...)` dan menampilkan `Popup`.\n- Membedakan `Marker` dengan layer `circle`.\n- Membuat efek hover dengan `setFeatureState` dan expression `feature-state`.\n\n## Fitur yang tergambar bisa ditanya\n\nIngat kelebihan vector tile di bab pertama: peta bukan sekadar gambar, jadi kamu bisa bertanya \"fitur apa yang ada di titik ini?\". Alatnya adalah `queryRenderedFeatures`:\n\n```js\nmap.on(\"click\", (e) => {\n  const fitur = map.queryRenderedFeatures(e.point, {\n    layers: [\"sekolah-titik\", \"kec-isi\"]\n  });\n  for (const f of fitur) console.log(f.layer.id, f.properties.nama);\n});\n```\n\n`e.point` adalah posisi klik dalam **piksel layar**, sedangkan `e.lngLat` adalah posisinya dalam bujur-lintang. Argumen pertama juga boleh berupa kotak `[[x1, y1], [x2, y2]]` untuk mencari semua fitur di area tertentu. Opsi `layers` membatasi pencarian ke layer tertentu, dan **sebaiknya selalu diisi**; tanpa itu kamu juga mendapat ribuan fitur basemap.\n\nHasilnya array fitur GeoJSON. Fitur paling atas (layer yang digambar terakhir) ada di urutan pertama. Ada dua hal yang perlu diingat:\n\n- Hanya fitur yang **sedang tergambar** di layar yang bisa ditemukan. Fitur di luar layar, atau yang tersaring `filter`, tidak muncul.\n- Geometri hasil query berasal dari tile, jadi bisa terpotong di tepi tile. Untuk pengukuran yang presisi, ambil data aslinya dari sumber GeoJSON-mu.\n\nSaudaranya, `querySourceFeatures(sourceId)`, mencari di data source yang sudah dimuat tanpa peduli apakah fiturnya tergambar.\n\n## Klik per layer dan Popup\n\nMenulis `queryRenderedFeatures` di setiap handler klik itu repot. MapLibre menyediakan bentuk singkat: beri **id layer** sebagai argumen kedua `map.on`, dan handler hanya dipanggil kalau yang diklik adalah fitur layer itu. Fiturnya tersedia di `e.features`.\n\n```js\nmap.on(\"click\", \"sekolah-titik\", (e) => {\n  const f = e.features[0];\n  new maplibregl.Popup({ offset: 10, maxWidth: \"240px\" })\n    .setLngLat(f.geometry.coordinates)\n    .setHTML(isiPopup(f.properties))\n    .addTo(map);\n});\n\nmap.on(\"mouseenter\", \"sekolah-titik\", () => {\n  map.getCanvas().style.cursor = \"pointer\";\n});\nmap.on(\"mouseleave\", \"sekolah-titik\", () => {\n  map.getCanvas().style.cursor = \"\";\n});\n```\n\n`Popup` adalah kotak HTML yang menempel di koordinat tertentu. Metode pentingnya: `setLngLat`, `setText` (teks biasa, aman), `setHTML` (HTML), dan `addTo(map)`. Opsi yang sering dipakai: `closeButton`, `closeOnClick`, `offset`, `anchor`, `maxWidth`.\n\nHati-hati dengan `setHTML`. Kalau atribut fitur berasal dari input pengguna (misalnya nama sekolah yang diketik di formulir), teks seperti `<img src=x onerror=...>` bisa menjalankan skrip di halamanmu. Ini serangan **XSS**. Pakai `setText` untuk teks biasa, atau escape dulu karakter `& < > \" '` sebelum memanggil `setHTML`. Fungsi `isiPopup` di atas adalah fungsi aman yang kamu tulis di latihan bab ini.\n\nDi MapLibre 6, properti fitur yang berupa objek bersarang sudah dikembalikan sebagai objek asli, jadi tidak perlu `JSON.parse` lagi.\n\n## Marker: elemen HTML di atas peta\n\n`Marker` menaruh elemen HTML (bawaannya ikon pin) di koordinat tertentu:\n\n```js\nconst pin = new maplibregl.Marker({ color: \"#FFD166\", draggable: true })\n  .setLngLat([110.3695, -7.7956])\n  .setPopup(new maplibregl.Popup().setText(\"Tugu Yogyakarta\"))\n  .addTo(map);\n\npin.on(\"dragend\", () => console.log(pin.getLngLat()));\n```\n\nMarker mudah dipakai dan bisa diberi elemen HTML sendiri lewat opsi `element`. Tapi marker adalah **elemen DOM**, bukan digambar oleh WebGL. Setiap marker menambah satu elemen di halaman yang posisinya diperbarui saat peta bergerak. Puluhan marker tidak masalah; ratusan atau ribuan akan membuat peta tersendat.\n\nAturan praktisnya:\n\n| Kebutuhan | Pilihan |\n|---|---|\n| Satu sampai puluhan titik khusus, bisa diseret | `Marker` |\n| Ratusan sampai ribuan titik data | Source GeoJSON + layer `circle` atau `symbol` |\n\n![Marker dibandingkan layer circle](slide:26)\n\n## Hover dengan feature-state\n\nEfek \"wilayah menyala saat kursor lewat\" bisa dibuat dengan mengganti filter, tetapi cara terbaik adalah **feature state**: status kecil yang ditempelkan ke satu fitur tanpa mengubah datanya. Expression `[\"feature-state\", \"hover\"]` membaca status itu di properti paint.\n\n```js\nmap.addSource(\"kec\", { type: \"geojson\", data: \"/data/kecamatan.geojson\", generateId: true });\nmap.addLayer({ id: \"kec-isi\", type: \"fill\", source: \"kec\",\n  paint: { \"fill-color\": \"#ffd166\",\n    \"fill-opacity\": [\"case\", [\"boolean\", [\"feature-state\", \"hover\"], false], 0.9, 0.4] } });\n\nlet hoverId = null;\nmap.on(\"mousemove\", \"kec-isi\", (e) => {\n  if (hoverId !== null) map.setFeatureState({ source: \"kec\", id: hoverId }, { hover: false });\n  hoverId = e.features[0].id;\n  map.setFeatureState({ source: \"kec\", id: hoverId }, { hover: true });\n});\nmap.on(\"mouseleave\", \"kec-isi\", () => {\n  if (hoverId !== null) map.setFeatureState({ source: \"kec\", id: hoverId }, { hover: false });\n  hoverId = null;\n});\n```\n\nSyarat terpenting: **fitur wajib punya `id`**. Ada tiga cara: isi `id` di setiap Feature GeoJSON, pakai `generateId: true` (id diambil dari urutan fitur), atau pakai `promoteId: \"kode\"` untuk menjadikan atribut tertentu sebagai id. Untuk source `vector`, target `setFeatureState` juga butuh `sourceLayer`.\n\nKenapa tidak pakai `setFilter` atau `setData`? Karena keduanya memproses ulang data, sedangkan feature state hanya mengubah satu nilai paint. Feature state hanya bisa dibaca di properti **paint**, bukan di layout atau filter.\n\n## Kesalahan umum dalam interaksi\n\n- **Handler klik terpanggil dua kali.** Kamu mendaftarkan `map.on(\"click\", ...)` di dalam handler lain atau di dalam `load` yang dipanggil ulang. Daftarkan sekali, atau simpan hasil `map.on` dan panggil `unsubscribe()` saat tidak dibutuhkan.\n- **`e.features` kosong.** Bentuk `map.on(\"click\", layerId, ...)` hanya mengisi `e.features` untuk layer itu. Pastikan id layer-nya benar dan layer tersebut terlihat di zoom saat ini.\n- **Popup muncul di posisi aneh untuk poligon.** `f.geometry.coordinates` poligon berupa array cincin, bukan satu titik. Pakai `e.lngLat` (posisi klik) untuk popup poligon dan garis.\n- **Hover tidak hilang saat kursor keluar.** Tambahkan handler `mouseleave` yang mengembalikan status `hover` ke `false`, seperti contoh di atas.\n\nDi perangkat sentuh tidak ada hover. Pastikan informasi penting juga bisa dibuka dengan ketukan (klik), bukan hanya dengan menggerakkan kursor.\n\n## Rangkuman\n\n- `queryRenderedFeatures(point, { layers })` mengembalikan fitur yang sedang tergambar di titik atau kotak layar itu.\n- `map.on(\"click\", layerId, fn)` memanggil handler hanya untuk fitur layer itu, dengan fitur di `e.features`.\n- `Popup` menempel di koordinat; pakai `setText` atau escape teks sebelum `setHTML` untuk mencegah XSS.\n- `Marker` adalah elemen DOM: cocok untuk sedikit titik, bukan ribuan.\n- Hover yang efisien memakai `setFeatureState` dan `[\"feature-state\", ...]` di paint; fitur wajib punya id.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa isi e.point pada event klik peta?",
+     "code": "",
+     "options": [
+      "Posisi klik dalam bujur-lintang",
+      "Id fitur yang diklik",
+      "Posisi klik dalam piksel layar",
+      "Zoom saat diklik"
+     ],
+     "answer": 2,
+     "explanation": "e.point dalam piksel, e.lngLat dalam bujur-lintang."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "queryRenderedFeatures bisa menemukan fitur yang sedang berada di luar layar.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Hanya fitur yang sedang tergambar yang bisa ditemukan; untuk data source pakai querySourceFeatures."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa setText lebih aman daripada setHTML untuk menampilkan nama dari input pengguna?",
+     "code": "",
+     "options": [
+      "setText digambar langsung oleh GPU sehingga jauh lebih cepat daripada HTML biasa",
+      "setText otomatis menerjemahkan teks",
+      "setHTML tidak bisa menampilkan angka",
+      "setText tidak menafsirkan teks sebagai HTML sehingga mencegah XSS"
+     ],
+     "answer": 3,
+     "explanation": "setHTML menjalankan markup; teks jahat bisa menjalankan skrip."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Untuk menampilkan 5.000 titik halte bus, pilihan terbaik adalah",
+     "code": "",
+     "options": [
+      "Source GeoJSON dengan layer circle",
+      "5.000 Marker",
+      "5.000 Popup",
+      "Satu Marker dengan elemen HTML besar"
+     ],
+     "answer": 0,
+     "explanation": "Marker adalah elemen DOM; ribuan elemen membuat peta tersendat."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Syarat agar setFeatureState bekerja pada fitur GeoJSON adalah",
+     "code": "",
+     "options": [
+      "Fitur harus berupa titik",
+      "Fitur punya id, misalnya lewat generateId atau promoteId",
+      "Layer harus bertipe symbol",
+      "Source harus memakai cluster: true dan clusterRadius yang cukup besar"
+     ],
+     "answer": 1,
+     "explanation": "Feature state ditempelkan berdasarkan id fitur."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Isi popup yang aman",
+     "prompt": "`Popup.setHTML` memasukkan teks sebagai HTML. Kalau properti fitur berasal dari input pengguna, teks seperti `<img src=x onerror=...>` bisa menjalankan skrip. Tulis:\n\n- `escapeHtml(s)`: ganti `&`, `<`, `>`, `\"`, `'` menjadi `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`. Nilai bukan string diubah dengan `String(s)` dulu.\n- `isiPopup(p)`: kembalikan `<strong>NAMA</strong><br>ALAMAT` dengan keduanya sudah di-escape. Bila `p.siswa` ada, tambahkan `<br>SISWA siswa`. Bila `p.alamat` tidak ada, tulis `-`.\n\nContoh: `isiPopup({ nama: \"SMKN 1\", alamat: \"Jl. Mawar\", siswa: 1200 })` menghasilkan `<strong>SMKN 1</strong><br>Jl. Mawar<br>1200 siswa`.",
+     "starter": {
+      "code": "function escapeHtml(s) {\n  // TODO\n  return s;\n}\n\nfunction isiPopup(p) {\n  return \"<strong>\" + p.nama + \"</strong><br>\" + p.alamat;\n}\n"
+     },
+     "solution": {
+      "code": "function escapeHtml(s) {\n  return String(s)\n    .replace(/&/g, \"&amp;\")\n    .replace(/</g, \"&lt;\")\n    .replace(/>/g, \"&gt;\")\n    .replace(/\"/g, \"&quot;\")\n    .replace(/'/g, \"&#39;\");\n}\n\nfunction isiPopup(p) {\n  let html = \"<strong>\" + escapeHtml(p.nama) + \"</strong><br>\" + escapeHtml(p.alamat === undefined ? \"-\" : p.alamat);\n  if (p.siswa !== undefined) html += \"<br>\" + escapeHtml(p.siswa) + \" siswa\";\n  return html;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Popup lengkap",
+       "check": "isiPopup({ nama: 'SMKN 1', alamat: 'Jl. Mawar', siswa: 1200 }) === '<strong>SMKN 1</strong><br>Jl. Mawar<br>1200 siswa'"
+      },
+      {
+       "name": "Alamat kosong ditulis -",
+       "check": "isiPopup({ nama: 'SDN 3' }) === '<strong>SDN 3</strong><br>-'"
+      },
+      {
+       "name": "Tag HTML di nama di-escape",
+       "check": "isiPopup({ nama: '<img src=x onerror=alert(1)>', alamat: 'A' }).startsWith('<strong>&lt;img src=x onerror=alert(1)&gt;</strong>')"
+      },
+      {
+       "name": "Ampersand dan kutip di-escape",
+       "check": "escapeHtml(`Tom & \"Jerry's\"`) === 'Tom &amp; &quot;Jerry&#39;s&quot;'"
+      },
+      {
+       "name": "Angka diubah jadi teks",
+       "check": "escapeHtml(42) === '42'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "kamera-dan-3d",
+   "title": "Kamera, Bangunan 3D, dan Terrain",
+   "est_minutes": 30,
+   "slide_from": 28,
+   "slide_to": 30,
+   "body": "## Tujuan\n\n- Mengatur kamera dengan `pitch`, `bearing`, `flyTo`, dan `easeTo`.\n- Membuat bangunan 3D dengan layer `fill-extrusion`.\n- Menyalakan terrain 3D dari source `raster-dem` dan menambah relief `hillshade`.\n- Memahami biaya dan batas fitur 3D.\n\n## Kamera: zoom, pitch, bearing\n\nPeta MapLibre dilihat lewat sebuah **kamera** virtual. Selain `center` dan `zoom`, kamera punya dua sudut:\n\n- **pitch**: kemiringan kamera dalam derajat. `0` berarti melihat lurus dari atas seperti peta kertas. Makin besar, makin miring, dan cakrawala mulai terlihat.\n- **bearing**: arah putar peta dalam derajat searah jarum jam dari utara. `0` berarti utara di atas, `90` berarti timur di atas.\n\nBatas pitch bawaan adalah **60 derajat**. Kalau ingin lebih miring (misalnya untuk pemandangan pegunungan), naikkan lewat opsi `maxPitch` saat membuat peta. Pengguna bisa memutar dan memiringkan peta dengan **klik kanan lalu seret**, atau Ctrl + seret, dan dengan dua jari di layar sentuh. Tombol kompas di `NavigationControl` mengembalikan bearing ke utara.\n\nKamera bisa diubah dengan kode:\n\n```js\nmap.setPitch(50);\nmap.setBearing(-20);\n\nmap.flyTo({\n  center: [106.8229, -6.1945],\n  zoom: 16,\n  pitch: 60,\n  bearing: 30,\n  duration: 4000\n});\n```\n\n`jumpTo` berpindah langsung tanpa animasi, `easeTo` bergerak halus, dan `flyTo` membuat lintasan \"terbang\" yang naik lalu turun, cocok untuk berpindah antarkota. Untuk menyesuaikan kamera dengan sebuah area, pakai `fitBounds([[barat, selatan], [timur, utara]], { padding: 40 })`. Perhatikan lagi urutannya: titik sudut juga `[lng, lat]`.\n\n## Bangunan 3D dengan fill-extrusion\n\n`fill-extrusion` mengambil poligon lalu \"menariknya\" ke atas menjadi balok 3D. Properti utamanya:\n\n| Properti paint | Arti |\n|---|---|\n| `fill-extrusion-height` | Tinggi atap dalam **meter** |\n| `fill-extrusion-base` | Tinggi dasar dalam meter (untuk bagian gedung yang melayang, seperti jembatan penyeberangan) |\n| `fill-extrusion-color` | Warna dinding dan atap |\n| `fill-extrusion-opacity` | Transparansi seluruh layer |\n\nData tingginya biasanya sudah ada di vector tile. Dalam skema **OpenMapTiles** (dipakai OpenFreeMap), layer data `building` punya atribut `render_height` dan `render_min_height`:\n\n```js\nmap.addLayer({\n  id: \"gedung-3d\",\n  type: \"fill-extrusion\",\n  source: \"openmaptiles\",\n  \"source-layer\": \"building\",\n  minzoom: 14,\n  paint: {\n    \"fill-extrusion-color\": [\"interpolate\", [\"linear\"], [\"get\", \"render_height\"],\n      0, \"#e5e9f2\", 50, \"#9aa7c7\", 150, \"#0b1426\"],\n    \"fill-extrusion-height\": [\"get\", \"render_height\"],\n    \"fill-extrusion-base\": [\"get\", \"render_min_height\"],\n    \"fill-extrusion-opacity\": 0.85\n  }\n});\n```\n\nPerhatikan bahwa `source` di sini adalah nama source vector yang sudah ada di style basemap. Buka style JSON basemap-mu untuk melihat nama source-nya. Nama atribut tinggi juga bergantung pada skema: skema lain bisa memakai nama berbeda, jadi cek dokumentasinya.\n\nGedung 3D hanya berguna kalau kamera dimiringkan. Dengan pitch 0, balok 3D terlihat sama seperti poligon datar. Karena itu `minzoom: 14` juga masuk akal: di zoom rendah gedung terlalu kecil dan hanya membebani GPU.\n\nKamu juga bisa membuat 3D dari data sendiri. Misalnya poligon kecamatan diekstrusi setinggi kepadatannya: `\"fill-extrusion-height\": [\"*\", [\"get\", \"kepadatan\"], 0.1]`. Hasilnya grafik batang 3D di atas peta, menarik untuk presentasi, walaupun peta choropleth datar biasanya lebih mudah dibaca dengan akurat.\n\n![Bangunan 3D dengan fill-extrusion](slide:29)\n\n## Terrain 3D\n\nGedung 3D membuat kota terasa nyata; **terrain 3D** melakukan hal yang sama untuk gunung dan lembah. Bahannya adalah source `raster-dem`: tile gambar yang warnanya menyandikan ketinggian. Ada dua pengodean umum, `terrarium` dan `mapbox` (Terrain RGB). Biasanya informasi ini sudah tercantum di TileJSON penyedia.\n\n```js\nmap.on(\"load\", () => {\n  const dem = { type: \"raster-dem\", url: \"https://tiles.mapterhorn.com/tilejson.json\" };\n  map.addSource(\"dem-terrain\", dem);\n  map.addSource(\"dem-relief\", dem);\n\n  map.setTerrain({ source: \"dem-terrain\", exaggeration: 1.5 });\n  map.addLayer({ id: \"relief\", type: \"hillshade\", source: \"dem-relief\",\n    paint: { \"hillshade-shadow-color\": \"#473B24\" } });\n\n  map.addControl(new maplibregl.TerrainControl({ source: \"dem-terrain\", exaggeration: 1.5 }));\n});\n```\n\n- `setTerrain({ source, exaggeration })` membuat permukaan peta mengikuti ketinggian. `exaggeration` melebih-lebihkan tinggi; `1` berarti apa adanya. `setTerrain(null)` mematikannya.\n- Layer `hillshade` menggambar bayangan relief dari DEM, sehingga lereng terlihat walau pitch 0.\n- `TerrainControl` menambah tombol untuk menyalakan dan mematikan terrain.\n- Contoh resmi MapLibre memakai **dua source DEM terpisah** dengan URL sama, satu untuk terrain dan satu untuk hillshade, agar hasil render lebih baik.\n\nTerrain juga bisa ditulis langsung di root style: `\"terrain\": { \"source\": \"dem-terrain\", \"exaggeration\": 1.5 }`. Root style juga menerima `sky` untuk langit dan kabut di cakrawala, serta `projection` untuk memilih proyeksi. Sejak versi 5, MapLibre mendukung proyeksi globe: `map.setProjection({ type: \"globe\" })` menampilkan bumi sebagai bola saat zoom jauh.\n\n## Biaya fitur 3D\n\nFitur 3D menarik, tetapi tidak gratis:\n\n- Terrain mengunduh tile DEM tambahan dan menambah kerja GPU. Di ponsel murah, peta bisa terasa berat.\n- Gedung 3D di zoom rendah menghasilkan jutaan segitiga. Batasi dengan `minzoom`.\n- Pitch tinggi membuat lebih banyak tile terlihat sampai ke cakrawala, sehingga lebih banyak data diunduh.\n\nPakai 3D bila memang membantu pemahaman, misalnya peta jalur pendakian, simulasi banjir, atau tata kota. Untuk peta sebaran sekolah, peta datar biasanya lebih jelas.\n\n## Tur kamera\n\nAnimasi kamera cocok untuk \"bercerita\" dengan peta, misalnya tur dari sekolah ke sekolah. Karena `once(\"moveend\")` tanpa fungsi mengembalikan Promise, kamu bisa menunggu satu animasi selesai sebelum memulai animasi berikutnya:\n\n```js\nconst tur = [\n  { center: [110.3695, -7.7956], zoom: 15, pitch: 45, bearing: 0 },\n  { center: [110.4105, -7.7829], zoom: 16, pitch: 60, bearing: 40 }\n];\nfor (const titik of tur) {\n  map.flyTo({ ...titik, duration: 3000 });\n  await map.once(\"moveend\");\n}\n```\n\nUntuk menyimpan posisi kamera yang sedang dilihat, baca `map.getCenter()`, `map.getZoom()`, `map.getPitch()`, dan `map.getBearing()`. Nilai-nilai ini bisa kamu tempel ke daftar `tur` di atas. Ingat juga pengguna yang sensitif terhadap gerakan: sediakan tombol untuk melewati animasi panjang.\n\n## Rangkuman\n\n- Kamera punya `center`, `zoom`, `pitch` (miring, bawaan maksimal 60) dan `bearing` (putar dari utara).\n- `jumpTo`, `easeTo`, `flyTo`, dan `fitBounds` mengubah kamera dengan atau tanpa animasi.\n- `fill-extrusion` meninggikan poligon dengan `fill-extrusion-height` dan `fill-extrusion-base` dalam meter.\n- Terrain 3D memakai source `raster-dem` lewat `setTerrain`, dan `hillshade` menggambar bayangan relief.\n- Fitur 3D membebani GPU dan jaringan; pakai bila benar-benar membantu.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa arti bearing 90?",
+     "code": "",
+     "options": [
+      "Peta dimiringkan 90 derajat",
+      "Zoom naik 90 persen",
+      "Timur berada di atas layar",
+      "Utara berada di atas layar"
+     ],
+     "answer": 2,
+     "explanation": "bearing diukur searah jarum jam dari utara; 90 berarti timur di atas."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Satuan fill-extrusion-height adalah",
+     "code": "",
+     "options": [
+      "Meter",
+      "Piksel",
+      "Lantai",
+      "Persen dari lebar tile"
+     ],
+     "answer": 0,
+     "explanation": "Tinggi ekstrusi dinyatakan dalam meter."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Batas pitch bawaan MapLibre adalah 60 derajat dan bisa dinaikkan dengan opsi maxPitch.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Bawaan maxPitch 60."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Source apa yang dibutuhkan untuk terrain 3D?",
+     "code": "",
+     "options": [
+      "geojson",
+      "vector",
+      "image",
+      "raster-dem"
+     ],
+     "answer": 3,
+     "explanation": "Terrain dan hillshade membaca ketinggian dari raster-dem."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "clustering",
+   "title": "Clustering dan Heatmap",
+   "est_minutes": 30,
+   "slide_from": 31,
+   "slide_to": 32,
+   "body": "## Tujuan\n\n- Menjelaskan masalah ribuan titik yang bertumpuk dan solusi clustering.\n- Menyalakan clustering pada source GeoJSON dengan `cluster`, `clusterRadius`, dan `clusterMaxZoom`.\n- Menggambar cluster, angka jumlah, dan titik tunggal dengan tiga layer.\n- Membuka cluster dengan `getClusterExpansionZoom` dan menjumlahkan atribut dengan `clusterProperties`.\n\n## Masalah titik yang bertumpuk\n\nBayangkan data seluruh sekolah di satu provinsi: belasan ribu titik. Di zoom kota, titik-titik itu terpisah rapi. Tapi saat kamu zoom keluar ke tingkat provinsi, ribuan lingkaran saling menumpuk menjadi gumpalan. Pengguna tidak bisa membedakan wilayah yang punya 20 sekolah dengan yang punya 2.000.\n\nAda dua solusi umum:\n\n- **Clustering**: titik yang berdekatan di layar digabung menjadi satu lingkaran berangka. Saat zoom masuk, cluster pecah menjadi cluster lebih kecil, sampai akhirnya menjadi titik tunggal.\n- **Heatmap**: titik diubah menjadi permukaan warna kepadatan. Cocok untuk melihat pola, tetapi angkanya tidak terbaca.\n\nBab ini fokus pada clustering, lalu sedikit tentang heatmap di akhir.\n\n## Menyalakan clustering\n\nDi MapLibre, clustering adalah fitur **source GeoJSON**. Kamu cukup menambah beberapa opsi:\n\n```js\nmap.addSource(\"sekolah\", {\n  type: \"geojson\",\n  data: \"/data/sekolah-provinsi.geojson\",\n  cluster: true,\n  clusterRadius: 50,\n  clusterMaxZoom: 14,\n  clusterProperties: {\n    total_siswa: [\"+\", [\"get\", \"siswa\"]]\n  }\n});\n```\n\n| Opsi | Arti |\n|---|---|\n| `cluster` | `true` untuk menyalakan clustering (bawaan `false`) |\n| `clusterRadius` | Jarak penggabungan dalam piksel layar; bawaan 50, nilai 512 berarti selebar satu tile |\n| `clusterMaxZoom` | Zoom tertinggi yang masih dikelompokkan; di atasnya semua titik tampil sendiri. Bawaannya satu kurang dari `maxzoom` source (bawaan `maxzoom` 18) |\n| `clusterMinPoints` | Minimal titik untuk membentuk cluster, bawaan 2 |\n| `clusterProperties` | Atribut agregat untuk cluster, misalnya jumlah siswa |\n\nSetelah clustering menyala, source tidak lagi berisi titik asli saja. Di setiap zoom, isinya campuran **titik tunggal** dan **titik cluster**. Titik cluster punya atribut tambahan:\n\n- `cluster`: `true`\n- `cluster_id`: nomor untuk metode inspeksi cluster\n- `point_count`: jumlah titik asli di dalamnya\n- `point_count_abbreviated`: versi singkat untuk label, misalnya `1.2k`\n\nDengan `clusterProperties` di atas, setiap cluster juga punya `total_siswa`, hasil penjumlahan atribut `siswa` semua sekolah di dalamnya.\n\n## Tiga layer untuk satu source\n\nKarena isi source campuran, kamu memakai `filter` untuk memisahkan:\n\n```js\nmap.addLayer({\n  id: \"cluster\", type: \"circle\", source: \"sekolah\",\n  filter: [\"has\", \"point_count\"],\n  paint: {\n    \"circle-color\": [\"step\", [\"get\", \"point_count\"], \"#FFD166\", 10, \"#F4A261\", 50, \"#E76F51\"],\n    \"circle-radius\": [\"step\", [\"get\", \"point_count\"], 15, 10, 20, 50, 28]\n  }\n});\nmap.addLayer({\n  id: \"cluster-angka\", type: \"symbol\", source: \"sekolah\",\n  filter: [\"has\", \"point_count\"],\n  layout: { \"text-field\": [\"get\", \"point_count_abbreviated\"], \"text-size\": 12,\n    \"text-font\": [\"Noto Sans Regular\"] }\n});\nmap.addLayer({\n  id: \"sekolah-tunggal\", type: \"circle\", source: \"sekolah\",\n  filter: [\"!\", [\"has\", \"point_count\"]],\n  paint: { \"circle-radius\": 5, \"circle-color\": \"#0b1426\" }\n});\n```\n\nCluster di bawah 10 titik berjari-jari 15 px, 10 sampai 49 titik 20 px, dan 50 titik ke atas 28 px. Ingat, layer `symbol` dengan teks butuh `glyphs` di style dan nama font yang tersedia di server glyph-nya.\n\n![Menggambar dan membuka cluster](slide:32)\n\n## Membuka cluster saat diklik\n\nPengguna yang mengklik cluster biasanya ingin melihat isinya. `GeoJSONSource` punya metode `getClusterExpansionZoom(clusterId)` yang mengembalikan **Promise** berisi zoom terkecil tempat cluster itu pecah:\n\n```js\nmap.on(\"click\", \"cluster\", async (e) => {\n  const f = e.features[0];\n  const source = map.getSource(\"sekolah\");\n  const zoom = await source.getClusterExpansionZoom(f.properties.cluster_id);\n  map.easeTo({ center: f.geometry.coordinates, zoom });\n});\n```\n\nKalau kamu ingin menampilkan daftar sekolah di dalam cluster tanpa zoom, pakai `getClusterLeaves(clusterId, limit, offset)`, yang juga mengembalikan Promise berisi array fitur asli. Batasi `limit` agar popup tidak berisi ribuan baris.\n\n## Bagaimana clustering bekerja?\n\nMapLibre memakai pustaka **Supercluster** di dalam worker. Secara sederhana, untuk setiap zoom bulat, titik-titik yang jaraknya di layar kurang dari `clusterRadius` digabung, dan posisi cluster adalah rata-rata posisi anggotanya. Karena dihitung di worker per tingkat zoom, belasan ribu titik pun tetap lancar.\n\nGagasan dasarnya bisa kamu coba dengan cara yang lebih sederhana: kelompokkan titik berdasarkan **tile** tempat titik itu berada. Semua titik di tile `8/203/132` dihitung sebagai satu kelompok. Cara ini kasar (dua titik bersebelahan bisa beda kelompok kalau terpisah garis tile), tetapi menunjukkan intinya: makin rendah zoom, makin besar tile, makin banyak titik bergabung. Itulah latihan bab ini, memakai fungsi `tileXY` dari bab pertama.\n\n## Alternatif: heatmap\n\nKalau yang penting pola, bukan angka, layer `heatmap` bisa dipakai pada source GeoJSON biasa (tanpa cluster):\n\n```js\nmap.addLayer({\n  id: \"panas\", type: \"heatmap\", source: \"kejadian\", maxzoom: 15,\n  paint: {\n    \"heatmap-weight\": [\"interpolate\", [\"linear\"], [\"get\", \"korban\"], 0, 0, 10, 1],\n    \"heatmap-radius\": [\"interpolate\", [\"linear\"], [\"zoom\"], 8, 10, 15, 30],\n    \"heatmap-color\": [\"interpolate\", [\"linear\"], [\"heatmap-density\"],\n      0, \"rgba(0,0,0,0)\", 0.5, \"#FFD166\", 1, \"#E76F51\"]\n  }\n});\n```\n\n`heatmap-color` memakai expression khusus `[\"heatmap-density\"]`, kepadatan yang dihitung GPU di tiap piksel. Pola umumnya: tampilkan heatmap di zoom rendah, lalu ganti dengan titik `circle` di zoom tinggi.\n\n## Memilih pengaturan cluster\n\nTidak ada angka yang selalu benar, tetapi beberapa pedoman membantu:\n\n- **`clusterRadius`** yang besar (misalnya 80) membuat cluster sedikit dan rapi, tetapi menyembunyikan pola lokal. Nilai kecil (30) memperlihatkan lebih banyak detail tetapi lingkarannya bisa bertabrakan.\n- **`clusterMaxZoom`** sebaiknya diatur pada zoom ketika titik tunggal sudah mudah dibedakan, misalnya 14 untuk sekolah di kota. Kalau terlalu tinggi, pengguna harus zoom sangat dalam untuk melihat satu sekolah.\n- Ukuran dan warna lingkaran sebaiknya naik bertahap dengan `step`, seperti contoh di atas, agar pengguna langsung bisa membandingkan.\n- Simpan atribut penting lewat `clusterProperties` agar popup cluster bisa menampilkan ringkasan, misalnya total siswa.\n\n## Rangkuman\n\n- Ribuan titik yang bertumpuk sulit dibaca; clustering menggabungkan titik berdekatan menjadi lingkaran berangka.\n- Clustering dinyalakan di source GeoJSON dengan `cluster: true`, diatur dengan `clusterRadius`, `clusterMaxZoom`, dan `clusterProperties`.\n- Titik cluster punya `cluster`, `cluster_id`, `point_count`, dan `point_count_abbreviated`; pisahkan layer dengan filter `[\"has\", \"point_count\"]`.\n- `getClusterExpansionZoom` dan `getClusterLeaves` mengembalikan Promise.\n- Heatmap adalah alternatif untuk menampilkan pola kepadatan, memakai `[\"heatmap-density\"]`.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Atribut mana yang membedakan titik cluster dari titik tunggal?",
+     "code": "",
+     "options": [
+      "point_count",
+      "cluster_radius",
+      "zoom",
+      "source-layer"
+     ],
+     "answer": 0,
+     "explanation": "Titik cluster punya point_count; pakai filter [\"has\", \"point_count\"]."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Berapa jari-jari cluster berisi 50 titik?",
+     "code": "\"circle-radius\": [\"step\", [\"get\", \"point_count\"],\n  15, 10, 20, 50, 28]",
+     "options": [
+      "15",
+      "20",
+      "50",
+      "28"
+     ],
+     "answer": 3,
+     "explanation": "50 >= batas 50, jadi hasilnya 28."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "getClusterExpansionZoom di MapLibre modern mengembalikan Promise.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Sejak v4 metode inspeksi cluster berbasis Promise."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Opsi apa untuk menjumlahkan atribut siswa di setiap cluster?",
+     "code": "",
+     "options": [
+      "clusterRadius",
+      "clusterProperties",
+      "clusterMaxZoom",
+      "generateId"
+     ],
+     "answer": 1,
+     "explanation": "clusterProperties: { total_siswa: [\"+\", [\"get\", \"siswa\"]] }."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Hitung titik per tile",
+     "prompt": "Clustering sederhana: kelompokkan titik berdasarkan tile tempatnya berada. Fungsi `tileXY(lng, lat, z)` sudah tersedia.\n\n- `kelompokPerTile(titik, z)`: `titik` adalah array `[lng, lat]`. Kembalikan objek dengan kunci `\"z/x/y\"` dan nilai jumlah titik di tile itu.\n- `radiusCluster(n)`: jari-jari lingkaran cluster seperti expression `[\"step\", n, 15, 10, 20, 50, 28]`: di bawah 10 titik 15 px, 10 sampai 49 titik 20 px, 50 titik ke atas 28 px.\n\nContoh: tiga titik di sekitar Monas dan satu di Yogyakarta pada zoom 8 menghasilkan `{ \"8/203/132\": 3, \"8/206/133\": 1 }`.",
+     "starter": {
+      "code": "function kelompokPerTile(titik, z) {\n  const hasil = {};\n  // TODO\n  return hasil;\n}\n\nfunction radiusCluster(n) {\n  // TODO\n  return 15;\n}\n"
+     },
+     "solution": {
+      "code": "function kelompokPerTile(titik, z) {\n  const hasil = {};\n  for (const [lng, lat] of titik) {\n    const t = tileXY(lng, lat, z);\n    const kunci = z + \"/\" + t.x + \"/\" + t.y;\n    hasil[kunci] = (hasil[kunci] || 0) + 1;\n  }\n  return hasil;\n}\n\nfunction radiusCluster(n) {\n  if (n >= 50) return 28;\n  if (n >= 10) return 20;\n  return 15;\n}\n"
+     },
+     "setup": "function tileXY(lng, lat, z) {\n  const n = 2 ** z;\n  const rad = (lat * Math.PI) / 180;\n  const x = Math.floor(((lng + 180) / 360) * n);\n  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);\n  return { x: Math.min(x, n - 1), y: Math.min(Math.max(y, 0), n - 1) };\n}\nconst TITIK = [[106.8272, -6.1754], [106.8456, -6.2088], [106.80, -6.19], [110.3695, -7.7956]];\n",
+     "tests": [
+      {
+       "name": "Pengelompokan di zoom 8",
+       "check": "JSON.stringify(kelompokPerTile(TITIK, 8)) === '{\"8/203/132\":3,\"8/206/133\":1}'"
+      },
+      {
+       "name": "Zoom 0 menyatukan semua titik",
+       "check": "JSON.stringify(kelompokPerTile(TITIK, 0)) === '{\"0/0/0\":4}'"
+      },
+      {
+       "name": "Daftar kosong menghasilkan objek kosong",
+       "check": "Object.keys(kelompokPerTile([], 5)).length === 0"
+      },
+      {
+       "name": "Radius per kelas",
+       "check": "radiusCluster(9) === 15 && radiusCluster(10) === 20 && radiusCluster(49) === 20 && radiusCluster(50) === 28"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "sumber-tile-dan-perbandingan",
+   "title": "Sumber Tile Terbuka, PMTiles, dan Perbandingan",
+   "est_minutes": 30,
+   "slide_from": 33,
+   "slide_to": 36,
+   "body": "## Tujuan\n\n- Memilih sumber vector tile gratis atau terbuka: OpenFreeMap, MapTiler, dan Protomaps.\n- Memahami format PMTiles dan cara memakainya di MapLibre dengan `addProtocol`.\n- Memenuhi kewajiban atribusi data OpenStreetMap.\n- Membandingkan MapLibre dengan Leaflet dan OpenLayers untuk memilih alat yang tepat.\n\n## Siapa yang menyediakan tile?\n\nMapLibre hanya **mesin penggambar**. Ia tidak membawa data peta. Kamu butuh penyedia vector tile, dan pilihannya menentukan biaya, batas pemakaian, serta kewajiban atribusi. Hampir semua basemap terbuka memakai data **OpenStreetMap (OSM)**, yang berlisensi **ODbL**: kamu boleh memakainya gratis, termasuk untuk komersial, dengan syarat mencantumkan atribusi \"© OpenStreetMap contributors\". MapLibre menampilkan atribusi dari source secara otomatis, jadi jangan disembunyikan.\n\nInformasi kuota dan harga di bawah ini sesuai keadaan saat materi ditulis. Layanan bisa mengubah kebijakannya, jadi selalu cek halaman resminya sebelum dipakai di produksi.\n\n## OpenFreeMap\n\n**OpenFreeMap** menyediakan vector tile seluruh dunia dari data OSM dengan skema OpenMapTiles. Keunggulannya untuk belajar dan proyek sekolah:\n\n- **Tanpa registrasi dan tanpa API key.**\n- Instans publiknya tidak membatasi jumlah view atau request; biayanya ditanggung donasi.\n- Proyeknya berlisensi MIT dan bisa di-host sendiri.\n- Gaya siap pakai: `liberty`, `bright`, `positron`, juga `dark` dan `fiord`.\n\n```js\nconst map = new maplibregl.Map({\n  container: \"map\",\n  style: \"https://tiles.openfreemap.org/styles/liberty\",\n  center: [110.3695, -7.7956],\n  zoom: 12\n});\n```\n\nAtribusinya (OpenFreeMap, OpenMapTiles, OpenStreetMap) ditambahkan otomatis oleh MapLibre dari style tersebut.\n\n## MapTiler\n\n**MapTiler** adalah penyedia komersial yang juga aktif mendukung MapLibre. Layanannya membutuhkan **API key** yang ditempel di URL style, misalnya `https://api.maptiler.com/maps/streets-v2/style.json?key=KUNCI_KAMU`. Paket **Free**-nya ditujukan untuk pengujian, prototipe, dan pemakaian pribadi atau **non-komersial**, dengan kuota bulanan (saat materi ditulis: 100.000 request API dan 5.000 sesi peta). Kalau kuota habis, layanan **berhenti sampai bulan berikutnya** kecuali kamu naik ke paket berbayar, dan logo MapTiler wajib tampil di peta.\n\nAPI key yang ditaruh di kode browser bisa dilihat siapa saja. Batasi key itu di dasbor MapTiler agar hanya berlaku untuk domain situsmu.\n\n## Protomaps dan PMTiles\n\nBiasanya tile disajikan oleh server tile: ribuan berkas kecil `z/x/y` atau basis data yang dilayani program khusus. **PMTiles** menawarkan cara lain: **semua tile dikemas dalam satu berkas** besar. Browser membaca hanya bagian yang dibutuhkan lewat **HTTP range request**, fitur HTTP standar untuk meminta potongan byte tertentu dari sebuah berkas.\n\nAkibatnya, kamu tidak butuh server tile sama sekali. Cukup unggah satu berkas `.pmtiles` ke penyimpanan statis apa saja yang mendukung range request (object storage seperti S3 atau R2, atau server web biasa). Berkas PMTiles bersifat hanya-baca: memperbarui isinya berarti membuat ulang berkasnya.\n\n**Protomaps** adalah proyek open source di balik PMTiles. Ia juga merilis basemap dunia dari data OSM. Berkas planet lengkapnya (zoom 0 sampai 15) berukuran sekitar 120 GB, tetapi kamu bisa memotong wilayahmu saja dengan CLI `pmtiles`:\n\n```bash\npmtiles extract https://build.protomaps.com/20261201.pmtiles diy.pmtiles --bbox=110.0,-8.2,110.9,-7.5\npmtiles show diy.pmtiles\n```\n\nGanti nama berkas build dengan tanggal build terbaru yang tercantum di halaman unduhan Protomaps. Untuk dibaca MapLibre, pasang pustaka `pmtiles` lalu daftarkan protokolnya:\n\n```js\nimport { Protocol } from \"pmtiles\";\n\nconst protocol = new Protocol();\nmaplibregl.addProtocol(\"pmtiles\", protocol.tile);\n\nmap.addSource(\"kota\", {\n  type: \"vector\",\n  url: \"pmtiles://https://cdn.sekolahku.id/diy.pmtiles\"\n});\n```\n\n`addProtocol` adalah fitur MapLibre untuk mendaftarkan skema URL buatan. Setiap URL yang diawali `pmtiles://` diserahkan ke fungsi `protocol.tile`, yang mengambil potongan berkas dengan range request. Karena basemap Protomaps berasal dari OSM, atribusi OSM tetap wajib.\n\n![Protomaps dan PMTiles](slide:34)\n\n## MapLibre, Leaflet, atau OpenLayers?\n\nKetiganya library peta web open source yang matang. Pilihlah sesuai kebutuhan, bukan tren.\n\n| | Leaflet | MapLibre GL JS | OpenLayers |\n|---|---|---|---|\n| Lisensi | BSD-2-Clause | BSD-3-Clause | BSD-2-Clause |\n| Cara menggambar | DOM, SVG, Canvas | WebGL2 | Canvas 2D dan WebGL |\n| Data utama | Raster tile + GeoJSON | Vector tile + style JSON | Hampir semua: raster, vektor, layanan OGC |\n| 3D, pitch, terrain | Tidak bawaan | Bawaan | Terbatas |\n| Proyeksi | Web Mercator utamanya | Web Mercator dan globe | Banyak proyeksi (dengan proj4) |\n| Kurva belajar | Paling landai | Sedang (perlu paham style) | Paling curam |\n\nPanduan singkatnya:\n\n- **Leaflet**: peta sederhana dengan penanda dan GeoJSON, misalnya peta lokasi sekolah di situs profil. Ringan dan dokumentasinya ramah pemula.\n- **MapLibre**: basemap bergaya sendiri, data padat, label yang rapi saat diputar, 3D dan terrain. Cocok untuk aplikasi peta modern.\n- **OpenLayers**: aplikasi GIS serius: banyak sistem koordinat, layanan WMS, WFS, dan WMTS dari GeoServer, alat ukur dan edit geometri.\n\nKetiganya bisa saling melengkapi. Leaflet bisa menampilkan vector tile lewat plugin, dan OpenLayers bisa membaca vector tile serta style MapLibre lewat pustaka tambahan. Tetapi kalau vector tile dan style JSON adalah inti proyekmu, MapLibre adalah pilihan yang paling alami.\n\n## Langkah berikutnya\n\n- Ubah gaya peta secara visual dengan **Maputnik**, editor style open source yang menghasilkan style JSON MapLibre.\n- Potong wilayahmu sendiri menjadi PMTiles dan host di penyimpanan statis.\n- Gabungkan dengan **Turf.js** untuk analisis spasial di browser (buffer, jarak, titik dalam poligon).\n- Sajikan data dari **PostGIS** sebagai vector tile untuk data yang terlalu besar bagi GeoJSON.\n- Kerjakan proyek akhir: rakit style kota lengkap dari data dan aturan.\n\n## Rangkuman\n\n- MapLibre hanya penggambar; data tile datang dari penyedia seperti OpenFreeMap, MapTiler, atau berkas PMTiles sendiri.\n- OpenFreeMap gratis tanpa API key; MapTiler butuh key dan paket Free-nya untuk non-komersial dengan kuota bulanan.\n- PMTiles mengemas semua tile dalam satu berkas yang dibaca dengan HTTP range request; di MapLibre dipasang lewat `addProtocol(\"pmtiles\", protocol.tile)`.\n- Data OSM berlisensi ODbL: atribusi \"© OpenStreetMap contributors\" wajib tampil.\n- Leaflet untuk peta sederhana, MapLibre untuk vector tile dan 3D, OpenLayers untuk aplikasi GIS dengan banyak proyeksi dan layanan OGC.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa kelebihan OpenFreeMap untuk proyek sekolah?",
+     "code": "",
+     "options": [
+      "Tanpa registrasi dan tanpa API key",
+      "Menyediakan citra satelit resolusi tinggi",
+      "Tidak perlu atribusi",
+      "Hanya bisa dipakai dengan Leaflet"
+     ],
+     "answer": 0,
+     "explanation": "OpenFreeMap tidak memakai API key; atribusi tetap wajib."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "PMTiles dibaca browser dengan cara",
+     "code": "",
+     "options": [
+      "Mengunduh seluruh berkas dulu",
+      "Menjalankan server tile khusus yang memecah berkas jadi ribuan tile kecil",
+      "Mengubahnya jadi GeoJSON",
+      "HTTP range request untuk potongan yang dibutuhkan"
+     ],
+     "answer": 3,
+     "explanation": "Range request mengambil potongan byte tertentu dari satu berkas."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa fungsi baris kedua?",
+     "code": "const protocol = new Protocol();\nmaplibregl.addProtocol(\"pmtiles\", protocol.tile);",
+     "options": [
+      "Mengunduh berkas PMTiles",
+      "Mendaftarkan skema URL pmtiles:// agar ditangani pustaka pmtiles",
+      "Mengubah seluruh style JSON dan sumber datanya menjadi satu berkas PMTiles baru",
+      "Menambah layer ke peta"
+     ],
+     "answer": 1,
+     "explanation": "addProtocol mendaftarkan skema URL buatan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Untuk aplikasi GIS dengan banyak sistem koordinat dan layanan WMS/WFS, library yang paling cocok adalah",
+     "code": "",
+     "options": [
+      "Leaflet tanpa plugin",
+      "MapLibre GL JS",
+      "OpenLayers",
+      "Popup MapLibre"
+     ],
+     "answer": 2,
+     "explanation": "OpenLayers kuat untuk banyak proyeksi dan layanan OGC."
+    }
+   ],
+   "exercises": []
+  }
+ ]
+}

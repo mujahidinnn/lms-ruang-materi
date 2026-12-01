@@ -13,6 +13,7 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE as M
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
 import deck_theme as DT
 
 spec = json.load(open(sys.argv[1]))
@@ -3061,12 +3062,500 @@ class Firewall(St):
         text(s, x + 1.45, y, w - 1.7, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
+def fpoly(s, pts, fill=None, line=None, lw=1.5, dash=False):  # closed freeform; fill None = outline only
+    fb = s.shapes.build_freeform(Inches(pts[0][0]), Inches(pts[0][1]))
+    fb.add_line_segments([(Inches(a), Inches(b)) for a, b in pts[1:]], close=True)
+    r = fb.convert_to_shape(); r.shadow.inherit = False
+    if fill is None: r.fill.background()
+    else: r.fill.solid(); r.fill.fore_color.rgb = fill
+    if line is None: r.line.fill.background()
+    else: r.line.color.rgb = line; r.line.width = Pt(lw)
+    if dash: r.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    return r
+
+
+def blob(cx, cy, r, seed=0, n=40, sx=1.0):  # wobbly closed ring (contour, parcel), sx stretches x
+    return [(cx + sx * r * (1 + 0.13 * math.sin(3 * a + seed) + 0.06 * math.sin(5 * a + 2 * seed)) * math.cos(a),
+             cy + r * (1 + 0.13 * math.sin(3 * a + seed) + 0.06 * math.sin(5 * a + 2 * seed)) * math.sin(a))
+            for a in (2 * math.pi * k / n for k in range(n))]
+
+
+def clip(subject, window):  # Sutherland-Hodgman: subject polygon clipped to a convex window running clockwise on screen
+    out = subject
+    for (ax, ay), (bx, by) in zip(window, window[1:] + window[:1]):
+        inside = lambda p: (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax) >= 0
+        def cut(p, q):
+            d1 = (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax); d2 = (bx - ax) * (q[1] - ay) - (by - ay) * (q[0] - ax)
+            t = d1 / (d1 - d2); return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+        src, out = out, []
+        for k, q in enumerate(src):
+            p = src[k - 1]
+            if inside(q):
+                if not inside(p): out.append(cut(p, q))
+                out.append(q)
+            elif inside(p): out.append(cut(p, q))
+    return out
+
+
+def pin(s, cx, tip, d, color, hole=WHITE):  # map marker: head circle + point, tip = y of the point
+    shape(s, M.ISOSCELES_TRIANGLE, cx - d * 0.36, tip - d * 0.78, d * 0.72, d * 0.78, color, rot=180)
+    oval(s, cx - d / 2, tip - d * 1.42, d, d, color)
+    oval(s, cx - d * 0.18, tip - d * 1.1, d * 0.36, d * 0.36, hole)
+
+
+def diamond(s, cx, cy, w, h, fill=None, line=None, lw=1.5):  # isometric layer sheet
+    return fpoly(s, [(cx - w / 2, cy), (cx, cy - h / 2), (cx + w / 2, cy), (cx, cy + h / 2)], fill, line, lw)
+
+
+# ---------- 55. Dasar SIG: graticule, contour lines, north arrow, scale bar ----------
+class Contour(St):
+    head = "Gentium Book Basic"; body = "Carlito"; tsize = 31; size = 20
+    pad, gap = 0.2, 0.7
+    WATER = C("4A7FA7")
+
+    @property
+    def bg(self): return T.card
+
+    def rings(self, s, cx, cy, r, k, seed=0, sx=1.0, lw=1.25):  # nested contours, every 4th one thicker (index contour)
+        for m in range(k):
+            c = T.accent if m % 4 == 0 else mix(T.card, T.accent, 0.55)
+            pline(s, (lambda p: p + p[:1])(blob(cx, cy, r * (1 - m / k), seed + m * 0.25, sx=sx)), c, lw * (1.8 if m % 4 == 0 else 1))
+
+    def north(self, s, x, y, d, color, label=True):  # north arrow: split triangle + "U" (utara)
+        fpoly(s, [(x + d / 2, y), (x + d, y + d * 1.4), (x + d / 2, y + d * 1.1)], color)
+        fpoly(s, [(x + d / 2, y), (x, y + d * 1.4), (x + d / 2, y + d * 1.1)], None, color, 1.25)
+        if label: text(s, x - 0.1, y - 0.38, d + 0.2, 0.32, "U", 13, True, color, gap=0, align=PP_ALIGN.CENTER, font=self.head)
+
+    def scale(self, s, x, y, w, color):  # alternating scale bar
+        for m in range(4): rect(s, x + m * w / 4, y, w / 4, 0.1, color if m % 2 == 0 else T.card, line=color, lw=1)
+        for m, lb in enumerate(("0", "1", "2 km")):
+            text(s, x + m * w / 2 - 0.4, y + 0.14, 0.8, 0.25, lb, 10, color=color, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        x0, y0, x1, y1 = 7.7, 0.6, 12.8, 6.9
+        rect(s, x0, y0, x1 - x0, y1 - y0, mix(T.card, WHITE, 0.5), line=T.ink, lw=1.5)
+        fpoly(s, [(x0, 5.3), (8.6, 5.05), (9.4, 5.55), (10.3, 5.9), (10.8, 6.9), (x0, 6.9)], mix(T.card, self.WATER, 0.35))   # sea
+        self.rings(s, 10.95, 3.2, 1.6, 8, 0.4, 0.95)
+        self.rings(s, 8.45, 1.5, 0.6, 3, 2.0)
+        shape(s, M.ISOSCELES_TRIANGLE, 10.83, 3.06, 0.24, 0.2, T.ink)
+        text(s, 11.15, 2.98, 1.2, 0.3, "▲ 1.208 m", 11, True, T.ink, gap=0, font=self.head)
+        for k in range(1, 4):                                                     # graticule
+            gx, gy = x0 + k * (x1 - x0) / 4, y0 + k * (y1 - y0) / 4
+            rect(s, gx, y0, 0.012, y1 - y0, mix(T.card, T.ink, 0.45)); rect(s, x0, gy, x1 - x0, 0.012, mix(T.card, T.ink, 0.45))
+            text(s, gx - 0.6, y0 - 0.28, 1.2, 0.25, f"{106 + k * 0.25:.2f}°BT".replace(".", ","), 9, color=T.ink, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+            text(s, x1 + 0.05, gy - 0.13, 0.5, 0.25, f"{6 + k}°", 9, color=T.ink, gap=0, font=MONO)
+        for m in range(int((x1 - x0) / 0.25)): rect(s, x0 + m * 0.25, y0, 0.125, 0.05, T.ink); rect(s, x0 + m * 0.25, y1 - 0.05, 0.125, 0.05, T.ink)
+        text(s, 0.9, 0.9, 6.6, 0.4, "06°12′ LS  ·  106°49′ BT", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.5, 2.9, sl["title"], fit(sl["title"], 54, 44), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.3, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        self.north(s, 0.95, 6.0, 0.36, T.ink)
+        self.scale(s, 1.8, 6.2, 2.4, T.ink)
+        text(s, 4.6, 6.15, 3, 0.3, "skala 1 : 25.000", 12, color=T.ink, gap=0, italic=True, font=self.head)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"{6 + n * 0.25:.2f}° LS  ·  {kick(sl).upper()}".replace(".", ","), 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        self.rings(s, 12.15, 0.95, 0.5, 4, n, lw=1)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.ink)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"lembar {n} / {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        oval(s, x, cy - 0.15, 0.3, 0.3, None, line=T.accent, lw=1.5); oval(s, x + 0.09, cy - 0.06, 0.12, 0.12, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.line)
+
+    def code(self, s, code, box):  # map neatline: double frame with an alternating tick border
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.ink, lw=1.25)
+        for m in range(int(w / 0.3)): rect(s, x + m * 0.3, y, 0.15, 0.07, T.ink); rect(s, x + m * 0.3, y + h - 0.07, 0.15, 0.07, T.ink)
+        text(s, x + 0.3, y + 0.15, w - 0.6, 0.3, "LEGENDA  ·  kode", 10, True, T.accent, gap=0, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.55, w - 0.6, h - 0.7, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light, line=T.accent, lw=1)
+        self.north(s, x + 0.37, y + h / 2 - 0.18, 0.26, T.accent, False)
+        text(s, x + 1.0, y, w - 1.25, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 56. Leaflet: slippy-map tiles, markers, popup, zoom control ----------
+class Tiles(St):
+    head = "Ubuntu"; body = "Ubuntu"; tsize = 29; size = 18
+    pad, gap = 0.2, 0.7
+    WATER, PARK, ROAD = C("AAD3DF"), C("C8E6B8"), C("F7D9A6")
+
+    @property
+    def bg(self): return T.card
+
+    def tile(self, s, x, y, d, k):  # one 256px tile: park/water patch, streets, z/x/y label
+        rect(s, x, y, d, d, C("F2EFE9"), line=C("D9D2C5"), lw=0.75)
+        if k % 3 == 0: rrect(s, x + d * 0.1, y + d * 0.55, d * 0.4, d * 0.3, self.PARK, adj=0.2)
+        if k % 4 == 1: fpoly(s, [(x, y + d * 0.2), (x + d * 0.5, y + d * 0.35), (x + d, y + d * 0.25), (x + d, y), (x, y)], self.WATER)
+        rect(s, x, y + d * (0.4 + 0.1 * (k % 2)), d, 0.07, self.ROAD); rect(s, x + d * (0.6 - 0.1 * (k % 3)), y, 0.06, d, WHITE)
+        if d > 1: text(s, x + 0.05, y + d - 0.22, d - 0.1, 0.2, f"12/{3265 + k % 3}/{2110 + k // 3}", 7, color=C("9A9080"), gap=0, font=MONO)
+
+    def bubble(self, s, x, y, w, h, fill=WHITE, line=None):  # Leaflet popup with a bottom tip
+        rrect(s, x, y, w, h, fill, line=line, lw=1, adj=0.12)
+        shape(s, M.ISOSCELES_TRIANGLE, x + w / 2 - 0.15, y + h - 0.02, 0.3, 0.2, fill, rot=180)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        d = 1.75
+        for k in range(9): self.tile(s, 7.6 + (k % 3) * d, 0.6 + (k // 3) * d, d, k)
+        rect(s, 7.6, 0.6, 3 * d, 3 * d, None, line=T.ink, lw=1.5)
+        rect(s, 7.6 + 0.15, 0.75, 0.42, 0.84, WHITE, line=C("B5AC9C"), lw=1)                       # zoom control
+        text(s, 7.75, 0.75, 0.42, 0.42, "+", 18, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+        rect(s, 7.8, 1.17, 0.32, 0.012, C("B5AC9C"))
+        text(s, 7.75, 1.17, 0.42, 0.42, "−", 18, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+        for cx, tip, c in ((9.0, 3.9, T.ink), (11.7, 4.7, T.ink), (10.2, 3.25, T.accent)): pin(s, cx, tip, 0.42 if c == T.ink else 0.6, c)
+        self.bubble(s, 9.1, 1.45, 2.2, 0.75, line=C("B5AC9C"))
+        text(s, 9.25, 1.5, 2.0, 0.35, "Monas", 13, True, T.ink, gap=0, font=self.body)
+        text(s, 9.25, 1.82, 2.0, 0.3, "-6.1754, 106.8272", 9, color=T.grey, gap=0, font=MONO)
+        rect(s, 7.6 + 3 * d - 2.35, 0.6 + 3 * d - 0.25, 2.35, 0.25, mix(WHITE, T.card, 0.3))
+        text(s, 7.6 + 3 * d - 2.3, 0.6 + 3 * d - 0.25, 2.25, 0.25, "Leaflet | © OpenStreetMap", 8, color=T.grey, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.RIGHT, font=self.body)
+        logo(s, "accent", 0.9, 0.75, 0.55)
+        text(s, 1.6, 0.8, 5.9, 0.45, "L.map('peta').setView([-6.2, 106.8], 12)", 13, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.3, 2.8, sl["title"], fit(sl["title"], 50, 40), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.2, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, lb in enumerate(("tile", "marker", "popup", "GeoJSON")):
+            rrect(s, 0.9 + k * 1.5, 6.05, 1.35, 0.42, WHITE, line=T.line, adj=0.5)
+            text(s, 0.9 + k * 1.5, 6.05, 1.35, 0.42, lb, 12, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"zoom {min(n + 2, 19)}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.4, sl["title"])
+        for k in range(4): self.tile(s, 11.55 + (k % 2) * 0.58, 0.4 + (k // 2) * 0.58, 0.58, k)
+        pin(s, 12.13, 1.2, 0.36, T.accent)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"© OSM  ·  {n}/{N}", 10, color=T.grey, gap=0, align=PP_ALIGN.RIGHT, font=self.body)
+
+    def mark(self, s, x, cy, i): pin(s, x + 0.15, cy + 0.2, 0.3, T.accent if i % 2 == 0 else T.ink)
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, lw=1, adj=0.12)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, WHITE, line=C("B5AC9C"), lw=1, adj=0.03)
+        rect(s, x + 0.25, y + 0.18, 0.12, 0.12, T.accent)
+        text(s, x + 0.5, y + 0.1, w - 0.8, 0.3, "peta.js", 11, True, T.ink, gap=0, font=MONO)
+        rect(s, x + 0.25, y + 0.45, w - 0.5, 0.012, T.line)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        self.bubble(s, x, y, w, h - 0.15, line=C("B5AC9C"))
+        pin(s, x + 0.5, y + h / 2 + 0.2, 0.38, T.accent)
+        text(s, x + 1.0, y, w - 1.25, h - 0.15, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 57. MapLibre GL: tilted 3D view, extruded buildings, bearing compass ----------
+class Extrude(St):
+    head = "Nimbus Sans Narrow"; body = "Carlito"; tsize = 32; size = 19
+    pad, gap = 0.2, 0.7
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+
+    def block(self, s, x, y, w, d, h, t):  # extruded box, (x, y) = front-bottom-left; t 0..1 = height tint
+        dx, dy = d * 0.7, d * 0.45
+        face = mix(T.deep, T.accent, 0.25 + 0.6 * t)
+        fpoly(s, [(x + w, y), (x + w, y - h), (x + w + dx, y - h - dy), (x + w + dx, y - dy)], mix(T.ink, T.accent, 0.15 + 0.35 * t))
+        rect(s, x, y - h, w, h, face)
+        fpoly(s, [(x, y - h), (x + w, y - h), (x + w + dx, y - h - dy), (x + dx, y - h - dy)], mix(T.accent, WHITE, 0.25 + 0.3 * t))
+
+    def compass(self, s, cx, cy, r, bearing=-17):
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, mix(T.ink, WHITE, 0.08), line=T.mid, lw=1)
+        a = math.radians(90 - bearing)
+        tip, tail = (cx + r * 0.8 * math.cos(a), cy - r * 0.8 * math.sin(a)), (cx - r * 0.8 * math.cos(a), cy + r * 0.8 * math.sin(a))
+        side = (cx + r * 0.25 * math.cos(a - math.pi / 2), cy - r * 0.25 * math.sin(a - math.pi / 2)); other = (2 * cx - side[0], 2 * cy - side[1])
+        fpoly(s, [tip, side, other], T.accent); fpoly(s, [tail, side, other], SLATE)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        hz, vx = 1.3, 10.3                                                        # horizon, vanishing x
+        fpoly(s, [(8.4, hz), (12.2, hz), (W, 5.2), (W, H), (7.1, H), (7.1, 4.6)], mix(T.ink, WHITE, 0.04))
+        for k in range(9): pline(s, [(vx + (k - 4) * 0.45, hz), (vx + (k - 4) * 1.6, H)], mix(T.ink, WHITE, 0.14), 1)
+        for k in range(6):
+            yy = hz + (H - hz) * (k / 6) ** 1.6
+            pline(s, [(max(7.1, vx - 1.9 - (yy - hz) * 0.95), yy), (min(W, vx + 1.9 + (yy - hz) * 0.95), yy)], mix(T.ink, WHITE, 0.14), 1)
+        rows = (((9.0, 2.5, 0.45, 0.3, 1.0), (9.9, 2.6, 0.5, 0.35, 1.5), (11.0, 2.45, 0.4, 0.3, 0.9)),
+                ((8.3, 3.9, 0.7, 0.45, 1.4), (9.5, 4.1, 0.8, 0.5, 2.6), (10.8, 3.95, 0.75, 0.45, 1.8)),
+                ((7.8, 6.0, 1.0, 0.6, 1.6), (9.3, 6.4, 1.2, 0.7, 3.4), (11.1, 6.1, 1.0, 0.6, 2.2)))
+        for row in rows:
+            for x, y, w, d, h in row: self.block(s, x, y, w, d, h, h / 3.4)
+        self.compass(s, 12.55, 0.75, 0.36)
+        logo(s, "accent", 0.9, 0.75, 0.55)
+        text(s, 1.6, 0.8, 6, 0.45, "pitch 60°  ·  bearing −17°  ·  zoom 16", 14, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.0, 2.8, sl["title"], fit(sl["title"], 56, 46), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 5.9, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        for k, lb in enumerate(("fill-extrusion", "vector tiles", "style.json")):
+            rrect(s, 0.9 + k * 1.95, 6.05, 1.8, 0.42, None, line=T.accent, lw=1.25, adj=0.5)
+            text(s, 0.9 + k * 1.95, 6.05, 1.8, 0.42, lb, 11, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"pitch {min(n * 5, 85)}°  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.4, sl["title"])
+        for x, h in ((11.5, 0.45), (11.95, 0.8), (12.4, 0.6)): self.block(s, x, 1.45, 0.32, 0.22, h, h / 0.8)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.deep)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"layer {n} / {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): self.block(s, x, cy + 0.15, 0.2, 0.16, 0.15 + 0.08 * (i % 3), 0.4 + 0.2 * (i % 3))
+    def rowbg(self, s, x, y, w, h, i):
+        if i % 2 == 0: rect(s, x, y + 0.04, w, h - 0.08, mix(T.ink, WHITE, 0.05))
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(T.ink, BLACK, 0.4), line=T.deep, lw=1.25)
+        rect(s, x, y, 1.6, 0.38, T.deep)
+        text(s, x, y, 1.6, 0.38, "style.json", 10, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.58, w - 0.6, h - 0.72, lines, sz, color=C("E6EAF2"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.deep); rect(s, x, y, 0.08, h, T.accent)
+        self.compass(s, x + 0.55, y + h / 2, 0.28)
+        text(s, x + 1.05, y, w - 1.3, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 58. Turf.js: buffer rings, polygon intersection, measured result ----------
+class Buffer(St):
+    head = "Bitstream Charter"; body = "Carlito"; tsize = 30; size = 19
+    pad, gap = 0.2, 0.7
+
+    def ring(self, s, cx, cy, r, k=3, lw=1.5):  # concentric buffers, outer ones dashed and fainter
+        for m in range(k, 0, -1):
+            rr = r * m / k
+            o = oval(s, cx - rr, cy - rr, 2 * rr, 2 * rr, mix(WHITE, T.light, 0.9 - 0.3 * m / k) if m == k else None, line=mix(T.accent, WHITE, 0.15 * (m - 1)), lw=lw)
+            if m > 1: o.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+        oval(s, cx - 0.06, cy - 0.06, 0.12, 0.12, T.ink)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        for m in range(int(5.6 / 0.4) + 1):                                       # graph-paper backdrop
+            rect(s, 7.4 + m * 0.4, 0.6, 0.008, 6.2, T.line)
+        for m in range(int(6.2 / 0.4) + 1): rect(s, 7.4, 0.6 + m * 0.4, 5.6, 0.008, T.line)
+        self.ring(s, 9.3, 2.3, 1.45)
+        text(s, 8.3, 3.85, 2.0, 0.3, "buffer 100 · 250 · 500 m", 10, True, T.accent, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        a = [(9.0, 4.4), (11.4, 4.1), (11.9, 5.9), (9.6, 6.5)]                    # clip window b runs clockwise on screen
+        b = [(10.6, 3.3), (12.7, 3.9), (12.3, 6.3), (10.4, 5.6)]
+        fpoly(s, a, mix(WHITE, T.ink, 0.06), T.ink, 1.5); fpoly(s, b, None, T.accent, 1.5, dash=True)
+        fpoly(s, clip(a, b), T.accent)
+        text(s, 9.25, 5.75, 1.4, 0.3, "A", 14, True, T.ink, gap=0, font=self.head); text(s, 12.1, 3.75, 0.5, 0.3, "B", 14, True, T.accent, gap=0, font=self.head)
+        rrect(s, 10.95, 2.05, 1.9, 0.7, T.ink, adj=0.15)
+        text(s, 11.05, 2.08, 1.7, 0.32, "intersect(A, B)", 10, True, WHITE, gap=0, font=MONO)
+        text(s, 11.05, 2.38, 1.7, 0.32, "luas 1,42 km²", 11, True, T.light, gap=0, font=MONO)
+        pline(s, [(11.9, 2.75), (11.55, 4.9)], T.ink, 1.25)
+        text(s, 0.9, 0.9, 6.4, 0.4, "turf.buffer(titik, 0.5, { units: 'kilometers' })", 13, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.2, 2.9, sl["title"], fit(sl["title"], 50, 40), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.0, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, (lb, v) in enumerate((("area", "1,42 km²"), ("distance", "3,8 km"), ("within", "true"))):
+            rect(s, 0.9 + k * 2.0, 6.0, 1.85, 0.55, WHITE, line=T.line, lw=1)
+            text(s, 1.0 + k * 2.0, 6.02, 1.7, 0.25, lb, 10, color=T.grey, gap=0, font=MONO)
+            text(s, 1.0 + k * 2.0, 6.25, 1.7, 0.28, v, 12, True, T.accent if k == 2 else T.ink, gap=0, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"r = {n * 50} m  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        self.ring(s, 12.2, 0.95, 0.5, lw=1.25)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"fitur {n} dari {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):  # two overlapping discs, the lens between them in accent
+        oval(s, x, cy - 0.13, 0.26, 0.26, None, line=T.ink, lw=1.25); oval(s, x + 0.13, cy - 0.13, 0.26, 0.26, None, line=T.accent, lw=1.25)
+        oval(s, x + 0.155, cy - 0.08, 0.08, 0.16, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.line)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.ink, lw=1.25)
+        rect(s, x, y, w, 0.4, T.ink)
+        text(s, x + 0.3, y, w - 0.6, 0.4, "analisis.js", 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, x + w - 2.3, y, 2.0, 0.4, "@turf/turf", 10, color=T.light, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.RIGHT, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light)
+        self.ring(s, x + 0.55, y + h / 2, 0.3, lw=1.25)
+        text(s, x + 1.05, y, w - 1.3, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 59. PostGIS: spatial table with geometry thumbnails, R-tree bounding boxes ----------
+class Geom(St):
+    head = "Liberation Sans Narrow"; body = "Carlito"; tsize = 31; size = 19
+    pad, gap = 0.2, 0.7
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+    @property
+    def cell(self): return mix(T.ink, WHITE, 0.06)
+
+    def glyph(self, s, kind, x, y, d, color):  # tiny POINT / LINESTRING / POLYGON
+        if kind == 0: oval(s, x + d * 0.3, y + d * 0.3, d * 0.4, d * 0.4, color)
+        elif kind == 1: pline(s, [(x + d * 0.1, y + d * 0.8), (x + d * 0.4, y + d * 0.35), (x + d * 0.65, y + d * 0.6), (x + d * 0.9, y + d * 0.15)], color, 2)
+        else: fpoly(s, [(x + d * 0.15, y + d * 0.3), (x + d * 0.6, y + d * 0.1), (x + d * 0.9, y + d * 0.55), (x + d * 0.5, y + d * 0.9), (x + d * 0.2, y + d * 0.75)], color)
+
+    def bbox(self, s, x, y, w, h, color, lw=1.25): rect(s, x, y, w, h, None, line=color, lw=lw).line.dash_style = MSO_LINE_DASH_STYLE.DASH
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.bbox(s, 7.7, 0.6, 5.1, 2.4, T.mid)                                  # R-tree: nested bounding boxes
+        self.bbox(s, 7.9, 0.8, 2.3, 2.0, T.accent); self.bbox(s, 10.4, 0.9, 2.2, 1.9, T.accent)
+        for k, (x, y, kind) in enumerate(((8.1, 1.0, 2), (9.1, 1.7, 0), (10.6, 1.1, 1), (11.5, 1.8, 2))): self.glyph(s, kind, x, y, 0.8, (T.accent, T.light)[k % 2])
+        text(s, 7.7, 3.05, 5.1, 0.28, "GIST (geom)  ·  R-tree", 10, True, T.mid, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+        cols = ((7.7, 0.5, "id"), (8.2, 1.5, "nama"), (9.7, 3.1, "geom"))
+        y0 = 3.5
+        rect(s, 7.7, y0, 5.1, 0.42, T.accent)
+        for x, w, lb in cols: text(s, x + 0.1, y0, w - 0.1, 0.42, lb, 12, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        rows = (("1", "Halte TJ", 0, "POINT(106.82 -6.17)"), ("2", "Jl. Thamrin", 1, "LINESTRING(…)"), ("3", "Kel. Gambir", 2, "POLYGON((…))"))
+        for k, (i, nm, kind, wkt) in enumerate(rows):
+            y = y0 + 0.42 + k * 0.72
+            rect(s, 7.7, y, 5.1, 0.72, self.cell if k % 2 == 0 else T.ink, line=T.deep, lw=0.75)
+            text(s, 7.8, y, 0.4, 0.72, i, 12, color=SLATE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+            text(s, 8.3, y, 1.4, 0.72, nm, 12, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+            self.glyph(s, kind, 9.8, y + 0.1, 0.52, T.accent)
+            text(s, 10.45, y, 2.3, 0.72, wkt, 10, color=SLATE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        logo(s, "accent", 0.9, 0.75, 0.55)
+        text(s, 1.6, 0.8, 6, 0.45, "SELECT ST_Within(geom, wilayah)", 14, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.4, 2.8, sl["title"], fit(sl["title"], 56, 46), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.2, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        rrect(s, 0.9, 6.05, 1.6, 0.45, T.accent, adj=0.5)
+        text(s, 0.9, 6.05, 1.6, 0.45, "SRID 4326", 12, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, 2.7, 6.05, 4.8, 0.45, "geometry(Point, 4326)", 13, color=SLATE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+
+    def chrome(self, s, n, sl):
+        tb = re.sub(r"\W+", "_", kick(sl).lower()).strip("_")
+        text(s, 0.6, 0.4, 9.5, 0.35, f"gis=# \\d {tb}  ·  baris {n}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        self.bbox(s, 11.7, 0.45, 1.0, 0.95, T.mid, 1)
+        self.glyph(s, 2, 11.75, 0.5, 0.55, T.accent); self.glyph(s, 0, 12.1, 0.85, 0.5, T.light)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.deep)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"({n} of {N} rows)", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        rect(s, x, cy - 0.16, 0.32, 0.32, None, line=T.mid, lw=1); self.glyph(s, i % 3, x, cy - 0.16, 0.32, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.04, w, h - 0.08, self.cell if i % 2 == 0 else T.ink, line=T.deep, lw=0.75)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(T.ink, BLACK, 0.4), line=T.deep, lw=1.25)
+        rect(s, x, y, w, 0.4, T.deep)
+        text(s, x + 0.3, y, w - 0.6, 0.4, "psql  ·  gis=#", 11, True, T.light, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=C("E3F1E7"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.deep, line=T.mid, lw=1)
+        rrect(s, x + 0.2, y + h / 2 - 0.18, 1.1, 0.36, T.accent, adj=0.5)
+        text(s, x + 0.2, y + h / 2 - 0.18, 1.1, 0.36, "ST_", 12, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, x + 1.55, y, w - 1.8, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 60. GeoServer & OGC: isometric layer stack, GetMap request ----------
+class Layers(St):
+    head = "Caladea"; body = "Carlito"; tsize = 31; size = 19
+    pad, gap = 0.2, 0.7
+
+    @property
+    def bg(self): return T.card
+
+    def stack(self, s, cx, cy, w, k, step, labels=None):  # k sheets bottom-up, top one in accent
+        h = w * 0.5
+        for m in range(k):
+            y = cy - m * step
+            top = m == k - 1
+            diamond(s, cx, y + 0.06, w, h, mix(T.card, T.ink, 0.25))                     # sheet edge
+            diamond(s, cx, y, w, h, T.accent if top else mix(WHITE, T.light, 0.4 + 0.2 * m), line=T.ink if not top else None, lw=1)
+            if labels:
+                pline(s, [(cx + w / 2 + 0.05, y), (cx + w / 2 + 0.3, y)], T.ink, 1)
+                text(s, cx + w / 2 + 0.35, y - 0.3, 2.6, 0.6, labels[m], 11, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        return cy - (k - 1) * step, h
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        cx = 9.2
+        ytop, h = self.stack(s, cx, 5.35, 3.2, 4, 1.05, ["Basemap · WMTS", "Batas wilayah · WMS", "Jalan · WFS", "Sekolah · WFS"])
+        for dx, dy in ((-0.6, -0.1), (0.3, -0.25), (0.7, 0.2), (-0.1, 0.3)): oval(s, cx + dx - 0.07, ytop + dy - 0.07, 0.14, 0.14, WHITE)
+        rect(s, 7.4, 6.35, 5.5, 0.5, T.ink)
+        text(s, 7.55, 6.35, 5.3, 0.5, "/wms?REQUEST=GetMap&LAYERS=rm:sekolah&BBOX=…", 10, True, T.light, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        logo(s, "accent", 0.9, 0.75, 0.55)
+        text(s, 1.6, 0.8, 6, 0.45, "SERVICE=WMS  ·  VERSION=1.3.0", 14, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.2, 2.8, sl["title"], fit(sl["title"], 52, 42), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.0, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, lb in enumerate(("WMS", "WFS", "WMTS", "SLD")):
+            rect(s, 0.9 + k * 1.3, 6.05, 1.15, 0.45, T.accent if k == 0 else WHITE, line=T.accent, lw=1.25)
+            text(s, 0.9 + k * 1.3, 6.05, 1.15, 0.45, lb, 12, True, WHITE if k == 0 else T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"LAYER {n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        self.stack(s, 12.2, 1.2, 0.9, 3, 0.22)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"z-index {n} / {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        diamond(s, x + 0.18, cy + 0.06, 0.36, 0.18, mix(T.card, T.ink, 0.25))
+        diamond(s, x + 0.18, cy - 0.02, 0.36, 0.18, T.accent if i % 2 == 0 else T.ink)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, lw=1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.line, lw=1)
+        rect(s, x, y, 0.1, h, T.accent)
+        text(s, x + 0.3, y + 0.1, w - 0.6, 0.3, "GetCapabilities  ·  respons", 10, True, T.accent, gap=0, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.5, w - 0.6, h - 0.65, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        self.stack(s, x + 0.6, y + h / 2 + 0.12, 0.6, 3, 0.12)
+        text(s, x + 1.2, y, w - 1.45, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
 STYLES = {"npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
           "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip,
           "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook,
-          "layanan": Daemon, "netsec": Firewall}
+          "layanan": Daemon, "netsec": Firewall,
+          "sig": Contour, "leaflet": Tiles, "maplibre": Extrude, "turf": Buffer, "postgis": Geom, "ogc": Layers}
 st = STYLES[spec["theme"]]()
 
 

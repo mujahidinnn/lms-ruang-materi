@@ -1,0 +1,1834 @@
+{
+ "title": "Analisis Spasial dengan Turf.js",
+ "description": "Analisis data peta langsung di JavaScript dengan Turf.js: mengukur jarak dan luas, buffer, uji titik dalam poligon, overlay, titik terdekat, grid, dan klaster, lengkap dengan batas akurasinya.",
+ "summary": "Turf.js adalah pustaka analisis geospasial untuk JavaScript yang berjalan di browser dan Node.js. Kelas ini dimulai dari cara memasang Turf (npm atau CDN), aturan GeoJSON dengan koordinat WGS84 berurutan bujur-lintang, helper pembuat fitur, dan satuan. Setelah itu kamu mengukur data: jarak haversine, panjang garis, luas, arah, titik tujuan, titik tengah, empat cara mencari pusat, serta kotak pembatas.\n\nBagian inti membahas analisis yang paling sering dipakai: buffer untuk radius layanan beserta catatan akurasinya, uji titik di dalam poligon, hubungan contains dan intersects, spatial join dengan tag, overlay intersect, union, dan difference dengan signature baru Turf 7, titik terdekat dan proyeksi titik ke garis, agregasi ke grid kotak dan segi enam, klaster k-means dan DBSCAN, serta bentuk turunan seperti simplify, voronoi, convex, dan concave.\n\nKelas ditutup dengan kasus nyata di Indonesia (radius layanan puskesmas, zona banjir per kelurahan, sebaran laporan per kelurahan), batas akurasi bumi bola dibanding ellipsoid WGS84, dan tanda-tanda kapan analisis sebaiknya pindah ke PostGIS. Latihan kodenya meminta kamu menulis versi mini fungsi Turf tanpa pustaka, dan proyek akhirnya membangun Analisis Jangkauan Sekolah.",
+ "tips": [
+  "Tulis `units` secara eksplisit di setiap fungsi jarak, walaupun nilainya sama dengan default kilometers. Satu angka tanpa satuan bisa membuat buffer 500 m berubah menjadi 500 km.",
+  "Saat hasil aneh, cek urutan koordinat dulu. Di Indonesia, bujur sekitar 95 sampai 141 dan lintang sekitar -11 sampai 6.",
+  "Contoh kode Turf di internet banyak yang masih Turf 6. Untuk intersect, union, dan difference, bungkus poligon dengan `turf.featureCollection([...])`.",
+  "Periksa hasil yang bisa `null` (intersect, difference, concave) sebelum memanggil `area` atau menggambarnya.",
+  "Latihan kode di kelas ini berjalan tanpa pustaka Turf. Kamu menulis versi mini fungsinya, jadi bandingkan hasilmu dengan angka contoh di materi.",
+  "Untuk laporan, bulatkan jarak dan luas secukupnya dan tulis bahwa jaraknya garis lurus, bukan jarak tempuh jalan."
+ ],
+ "flashcards": [
+  {
+   "front": "Apa itu analisis spasial?",
+   "back": "Analisis untuk menjawab pertanyaan yang jawabannya bergantung pada lokasi: jarak, di dalam atau di luar, terdekat, dan jumlah per wilayah."
+  },
+  {
+   "front": "Apa itu Turf.js?",
+   "back": "Pustaka analisis geospasial open source untuk JavaScript yang berjalan di browser dan Node.js. Ia menghitung, bukan menggambar peta."
+  },
+  {
+   "front": "Bagaimana memasang Turf lewat npm?",
+   "back": "`npm install @turf/turf` untuk semua fungsi, atau `npm install @turf/nama-fungsi` untuk satu fungsi saja."
+  },
+  {
+   "front": "Urutan koordinat di Turf?",
+   "back": "[bujur, lintang] dalam WGS84 derajat, sesuai GeoJSON. Contoh Monas: [106.8272, -6.1754]."
+  },
+  {
+   "front": "Aturan ring poligon?",
+   "back": "Tertutup (posisi terakhir sama dengan pertama) dan minimal 4 posisi."
+  },
+  {
+   "front": "Default units fungsi jarak Turf?",
+   "back": "kilometers."
+  },
+  {
+   "front": "Satuan hasil turf.area?",
+   "back": "Selalu meter persegi. Bagi 10.000 untuk hektare."
+  },
+  {
+   "front": "Jari-jari bumi di Turf?",
+   "back": "6.371.008,8 m, dengan bumi dianggap bola."
+  },
+  {
+   "front": "Rumus di balik turf.distance?",
+   "back": "Haversine: jarak lingkaran besar di permukaan bola."
+  },
+  {
+   "front": "Rentang nilai turf.bearing?",
+   "back": "-180 sampai 180, 0 = utara, 90 = timur, -90 = barat."
+  },
+  {
+   "front": "Urutan argumen turf.destination?",
+   "back": "destination(asal, jarak, bearing, { units })."
+  },
+  {
+   "front": "Apa yang dilakukan turf.along?",
+   "back": "Memberi titik sejauh jarak tertentu dari awal garis; bila jarak melebihi panjang, hasilnya titik akhir."
+  },
+  {
+   "front": "Beda centroid, center, centerOfMass?",
+   "back": "centroid = rata-rata titik sudut, center = tengah bbox, centerOfMass = pusat massa bentuk."
+  },
+  {
+   "front": "Kelebihan pointOnFeature?",
+   "back": "Titiknya dijamin menyentuh fitur, sedangkan centroid, center, dan centerOfMass bisa jatuh di luar poligon."
+  },
+  {
+   "front": "Format bbox?",
+   "back": "[minX, minY, maxX, maxY] = [barat, selatan, timur, utara]."
+  },
+  {
+   "front": "envelope sama dengan?",
+   "back": "bboxPolygon(bbox(data)): poligon kotak yang memuat data."
+  },
+  {
+   "front": "Default steps turf.buffer dan artinya?",
+   "back": "8 segmen per seperempat lingkaran (32 segmen), luasnya sekitar 99,36% lingkaran sejati."
+  },
+  {
+   "front": "Titik di batas pada booleanPointInPolygon?",
+   "back": "Dihitung di dalam, kecuali opsi ignoreBoundary: true."
+  },
+  {
+   "front": "Beda booleanContains dan booleanIntersects?",
+   "back": "Contains: bentuk kedua seluruhnya di dalam. Intersects: cukup ada bagian yang sama."
+  },
+  {
+   "front": "Apa yang dilakukan turf.tag?",
+   "back": "Spatial join: menyalin properti poligon ke titik yang berada di dalamnya."
+  },
+  {
+   "front": "Perubahan overlay di Turf 7?",
+   "back": "intersect, union, dan difference menerima satu FeatureCollection, bukan dua argumen."
+  },
+  {
+   "front": "Kapan intersect mengembalikan null?",
+   "back": "Bila poligon-poligon tidak punya bagian yang sama."
+  },
+  {
+   "front": "Properti hasil nearestPoint?",
+   "back": "featureIndex dan distanceToPoint (dalam units yang diminta)."
+  },
+  {
+   "front": "Nama properti baru nearestPointOnLine di Turf 7.4?",
+   "back": "pointDistance, segmentIndex, totalDistance, lineStringIndex (pengganti dist, index, location, multiFeatureIndex)."
+  },
+  {
+   "front": "Label titik pada clustersDbscan?",
+   "back": "core, edge, atau noise. Titik noise tidak punya nomor cluster."
+  },
+  {
+   "front": "Satuan tolerance turf.simplify?",
+   "back": "Derajat (satuan koordinat). Default 1 derajat sekitar 111 km, jadi selalu isi sendiri."
+  },
+  {
+   "front": "Kenapa voronoi perlu bbox?",
+   "back": "Sel Voronoi tidak berbatas di tepi; tanpa bbox Turf memakai seluruh dunia sehingga sel tepi raksasa."
+  },
+  {
+   "front": "Seberapa besar kesalahan bumi bola Turf?",
+   "back": "Sampai sekitar 0,5% dibanding jarak di ellipsoid WGS84."
+  },
+  {
+   "front": "Kapan pindah ke PostGIS?",
+   "back": "Data besar, butuh indeks spasial atau query gabungan, hitungan ellipsoid, data rahasia, atau analisis terjadwal."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pertanyaan berikut yang termasuk analisis spasial adalah",
+   "code": "",
+   "options": [
+    "Berapa rata-rata nilai ujian kelas XI semester ganjil tahun ini",
+    "Berapa jumlah siswa laki-laki",
+    "Siswa mana yang tinggal lebih dari 3 km dari sekolah",
+    "Kapan jadwal ujian semester"
+   ],
+   "answer": 2,
+   "explanation": "Analisis spasial menjawab pertanyaan yang bergantung pada lokasi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Koordinat `[-7.7829, 110.3671]` kemungkinan besar",
+   "code": "",
+   "options": [
+    "Benar untuk GeoJSON",
+    "Berada di Samudra Hindia sebelah barat daya Australia",
+    "Memakai proyeksi UTM",
+    "Urutannya tertukar, seharusnya [110.3671, -7.7829]"
+   ],
+   "answer": 3,
+   "explanation": "Di Indonesia bujur sekitar 95-141 dan lintang sekitar -11 sampai 6; angka pertama -7 menandakan tertukar."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Turf bisa dipakai di browser maupun di Node.js.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Turf berjalan di keduanya dan sejak v7 menyertakan bundle ESM dan CommonJS."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Satu hektare sama dengan",
+   "code": "",
+   "options": [
+    "1.000 m²",
+    "100.000 m²",
+    "10.000 m²",
+    "1.000.000 m²"
+   ],
+   "answer": 2,
+   "explanation": "1 ha = 10.000 m²; 1 km² = 1.000.000 m²."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Kira-kira berapa nilai yang dicetak?",
+   "code": "const monas = turf.point([106.8272, -6.1754]);\nconst sate = turf.point([107.6186, -6.9025]);\nconsole.log(Math.round(turf.distance(monas, sate)));",
+   "options": [
+    "119",
+    "73",
+    "1,19",
+    "119.080"
+   ],
+   "answer": 0,
+   "explanation": "Monas ke Gedung Sate sekitar 119,08 km, dan default units kilometers."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "`turf.midpoint(a, b)` memberi",
+   "code": "",
+   "options": [
+    "Rata-rata koordinat a dan b tanpa koreksi lengkung bumi sama sekali",
+    "Titik di tengah lintasan lingkaran besar a ke b",
+    "Titik 1 km dari a ke arah b",
+    "Bearing dari a ke b"
+   ],
+   "answer": 1,
+   "explanation": "midpoint mengikuti lingkaran besar sehingga jaraknya ke a dan b sama."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Untuk poligon berbentuk huruf L, `centroid` bisa jatuh di luar poligon.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Rata-rata titik sudut L jatuh di pojok kosong."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Untuk menggerakkan peta Leaflet ke bbox `b` dari Turf, kode yang benar adalah",
+   "code": "",
+   "options": [
+    "map.fitBounds(b)",
+    "map.fitBounds([[b[0], b[1]], [b[2], b[3]]])",
+    "map.fitBounds([[b[1], b[0]], [b[3], b[2]]])",
+    "map.setView(b, 10)"
+   ],
+   "answer": 2,
+   "explanation": "Leaflet memakai [lat, lng], jadi urutan bbox dibalik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Buffer titik 1 km dengan steps 8 luasnya sekitar 99,36% dari lingkaran sejati karena",
+   "code": "",
+   "options": [
+    "Lingkaran didekati segi banyak 32 sisi",
+    "Turf memakai satuan mil secara default untuk buffer",
+    "Bumi dianggap datar sepenuhnya",
+    "Radius dibulatkan ke 0,9 km"
+   ],
+   "answer": 0,
+   "explanation": "Segi banyak di dalam lingkaran selalu sedikit lebih kecil; naikkan steps untuk mendekati."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi yang mengembalikan FeatureCollection titik yang berada di dalam poligon adalah",
+   "code": "",
+   "options": [
+    "booleanPointInPolygon",
+    "booleanContains",
+    "envelope",
+    "pointsWithinPolygon"
+   ],
+   "answer": 3,
+   "explanation": "booleanPointInPolygon hanya mengembalikan true atau false untuk satu titik."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Kode Turf 6 ini dijalankan dengan Turf 7. Apa yang terjadi?",
+   "code": "turf.intersect(kelurahan, banjir);",
+   "options": [
+    "Berjalan normal dan mengembalikan irisan",
+    "Melempar error Must specify at least 2 geometries",
+    "Mengembalikan union",
+    "Mengembalikan null tanpa error"
+   ],
+   "answer": 1,
+   "explanation": "Turf 7 mengharapkan satu FeatureCollection sebagai argumen pertama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hasil `turf.nearestPoint(rumah, sekolah, { units: 'meters' })` menyimpan jarak di",
+   "code": "",
+   "options": [
+    "properties.dist dalam kilometer",
+    "properties.distanceToPoint dalam meter",
+    "geometry.distance",
+    "properties.pointDistance dalam satuan meter"
+   ],
+   "answer": 1,
+   "explanation": "nearestPoint menulis distanceToPoint dengan units yang diminta."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perbedaan utama clustersDbscan dibanding clustersKmeans adalah",
+   "code": "",
+   "options": [
+    "DBSCAN selalu membuat tepat 3 kelompok apa pun sebaran titiknya",
+    "K-means bisa menandai titik sebagai noise",
+    "DBSCAN hanya bekerja pada poligon",
+    "DBSCAN tidak meminta jumlah kelompok dan bisa menandai noise"
+   ],
+   "answer": 3,
+   "explanation": "K-means memaksa semua titik masuk k kelompok; DBSCAN berbasis kepadatan."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Hasil `turf.distance` adalah jarak tempuh lewat jalan raya.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "distance adalah jarak garis lurus (lingkaran besar); jarak jalan butuh layanan routing."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pustaka yang menggambar hasil analisis Turf di peta web adalah",
+   "code": "",
+   "options": [
+    "Leaflet atau MapLibre GL JS",
+    "Turf itu sendiri lewat fungsi render",
+    "PostGIS",
+    "GeoJSON"
+   ],
+   "answer": 0,
+   "explanation": "Turf hanya menghitung; pustaka peta yang menggambar."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nama paket npm untuk seluruh fungsi Turf adalah",
+   "code": "",
+   "options": [
+    "turf-all",
+    "@turf/core",
+    "@turf/turf",
+    "turfjs"
+   ],
+   "answer": 2,
+   "explanation": "Paket lengkapnya @turf/turf, fungsi satuan @turf/nama-fungsi."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Dokumentasi Turf menyarankan memakai URL CDN versi latest di aplikasi produksi.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Disarankan mengunci versi, misalnya @turf/turf@7."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Sistem koordinat yang diharapkan Turf adalah",
+   "code": "",
+   "options": [
+    "UTM dalam meter",
+    "Piksel layar",
+    "Web Mercator dalam meter",
+    "WGS84 dalam derajat"
+   ],
+   "answer": 3,
+   "explanation": "Turf mengharapkan WGS84 longitude, latitude."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Data survei dalam proyeksi UTM sebelum dipakai di Turf harus",
+   "code": "",
+   "options": [
+    "Dibagi 1000",
+    "Dibalik urutan x dan y saja",
+    "Diubah dulu ke WGS84",
+    "Langsung dipakai, Turf mengurus proyeksi"
+   ],
+   "answer": 2,
+   "explanation": "Turf tidak menangani proyeksi; input harus WGS84."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "`L.marker` di Leaflet memakai urutan [lintang, bujur], berbeda dengan GeoJSON.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Saat memindahkan koordinat Turf ke L.marker, urutan perlu dibalik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Ring segitiga yang sah untuk `turf.polygon` minimal berisi",
+   "code": "",
+   "options": [
+    "4 posisi",
+    "3 posisi",
+    "5 posisi",
+    "6 posisi"
+   ],
+   "answer": 0,
+   "explanation": "Tiga sudut plus titik penutup yang sama dengan titik pertama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Helper untuk membungkus banyak fitur menjadi satu koleksi adalah",
+   "code": "",
+   "options": [
+    "multiPoint",
+    "featureCollection",
+    "geometryCollection",
+    "points"
+   ],
+   "answer": 1,
+   "explanation": "featureCollection([...]) menerima array Feature apa saja."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berapa hasilnya?",
+   "code": "turf.convertArea(12500, \"meters\", \"hectares\");",
+   "options": [
+    "12.5",
+    "0.125",
+    "1.25",
+    "125"
+   ],
+   "answer": 2,
+   "explanation": "12.500 m² dibagi 10.000 = 1,25 ha."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jari-jari bumi yang dipakai Turf (earthRadius) adalah",
+   "code": "",
+   "options": [
+    "6.371.008,8 m",
+    "6.378.137 m",
+    "6.356.752,3 m",
+    "6.400.000 m"
+   ],
+   "answer": 0,
+   "explanation": "Turf memakai jari-jari rata-rata 6.371.008,8 m pada bumi bola."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Panjang 1 derajat busur lingkaran besar di bumi bola Turf kira-kira",
+   "code": "",
+   "options": [
+    "100 km",
+    "1.609,344 km",
+    "11,1 km",
+    "111,195 km"
+   ],
+   "answer": 3,
+   "explanation": "2π × 6.371,0088 km / 360 ≈ 111,195 km."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jarak Monas ke Bundaran HI menurut `turf.distance` dengan units meters sekitar",
+   "code": "",
+   "options": [
+    "22.280 m",
+    "2.228 m",
+    "222 m",
+    "119.080 m"
+   ],
+   "answer": 1,
+   "explanation": "Kedua titik berjarak sekitar 2,23 km."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "`turf.length` pada LineString menjumlahkan jarak setiap segmennya.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "length menjumlahkan distance antar titik berurutan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kotak 0,01° × 0,01° di dekat Monas luasnya sekitar",
+   "code": "",
+   "options": [
+    "100 ha",
+    "122,93 ha",
+    "1,23 ha",
+    "12.293 ha"
+   ],
+   "answer": 1,
+   "explanation": "turf.area memberi sekitar 1.229.261 m² = 122,93 ha."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa sisi timur-barat kotak 0,01° di Jakarta lebih pendek dari sisi utara-selatannya?",
+   "code": "",
+   "options": [
+    "Turf salah menghitung bujur",
+    "Lintang Jakarta positif sehingga sisi timur-barat terbalik arahnya",
+    "Area dihitung dalam mil",
+    "Panjang 1 derajat bujur mengecil saat menjauh dari khatulistiwa"
+   ],
+   "answer": 3,
+   "explanation": "Derajat bujur menyempit sebanding cos(lintang)."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Kira-kira berapa nilai bearing yang dikembalikan?",
+   "code": "turf.bearing([106.8272, -6.1754], [107.6186, -6.9025]);",
+   "options": [
+    "132,8 (tenggara)",
+    "-47,2 (barat laut)",
+    "47,2 (timur laut)",
+    "-132,8 (barat daya)"
+   ],
+   "answer": 0,
+   "explanation": "Gedung Sate berada di tenggara Monas, bearing sekitar 132,8."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi `{ final: true }` pada `bearing` memberi",
+   "code": "",
+   "options": [
+    "Arah dalam rentang 0 sampai 360 derajat",
+    "Arah dalam radian",
+    "Arah saat tiba di titik tujuan",
+    "Jarak akhir"
+   ],
+   "answer": 2,
+   "explanation": "Pada lingkaran besar arah bisa berubah; final memberi arah di ujung."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Rata-rata titik sudut poligon L `[[0,0],[4,0],[4,1],[1,1],[1,4],[0,4],[0,0]]` adalah",
+   "code": "",
+   "options": [
+    "[2; 2]",
+    "[1,357; 1,357]",
+    "[1,429; 1,429]",
+    "[1,667; 1,667]"
+   ],
+   "answer": 3,
+   "explanation": "Tanpa titik penutup: x = (0+4+4+1+1+0)/6 = 1,667, sama untuk y."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Untuk poligon L tersebut, `turf.center` menghasilkan",
+   "code": "",
+   "options": [
+    "[1,667; 1,667]",
+    "[1; 1]",
+    "[2; 2]",
+    "[4; 4]"
+   ],
+   "answer": 2,
+   "explanation": "center adalah tengah bbox [0, 0, 4, 4]."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Di Turf 7, bila center poligon berada di luar poligon, `pointOnFeature` mengambil titik sudut poligon yang terdekat ke center.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Itu sebabnya hasilnya bisa berada di tepi poligon."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Arti angka kedua pada bbox `[minX, minY, maxX, maxY]` adalah",
+   "code": "",
+   "options": [
+    "Lintang paling selatan",
+    "Bujur paling barat",
+    "Lintang paling utara",
+    "Bujur paling timur"
+   ],
+   "answer": 0,
+   "explanation": "minY adalah lintang terkecil, yaitu paling selatan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi `recompute: true` pada `turf.bbox` berguna untuk",
+   "code": "",
+   "options": [
+    "Mengubah bbox ke poligon",
+    "Mengabaikan properti bbox lama dan menghitung ulang",
+    "Membulatkan semua angka bbox ke enam angka desimal",
+    "Menghitung bbox dalam meter"
+   ],
+   "answer": 1,
+   "explanation": "Bila koordinat berubah, bbox tersimpan bisa usang."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Buffer sebuah garis sungai menghasilkan",
+   "code": "",
+   "options": [
+    "Lingkaran di titik tengah sungai",
+    "Garis yang lebih tebal tanpa luas",
+    "Koridor dengan ujung membulat",
+    "Dua titik di ujung sungai"
+   ],
+   "answer": 2,
+   "explanation": "Garis yang di-buffer menjadi koridor."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kotak 122,93 ha di-buffer -200 m menyisakan sekitar",
+   "code": "",
+   "options": [
+    "50,23 ha",
+    "122,93 ha",
+    "102,93 ha",
+    "0 ha"
+   ],
+   "answer": 0,
+   "explanation": "Sisi menyusut 400 m di tiap arah: sekitar 705 × 712 m = 50,23 ha."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Turf 7 membuat buffer dengan memproyeksikan fitur ke proyeksi azimuthal equidistant lalu membuat buffer di bidang datar.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Proyeksi itu berpusat di fitur sehingga cocok untuk radius lokal."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "`turf.circle` secara default memakai",
+   "code": "",
+   "options": [
+    "8 langkah (33 posisi)",
+    "16 langkah (17 posisi)",
+    "360 langkah",
+    "64 langkah (65 posisi)"
+   ],
+   "answer": 3,
+   "explanation": "circle membuat 64 titik dengan destination lalu menutup ring."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Titik tepat di batas kelurahan diuji dengan `booleanContains(kel, titik)` menghasilkan",
+   "code": "",
+   "options": [
+    "true",
+    "false",
+    "null",
+    "Error"
+   ],
+   "answer": 1,
+   "explanation": "Contains mensyaratkan titik di bagian dalam, bukan di tepi; berbeda dengan booleanPointInPolygon."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi untuk mengetahui apakah dua bentuk sama sekali tidak bersentuhan adalah",
+   "code": "",
+   "options": [
+    "booleanContains",
+    "booleanDisjoint",
+    "booleanWithin",
+    "booleanIntersects"
+   ],
+   "answer": 1,
+   "explanation": "Disjoint adalah kebalikan dari Intersects."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berapa hasil kode ini dalam hektare (dibulatkan)?",
+   "code": "const fc = turf.featureCollection([kel, banjir]);\n// kel 122,93 ha; banjir sama besar, digeser setengah sisi ke timur dan utara\nturf.area(turf.intersect(fc)) / 10000;",
+   "options": [
+    "122,93",
+    "92,19",
+    "215,12",
+    "30,73"
+   ],
+   "answer": 3,
+   "explanation": "Zona banjir menutupi seperempat kelurahan, sekitar 30,73 ha."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Luas `union` kelurahan 122,93 ha dan zona banjir 122,93 ha yang irisannya 30,73 ha sekitar",
+   "code": "",
+   "options": [
+    "215,12 ha",
+    "245,86 ha",
+    "92,19 ha",
+    "153,66 ha"
+   ],
+   "answer": 0,
+   "explanation": "122,93 + 122,93 − 30,73 ≈ 215,12 ha."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Properti hasil `difference` di Turf 7 diambil dari",
+   "code": "",
+   "options": [
+    "Poligon terakhir",
+    "Gabungan semua poligon",
+    "Poligon pertama",
+    "Selalu kosong"
+   ],
+   "answer": 2,
+   "explanation": "difference membawa properties poligon pertama."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "`turf.intersect` di Turf 7 bisa menerima lebih dari dua poligon dalam satu FeatureCollection.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Signature baru memungkinkan banyak poligon sekaligus."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Siswa di `[110.3750, -7.7950]` berjarak 1.602 m ke SMK Tugu dan 1.636 m ke SMK Kraton. `nearestPoint` memilih",
+   "code": "",
+   "options": [
+    "SMK Kraton",
+    "Keduanya",
+    "null karena selisihnya kecil",
+    "SMK Tugu dengan featureIndex sesuai posisinya"
+   ],
+   "answer": 3,
+   "explanation": "Yang terkecil dipilih, berapa pun selisihnya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Properti `totalDistance` pada hasil nearestPointOnLine berarti",
+   "code": "",
+   "options": [
+    "Jarak titik input ke garis",
+    "Panjang total garis dari titik awal sampai titik akhir",
+    "Jarak sepanjang garis dari awal sampai titik hasil",
+    "Nomor segmen"
+   ],
+   "answer": 2,
+   "explanation": "totalDistance menggantikan location."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Persentase rute yang sudah ditempuh bus bisa dihitung dari",
+   "code": "",
+   "options": [
+    "totalDistance dibagi turf.length(rute)",
+    "pointDistance dibagi 100",
+    "segmentIndex dikali 10",
+    "bearing dibagi 360"
+   ],
+   "answer": 0,
+   "explanation": "Posisi sepanjang rute dibagi panjang rute."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Sebanyak 3 segi enam bersisi 1 km muat di bbox 4,4 km × 4,4 km karena",
+   "code": "",
+   "options": [
+    "hexGrid selalu membuat tepat 3 sel untuk bbox apa pun",
+    "Segi enam bersisi 1 km lebarnya 2 km",
+    "Sel segi enam dihitung dalam mil",
+    "hexGrid membuang sel genap"
+   ],
+   "answer": 1,
+   "explanation": "Satu segi enam bersisi 1 km lebarnya 2 km dan luasnya sekitar 2,6 km²."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi `mask` pada squareGrid dan hexGrid berguna untuk",
+   "code": "",
+   "options": [
+    "Menyembunyikan sel yang kosong ketika ditampilkan di peta",
+    "Mengubah satuan sel",
+    "Membatasi sel hanya di dalam poligon wilayah",
+    "Mengacak urutan sel"
+   ],
+   "answer": 2,
+   "explanation": "mask membuat grid hanya di dalam (multi)poligon yang diberikan."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Titik berlabel `noise` pada clustersDbscan tetap mendapat nomor cluster.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Titik noise tidak punya nomor cluster."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hasil `turf.simplify(garis)` tanpa opsi pada garis sungai sepanjang 2,4 km kemungkinan besar",
+   "code": "",
+   "options": [
+    "Tinggal titik awal dan akhir",
+    "Tidak berubah",
+    "Menjadi poligon",
+    "Melempar error karena tolerance wajib diisi"
+   ],
+   "answer": 0,
+   "explanation": "Default tolerance 1 derajat jauh lebih besar dari lekuk sungai."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Turf paling cocok dipakai untuk",
+   "code": "",
+   "options": [
+    "Menyimpan jutaan fitur dengan indeks",
+    "Pengukuran batas tanah resmi",
+    "Menyembunyikan data rahasia dari pengguna",
+    "Analisis interaktif ringan di browser"
+   ],
+   "answer": 3,
+   "explanation": "Data besar, rahasia, dan ukur resmi lebih cocok di server atau instansi berwenang."
+  }
+ ],
+ "prerequisites": [
+  "leaflet"
+ ],
+ "chapters": [
+  {
+   "slug": "pengenalan",
+   "title": "Mengenal Analisis Spasial dan Turf.js",
+   "est_minutes": 20,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan apa itu analisis spasial dan pertanyaan apa saja yang bisa dijawabnya.\n- Mengenal Turf.js: pustaka modular yang berjalan di browser dan Node.js.\n- Memasang Turf lewat npm atau CDN dengan versi yang dikunci.\n- Memahami bahwa input dan output Turf selalu GeoJSON dengan koordinat WGS84 berurutan `[bujur, lintang]`.\n\n## Analisis spasial itu apa?\n\nDi kelas Leaflet kamu sudah bisa menampilkan titik, garis, dan poligon di peta. Peta yang cantik itu baru setengah cerita. Setengah lainnya adalah **bertanya** kepada data: pertanyaan yang jawabannya bergantung pada lokasi. Itulah **analisis spasial**.\n\nBeberapa contoh pertanyaan yang sering muncul di sekolah, puskesmas, atau kantor kelurahan:\n\n- Berapa jarak rumah setiap siswa ke sekolah?\n- Siswa mana yang tinggal lebih dari 3 km dari sekolah terdekat?\n- Laporan warga ini masuk kelurahan mana?\n- Berapa hektare kelurahan yang tergenang kalau zona banjir seperti ini?\n- Di kotak 1 km mana laporan sampah paling banyak?\n\nSemua pertanyaan itu bisa dijawab tanpa server peta, tanpa basis data khusus, cukup dengan JavaScript. Hasilnya bisa berupa **angka** (jarak, luas), **daftar** (siswa di luar radius), atau **bentuk baru** (lingkaran radius layanan, irisan dua wilayah) yang bisa langsung kamu gambar di peta.\n\n## Kenalan dengan Turf.js\n\n**Turf.js** adalah pustaka analisis geospasial open source untuk JavaScript. Ia berisi lebih dari seratus fungsi: mengukur jarak dan luas, mencari titik tengah, membuat zona radius (buffer), menguji apakah titik ada di dalam poligon, menggabung dan mengiris poligon, mencari titik terdekat, membuat grid, sampai mengelompokkan titik.\n\nTiga sifat penting Turf:\n\n1. **Berjalan di browser dan Node.js.** Fungsi yang sama bisa kamu pakai di halaman peta (analisis langsung saat pengguna mengklik) atau di skrip Node yang mengolah file data semalaman.\n2. **Modular.** Setiap fungsi juga diterbitkan sebagai paket npm sendiri dengan nama `@turf/nama-fungsi`, misalnya `@turf/distance` atau `@turf/boolean-point-in-polygon`. Paket `@turf/turf` adalah paket besar yang berisi semuanya.\n3. **Bukan pustaka peta.** Turf tidak menggambar apa pun. Ia hanya menghitung. Yang menggambar hasilnya tetap Leaflet, MapLibre GL JS, atau pustaka peta lain.\n\nKelas ini memakai **Turf 7.4.0**, versi terbaru saat materi ditulis. Semua nama fungsi, urutan argumen, dan nilai default di kelas ini sudah dicocokkan dengan definisi tipe resmi paket versi itu.\n\n| Tugas | Siapa yang mengerjakan |\n|---|---|\n| Menampilkan peta dasar, marker, popup | Leaflet / MapLibre |\n| Menghitung jarak, luas, irisan, titik terdekat | Turf |\n| Menyimpan jutaan fitur dan query cepat | Basis data spasial seperti PostGIS |\n\n## Memasang Turf\n\nAda dua cara umum.\n\n**Lewat npm**, untuk proyek dengan bundler (Vite, Astro, Next.js) atau skrip Node:\n\n```text\nnpm install @turf/turf          # semua fungsi\nnpm install @turf/distance      # satu fungsi saja\n```\n\nLalu impor di kode:\n\n```js\n// semua fungsi dalam satu objek\nimport * as turf from \"@turf/turf\";\n\n// atau hanya yang dipakai\nimport { distance } from \"@turf/distance\";\n```\n\nSejak versi 7, paket Turf menyertakan bundle ESM (`import`) dan CommonJS (`require`), jadi keduanya bisa dipakai. Mengimpor paket satuan seperti `@turf/distance` membuat ukuran bundle aplikasi lebih kecil, karena kamu tidak ikut membawa puluhan fungsi lain yang tidak dipakai.\n\n**Lewat CDN**, untuk halaman HTML biasa tanpa proses build, cocok untuk latihan bersama Leaflet:\n\n```js\n<script src=\"https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js\"></script>\n<script>\n  const jarak = turf.distance([106.8272, -6.1754], [107.6186, -6.9025]);\n  console.log(jarak); // sekitar 119.08 (km)\n</script>\n```\n\nScript ini membuat variabel global bernama `turf`. Perhatikan `@7` di URL: dokumentasi resmi Turf menyarankan mengunci versi mayor dan tidak memakai URL \"latest\" di aplikasi produksi. Bila suatu saat terbit Turf 8 dengan perubahan besar, aplikasimu tidak tiba-tiba rusak.\n\n![Memasang Turf](slide:4)\n\n## Bahasa bersama: GeoJSON\n\nSemua fungsi Turf menerima dan mengembalikan **GeoJSON**, format yang sudah kamu kenal di kelas sebelumnya. Ringkasnya:\n\n- **Geometry**: bentuknya. `Point`, `LineString`, `Polygon`, dan versi `Multi`-nya.\n- **Feature**: satu geometry plus `properties` (atribut seperti nama, jumlah siswa).\n- **FeatureCollection**: kumpulan Feature.\n\n```js\n{\n  \"type\": \"Feature\",\n  \"geometry\": { \"type\": \"Point\", \"coordinates\": [106.8272, -6.1754] },\n  \"properties\": { \"nama\": \"Monas\" }\n}\n```\n\nBanyak fungsi Turf juga menerima koordinat mentah. Misalnya `turf.distance([106.8272, -6.1754], [107.6186, -6.9025])` sama sahnya dengan mengirim dua Feature Point.\n\n## Koordinat: WGS84, bujur dulu\n\nTurf mengharapkan koordinat **WGS84** dalam derajat (sistem yang sama dengan GPS) dan urutan **`[bujur, lintang]`** atau `[longitude, latitude]`, sesuai standar GeoJSON. Ini sumber kesalahan nomor satu.\n\n- Monas yang benar: `[106.8272, -6.1754]`.\n- Kalau tertukar menjadi `[-6.1754, 106.8272]`, Turf menganggap lintangnya 106,8 derajat, padahal lintang hanya boleh -90 sampai 90. Hasil jarak dan luas jadi ngawur, kadang tanpa pesan error.\n\nSementara itu, Leaflet memakai urutan `[lintang, bujur]` untuk `L.marker([lat, lng])`. Jadi saat memindahkan koordinat dari Turf ke Leaflet (atau sebaliknya), kamu harus membalik urutannya. `L.geoJSON(hasilTurf)` aman karena Leaflet membaca GeoJSON dengan urutan yang benar.\n\nUntuk wilayah Indonesia ada trik cepat: bujur berada sekitar 95 sampai 141, lintang sekitar -11 sampai 6. Kalau angka pertama di koordinatmu negatif kecil seperti -6 atau -7, hampir pasti urutannya tertukar.\n\nData dari sistem proyeksi lain, misalnya UTM dalam meter yang sering dipakai data survei, harus diubah dulu ke WGS84 sebelum masuk Turf. Turf tidak mengurus proyeksi.\n\n## Alur kerja yang akan kamu pakai\n\nHampir semua analisis di kelas ini mengikuti pola yang sama:\n\n1. Ambil data (file GeoJSON, API, atau tabel yang diubah jadi GeoJSON).\n2. Panggil fungsi Turf.\n3. Pakai hasilnya: tampilkan angka, tulis ke `properties`, atau gambar dengan `L.geoJSON(hasil).addTo(map)`.\n\nDi latihan kode, sandbox kelas ini tidak memuat pustaka Turf. Kamu justru akan menulis versi mini fungsi-fungsi Turf sendiri: rumus jarak, kotak pembatas, uji titik di dalam poligon, dan seterusnya. Dengan begitu kamu paham apa yang terjadi di balik satu baris `turf.distance(...)`.\n\n## Rangkuman\n\n- Analisis spasial menjawab pertanyaan yang bergantung pada lokasi: jarak, di dalam atau di luar, terdekat, dan jumlah per wilayah.\n- Turf.js adalah pustaka analisis, bukan pustaka peta. Ia berjalan di browser dan Node.js dan bersifat modular (`@turf/nama-fungsi`).\n- Pasang dengan `npm install @turf/turf` atau script CDN `@turf/turf@7`, dan kunci versi mayornya.\n- Input dan output Turf adalah GeoJSON dengan koordinat WGS84 berurutan `[bujur, lintang]`. Leaflet memakai `[lintang, bujur]` untuk marker, jadi hati-hati saat memindahkan koordinat.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Turf.js paling tepat disebut sebagai",
+     "code": "",
+     "options": [
+      "Pustaka untuk menggambar peta dasar, tile, marker, dan popup",
+      "Basis data spasial yang berjalan di server",
+      "Pustaka analisis geospasial untuk JavaScript",
+      "Format berkas pengganti GeoJSON"
+     ],
+     "answer": 2,
+     "explanation": "Turf menghitung (jarak, luas, irisan), sedangkan yang menggambar peta adalah Leaflet atau MapLibre."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Penulisan koordinat Monas yang benar untuk Turf adalah",
+     "code": "",
+     "options": [
+      "[106.8272, -6.1754]",
+      "[-6.1754, 106.8272]",
+      "{ lat: 106.8272, lng: -6.1754 }",
+      "[6.1754, 106.8272]"
+     ],
+     "answer": 0,
+     "explanation": "GeoJSON dan Turf memakai urutan [bujur, lintang]."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Mengimpor `@turf/distance` saja membuat bundle aplikasi lebih kecil dibanding mengimpor seluruh `@turf/turf`.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Turf modular: setiap fungsi tersedia sebagai paket sendiri, jadi kamu hanya membawa yang dipakai."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Script CDN `https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js` membuat",
+     "code": "",
+     "options": [
+      "Variabel global bernama L",
+      "Modul yang harus di-import dengan require",
+      "Peta kosong di elemen #map",
+      "Variabel global bernama turf"
+     ],
+     "answer": 3,
+     "explanation": "Script ini mengekspos objek global `turf`."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Baris tabel jadi GeoJSON",
+     "prompt": "Data sekolah sering datang dari spreadsheet dengan kolom `lat` dan `lon`. Turf butuh GeoJSON.\n\n- `keFeature(baris)` menerima objek `{ nama, lat, lon }` dan mengembalikan Feature Point: `type` `\"Feature\"`, `geometry` `{ type: \"Point\", coordinates: [lon, lat] }`, dan `properties` `{ nama }`.\n- `keCollection(daftar)` mengembalikan `{ type: \"FeatureCollection\", features: [...] }` dari array baris.\n\nIngat urutan GeoJSON: bujur dulu, baru lintang.",
+     "starter": {
+      "code": "function keFeature(baris) {\n  // TODO: bentuk Feature Point, urutan koordinat [lon, lat]\n  return { type: \"Feature\", geometry: { type: \"Point\", coordinates: [baris.lat, baris.lon] }, properties: {} };\n}\n\nfunction keCollection(daftar) {\n  // TODO\n  return { type: \"FeatureCollection\", features: [] };\n}\n"
+     },
+     "solution": {
+      "code": "function keFeature(baris) {\n  return {\n    type: \"Feature\",\n    geometry: { type: \"Point\", coordinates: [baris.lon, baris.lat] },\n    properties: { nama: baris.nama },\n  };\n}\n\nfunction keCollection(daftar) {\n  return { type: \"FeatureCollection\", features: daftar.map(keFeature) };\n}\n"
+     },
+     "setup": "const TABEL = [\n  { nama: \"Monas\", lat: -6.1754, lon: 106.8272 },\n  { nama: \"Gedung Sate\", lat: -6.9025, lon: 107.6186 },\n];\n",
+     "tests": [
+      {
+       "name": "Urutan koordinat [lon, lat]",
+       "check": "keFeature(TABEL[0]).geometry.coordinates.join() === \"106.8272,-6.1754\""
+      },
+      {
+       "name": "Tipe Feature dan Point",
+       "check": "keFeature(TABEL[0]).type === \"Feature\" && keFeature(TABEL[0]).geometry.type === \"Point\""
+      },
+      {
+       "name": "Nama masuk ke properties",
+       "check": "keFeature(TABEL[1]).properties.nama === \"Gedung Sate\""
+      },
+      {
+       "name": "Koleksi berisi semua baris",
+       "check": "keCollection(TABEL).type === \"FeatureCollection\" && keCollection(TABEL).features.length === 2 && keCollection(TABEL).features[1].geometry.coordinates[0] === 107.6186"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "helper-dan-satuan",
+   "title": "Helper GeoJSON dan Satuan",
+   "est_minutes": 25,
+   "slide_from": 6,
+   "slide_to": 8,
+   "body": "## Tujuan\n\n- Membuat Feature dengan helper `point`, `lineString`, `polygon`, dan `featureCollection`.\n- Memahami aturan ring poligon: tertutup dan minimal empat posisi.\n- Menyimpan dan membaca atribut lewat `properties`.\n- Memilih satuan (`units`) yang tepat dan mengonversinya dengan `convertLength` serta `convertArea`.\n\n## Kenapa perlu helper?\n\nKamu bisa saja menulis objek GeoJSON dengan tangan, tetapi cepat melelahkan dan rawan salah ketik. Turf menyediakan **helper** yang membungkus koordinat menjadi Feature lengkap, sekaligus memeriksa apakah bentuknya sah.\n\n```js\nconst monas = turf.point([106.8272, -6.1754], { nama: \"Monas\" });\nconst jalur = turf.lineString([\n  [106.8272, -6.1754],\n  [106.8230, -6.1950],\n]);\nconst kotak = turf.polygon([[\n  [106.82, -6.18], [106.83, -6.18], [106.83, -6.17],\n  [106.82, -6.17], [106.82, -6.18],\n]]);\n```\n\nArgumen pertama adalah koordinat, argumen kedua (opsional) adalah objek `properties`. Hasilnya Feature biasa:\n\n```text\n{ type: \"Feature\", properties: { nama: \"Monas\" },\n  geometry: { type: \"Point\", coordinates: [106.8272, -6.1754] } }\n```\n\nPerhatikan tingkat kurung siku:\n\n| Helper | Bentuk koordinat | Contoh |\n|---|---|---|\n| `point` | satu posisi | `[x, y]` |\n| `lineString` | array posisi, minimal 2 | `[[x, y], [x, y]]` |\n| `polygon` | array ring, tiap ring array posisi | `[[[x, y], ...]]` |\n\nPoligon punya tiga tingkat karena satu poligon bisa punya beberapa ring: ring pertama adalah batas luar, ring berikutnya adalah lubang. Contohnya kelurahan yang di tengahnya ada danau yang tidak dihitung.\n\n## Aturan ring poligon\n\nHelper `polygon` menolak ring yang tidak sah dengan error. Dua aturan yang paling sering dilanggar:\n\n1. **Ring harus tertutup.** Posisi terakhir harus sama persis dengan posisi pertama. Kalau tidak, muncul error `First and last Position are not equivalent.`\n2. **Minimal 4 posisi.** Segitiga pun butuh 4 posisi: tiga sudut plus titik penutup. Kurang dari itu, muncul error `Each LinearRing of a Polygon must have 4 or more Positions.`\n\n```js\nturf.polygon([[[0, 0], [1, 0], [1, 1], [0, 1]]]);\n// Error: First and last Position are not equivalent.\n\nturf.polygon([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]);\n// OK\n```\n\nError ini justru membantu: lebih baik gagal di awal daripada luas yang salah diam-diam muncul di laporan. Di latihan bab ini kamu akan membuat fungsi kecil yang menutup ring secara otomatis.\n\n## FeatureCollection dan properties\n\nData nyata hampir selalu berisi banyak fitur: daftar sekolah, batas semua kelurahan, ratusan laporan warga. Bungkus dengan `featureCollection`:\n\n```js\nconst sekolah = turf.featureCollection([\n  turf.point([110.3671, -7.7829], { nama: \"SMK Tugu\", siswa: 640 }),\n  turf.point([110.3644, -7.8053], { nama: \"SMK Kraton\", siswa: 512 }),\n]);\n\nsekolah.features.length;               // 2\nsekolah.features[0].properties.nama;   // \"SMK Tugu\"\n```\n\nBanyak fungsi Turf yang akan kamu temui justru meminta FeatureCollection: `nearestPoint` (kumpulan kandidat), `tag` dan `collect` (kumpulan titik dan poligon), serta `intersect`, `union`, dan `difference` di Turf 7.\n\n`properties` adalah tempat atribut. Hasil analisis pun sering ditulis kembali ke sana, misalnya menambahkan `jarakKeSekolah` pada tiap siswa atau `jumlahLaporan` pada tiap kelurahan. Leaflet lalu membaca `feature.properties` untuk popup dan pewarnaan.\n\n![FeatureCollection dan properties](slide:7)\n\n## Dari tabel ke FeatureCollection\n\nData sekolah atau puskesmas sering datang dari spreadsheet dengan kolom `nama`, `lat`, dan `lon`. Ubah tiap baris menjadi Feature dengan `map`, dan jangan lupa membalik urutan koordinat:\n\n```js\nconst baris = [\n  { nama: \"Puskesmas A\", lat: -6.1754, lon: 106.8272 },\n  { nama: \"Puskesmas B\", lat: -6.1950, lon: 106.8230 },\n];\n\nconst puskesmas = turf.featureCollection(\n  baris.map((r) => turf.point([r.lon, r.lat], { nama: r.nama }))\n);\n```\n\nKalau semua titik memakai properti yang sama, ada juga helper `turf.points([[x, y], ...], properties)` yang langsung menghasilkan FeatureCollection berisi Point. Untuk data dari file, cukup `fetch` file `.geojson` lalu `await res.json()`: hasilnya sudah FeatureCollection yang siap dipakai Turf.\n\n## Satuan: units\n\nHampir semua fungsi yang menerima atau mengembalikan jarak punya opsi `units`. **Default-nya `kilometers`.** Ini berlaku untuk `distance`, `length`, `along`, `destination`, `buffer`, `nearestPoint`, `nearestPointOnLine`, `squareGrid`, `hexGrid`, `clustersDbscan`, dan `concave`.\n\n```js\nconst a = [106.8272, -6.1754]; // Monas\nconst b = [106.8230, -6.1950]; // Bundaran HI\n\nturf.distance(a, b);                        // 2.228... (km)\nturf.distance(a, b, { units: \"meters\" });   // 2228.3...\nturf.distance(a, b, { units: \"miles\" });    // 1.384...\n```\n\nSatuan yang didukung antara lain `meters`, `kilometers`, `miles`, `nauticalmiles`, `feet`, `inches`, `yards`, `centimeters`, `millimeters`, `degrees`, dan `radians`, beserta singkatannya seperti `m`, `km`, dan `mi`.\n\nKesalahan klasik: memanggil `turf.buffer(titik, 500)` dengan niat 500 meter. Karena default-nya kilometer, kamu baru saja membuat lingkaran berjari-jari 500 km. Biasakan selalu menulis `units` secara eksplisit, walaupun nilainya sama dengan default. Kode jadi lebih mudah dibaca teman satu tim.\n\n**Pengecualian penting: `area`.** Fungsi `area` tidak punya opsi `units` dan **selalu mengembalikan meter persegi**.\n\n## Bagaimana Turf mengonversi satuan\n\nTurf menganggap bumi sebagai **bola** dengan jari-jari rata-rata **6.371.008,8 meter** (nilai `earthRadius` di paket `@turf/helpers`). Semua konversi panjang lewat radian: jarak di permukaan bola = sudut (radian) × jari-jari.\n\nKarena itu, satuan `degrees` pun bisa dipakai sebagai jarak: 1 derajat busur lingkaran besar sekitar 111,195 km. Angka ini berlaku sepanjang garis bujur (arah utara-selatan) dan di khatulistiwa. Untuk arah timur-barat jauh dari khatulistiwa, satu derajat bujur makin pendek.\n\nUntuk konversi manual ada dua helper:\n\n```js\nturf.convertLength(1, \"miles\", \"kilometers\");       // 1.609344\nturf.convertLength(111.195, \"kilometers\", \"degrees\"); // sekitar 1\nturf.convertArea(12500, \"meters\", \"hectares\");        // 1.25\n```\n\n`convertArea` berguna karena `area` selalu memberi meter persegi. Kalau lebih nyaman berhitung sendiri: 1 hektare = 10.000 m², 1 km² = 1.000.000 m².\n\n## Rangkuman\n\n- `point`, `lineString`, dan `polygon` membungkus koordinat menjadi Feature, dengan `properties` sebagai argumen kedua.\n- Ring poligon wajib tertutup dan minimal 4 posisi, kalau tidak helper melempar error.\n- `featureCollection` mengumpulkan banyak fitur, dan banyak fungsi Turf memintanya sebagai input.\n- Default `units` adalah `kilometers`. Tulis `units` secara eksplisit agar tidak salah skala.\n- `area` selalu dalam meter persegi. Turf memakai bumi bola berjari-jari 6.371.008,8 m untuk semua konversi.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Ring poligon `[[0,0],[1,0],[1,1],[0,1]]` ditolak `turf.polygon` karena",
+     "code": "",
+     "options": [
+      "Koordinatnya bukan bilangan desimal seperti data GPS",
+      "Titik pertama dan terakhir tidak sama",
+      "Poligon wajib punya lubang",
+      "Ring harus berisi tepat 5 posisi"
+     ],
+     "answer": 1,
+     "explanation": "Ring wajib tertutup: posisi terakhir sama dengan posisi pertama, dan minimal 4 posisi."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Default `units` pada `turf.distance` adalah",
+     "code": "",
+     "options": [
+      "meters",
+      "kilometers",
+      "miles",
+      "degrees"
+     ],
+     "answer": 1,
+     "explanation": "Hampir semua fungsi jarak di Turf memakai default kilometers."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`turf.area` punya opsi `units` untuk mengembalikan hektare secara langsung.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "`area` tidak punya opsi units dan selalu mengembalikan meter persegi. Bagi 10.000 untuk hektare."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa yang dibuat kode ini?",
+     "code": "const zona = turf.buffer(turf.point([106.8272, -6.1754]), 500);",
+     "options": [
+      "Lingkaran berjari-jari 500 m",
+      "Lingkaran berjari-jari 5 km",
+      "Error karena units wajib diisi",
+      "Lingkaran berjari-jari 500 km"
+     ],
+     "answer": 3,
+     "explanation": "Tanpa units, buffer memakai kilometers, jadi 500 berarti 500 km."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Konversi panjang ala Turf",
+     "prompt": "Turf mengonversi satuan lewat radian: nilai dibagi faktor satuan asal (jadi radian), lalu dikali faktor satuan tujuan. Faktor = berapa satuan itu dalam satu radian, sudah tersedia di `FAKTOR`.\n\nLengkapi `konversiPanjang(nilai, dari, ke)`. Bila `dari` atau `ke` tidak ada di `FAKTOR`, lempar `Error`.\n\nContoh: `konversiPanjang(1, \"miles\", \"kilometers\")` sekitar `1.609344`.",
+     "starter": {
+      "code": "function konversiPanjang(nilai, dari, ke) {\n  // TODO: nilai / FAKTOR[dari] * FAKTOR[ke]\n  return nilai;\n}\n"
+     },
+     "solution": {
+      "code": "function konversiPanjang(nilai, dari, ke) {\n  if (!(dari in FAKTOR) || !(ke in FAKTOR)) throw new Error(\"satuan tidak dikenal\");\n  return (nilai / FAKTOR[dari]) * FAKTOR[ke];\n}\n"
+     },
+     "setup": "const R = 6371008.8;\nconst FAKTOR = {\n  meters: R,\n  kilometers: R / 1000,\n  miles: R / 1609.344,\n  radians: 1,\n  degrees: 180 / Math.PI,\n};\n",
+     "tests": [
+      {
+       "name": "1 mil = 1,609344 km",
+       "check": "Math.abs(konversiPanjang(1, \"miles\", \"kilometers\") - 1.609344) < 1e-9"
+      },
+      {
+       "name": "1 derajat sekitar 111,195 km",
+       "check": "Math.abs(konversiPanjang(1, \"degrees\", \"kilometers\") - 111.19508) < 1e-4"
+      },
+      {
+       "name": "2500 meter = 2,5 km",
+       "check": "Math.abs(konversiPanjang(2500, \"meters\", \"kilometers\") - 2.5) < 1e-12"
+      },
+      {
+       "name": "Satuan asing ditolak",
+       "check": "(() => { try { konversiPanjang(1, \"jengkal\", \"meters\"); return false; } catch (e) { return true; } })()"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Penjaga ring polygon",
+     "prompt": "Helper `turf.polygon` menolak ring yang tidak tertutup atau kurang dari 4 posisi. Buat versi yang lebih ramah: `tutupRing(ring)`.\n\n- Bila titik pertama dan terakhir berbeda, kembalikan array baru dengan titik pertama ditambahkan di akhir.\n- Bila sudah tertutup, kembalikan salinan apa adanya.\n- Bila setelah ditutup jumlah posisi kurang dari 4, lempar `Error`.\n- Jangan mengubah array masukan.",
+     "starter": {
+      "code": "function tutupRing(ring) {\n  // TODO\n  return ring;\n}\n"
+     },
+     "solution": {
+      "code": "function tutupRing(ring) {\n  const awal = ring[0];\n  const akhir = ring[ring.length - 1];\n  const sama = awal[0] === akhir[0] && awal[1] === akhir[1];\n  const hasil = sama ? [...ring] : [...ring, awal];\n  if (hasil.length < 4) throw new Error(\"ring minimal 4 posisi\");\n  return hasil;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Ring terbuka ditutup",
+       "check": "JSON.stringify(tutupRing([[0,0],[1,0],[1,1]])) === \"[[0,0],[1,0],[1,1],[0,0]]\""
+      },
+      {
+       "name": "Ring tertutup tetap 5 posisi",
+       "check": "tutupRing([[0,0],[1,0],[1,1],[0,1],[0,0]]).length === 5"
+      },
+      {
+       "name": "Masukan tidak diubah",
+       "check": "(() => { const r = [[0,0],[1,0],[1,1]]; tutupRing(r); return r.length === 3; })()"
+      },
+      {
+       "name": "Garis dua titik ditolak",
+       "check": "(() => { try { tutupRing([[0,0],[1,0]]); return false; } catch (e) { return true; } })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "mengukur-jarak-luas-arah",
+   "title": "Mengukur Jarak, Panjang, Luas, dan Arah",
+   "est_minutes": 35,
+   "slide_from": 9,
+   "slide_to": 13,
+   "body": "## Tujuan\n\n- Mengukur jarak dua titik dengan `distance` dan memahami rumus haversine di baliknya.\n- Mengukur panjang garis dengan `length` dan mencari titik di sepanjang garis dengan `along`.\n- Menghitung luas poligon dengan `area` dan mengubahnya ke hektare.\n- Memakai `bearing`, `destination`, dan `midpoint` untuk arah, titik tujuan, dan titik tengah.\n\n## distance: jarak garis lurus di permukaan bumi\n\n```js\nconst monas = turf.point([106.8272, -6.1754]);\nconst sate = turf.point([107.6186, -6.9025]); // Gedung Sate, Bandung\n\nturf.distance(monas, sate);                      // 119.08... km\nturf.distance(monas, sate, { units: \"miles\" });  // 73.99...\n```\n\nSignature-nya `distance(from, to, options)`. `from` dan `to` boleh Feature Point, geometry Point, atau array `[x, y]`.\n\nDi balik layar, Turf memakai **rumus haversine**: jarak lingkaran besar (great circle), yaitu lintasan terpendek di permukaan bola. Rumusnya:\n\n```text\nh = sin²(Δlat/2) + cos(lat1) · cos(lat2) · sin²(Δlon/2)\nd = 2 · R · atan2(√h, √(1 − h))\n```\n\ndengan sudut dalam radian dan R = 6.371.008,8 m. Kamu akan menuliskannya sendiri di latihan bab ini.\n\nYang perlu diingat: ini **jarak burung terbang**, bukan jarak tempuh lewat jalan. Monas ke Gedung Sate sekitar 119 km garis lurus, tetapi lewat tol jaraknya lebih jauh. Untuk jarak jalan kamu butuh layanan routing, bukan Turf.\n\n![distance](slide:9)\n\n## Contoh: jarak tiap siswa ke sekolah\n\nPola yang sering dipakai: hitung jarak, lalu tulis hasilnya ke `properties` agar bisa ditampilkan di popup Leaflet atau diurutkan.\n\n```js\nconst sekolah = turf.point([110.3671, -7.7829]); // SMK Tugu\n\nfor (const s of siswa.features) {\n  const km = turf.distance(s, sekolah);\n  s.properties.jarakKm = Math.round(km * 100) / 100;\n}\n\nconst terjauh = [...siswa.features].sort(\n  (a, b) => b.properties.jarakKm - a.properties.jarakKm\n)[0];\n```\n\nMembulatkan ke dua desimal (sekitar 10 meter) sudah lebih dari cukup untuk laporan. Menampilkan `1.6024199603` km justru memberi kesan presisi palsu, karena koordinat rumah siswa sendiri mungkin meleset beberapa meter.\n\n## length dan along\n\n`length(geojson, options)` mengukur panjang garis dengan menjumlahkan `distance` setiap segmen. Untuk Point, panjangnya 0.\n\n```js\nconst rute = turf.lineString([\n  [106.8272, -6.1754], // Monas\n  [106.8230, -6.1950], // Bundaran HI\n  [106.8000, -6.2250],\n]);\n\nturf.length(rute, { units: \"meters\" }); // 6422.6...\n```\n\n`along(garis, jarak, options)` memberi titik yang berada sejauh `jarak` dari awal garis, mengikuti belokan:\n\n```js\nturf.along(rute, 1);                         // 1 km dari Monas\n// -> Point [106.82532, -6.1842]\nturf.along(rute, 500, { units: \"meters\" });  // 500 m dari awal\n```\n\nKalau jarak yang diminta lebih panjang dari garisnya, `along` mengembalikan titik akhir garis. Kegunaan praktis: penanda tiap kilometer pada jalur lari, titik istirahat pada rute perjalanan, atau membagi rute menjadi bagian-bagian sama panjang (panggil `along` untuk 0, 1, 2, ... km sampai `length`).\n\n## area: luas dalam meter persegi\n\n```js\nconst kotak = turf.polygon([[\n  [106.82, -6.18], [106.83, -6.18], [106.83, -6.17],\n  [106.82, -6.17], [106.82, -6.18],\n]]);\n\nturf.area(kotak);          // 1229260.8... m²\nturf.area(kotak) / 10000;  // 122.93 ha\n```\n\nKotak 0,01° × 0,01° di dekat Monas luasnya sekitar 1,23 km². Kenapa bukan persegi sempurna? Sisi bawahnya (arah timur-barat) sekitar 1.105 m, sedangkan sisi kirinya (arah utara-selatan) sekitar 1.112 m. Satu derajat bujur makin pendek saat menjauh dari khatulistiwa, sedangkan satu derajat lintang relatif tetap. Pelajaran pentingnya: **jangan menghitung luas dengan mengalikan selisih derajat**, selalu pakai `area`. Sebagai gambaran skala, lapangan sepak bola berukuran 105 × 68 m luasnya 7.140 m², atau sekitar 0,71 hektare, jadi kotak tadi kira-kira seluas 172 lapangan bola.\n\nHal lain tentang `area`:\n\n- Hasilnya **selalu meter persegi**, tidak ada opsi `units`.\n- Lubang (ring kedua dan seterusnya) otomatis dikurangkan.\n- Point dan LineString luasnya 0.\n- Bisa menerima FeatureCollection: luas semua poligon dijumlahkan.\n\n## bearing: ke arah mana?\n\n`bearing(start, end)` mengembalikan arah dari titik awal ke titik akhir dalam derajat, diukur dari utara searah jarum jam, dengan rentang **-180 sampai 180**.\n\n```js\nturf.bearing(monas, sate); // 132.8... (tenggara)\n```\n\n| Nilai | Arah |\n|---|---|\n| 0 | utara |\n| 90 | timur |\n| 180 atau -180 | selatan |\n| -90 | barat (sama dengan 270 pada kompas) |\n\nNilai negatif berarti condong ke barat. Kalau aplikasimu butuh 0 sampai 360 seperti kompas, ubah dengan `(b + 360) % 360`, atau pakai helper `turf.bearingToAzimuth`.\n\nPada lintasan lingkaran besar, arah bisa sedikit berubah sepanjang perjalanan. Opsi `{ final: true }` memberi arah saat tiba di tujuan. Monas ke Gedung Sate: awal sekitar 132,81°, akhir sekitar 132,72°. Untuk jarak lokal, perbedaannya kecil.\n\n## destination: titik dari arah dan jarak\n\n`destination(origin, distance, bearing, options)` adalah kebalikan dari `distance` plus `bearing`: dari titik asal, bergerak sejauh `distance` ke arah `bearing`, di mana titik akhirnya?\n\n```js\nturf.destination(monas, 5, 90);   // 5 km ke timur\n// -> Point [106.87243, -6.1754]\nturf.destination(monas, 2, 0);    // 2 km ke utara\n// -> Point [106.8272, -6.15741]\n```\n\nPerhatikan urutan argumen: jarak dulu, baru bearing. Bearing boleh negatif: -90 dan 270 menghasilkan titik yang sama. Contoh pemakaian: menaruh titik ujung panah arah angin, membuat titik sampel di sekitar lokasi, atau membuat lingkaran manual dengan memanggil `destination` untuk banyak bearing.\n\n## midpoint: titik tengah\n\n`midpoint(point1, point2)` mengembalikan titik di tengah lintasan lingkaran besar, sehingga jaraknya ke kedua titik sama.\n\n```js\nturf.midpoint(monas, sate); // [107.22261, -6.5391]\n```\n\nRata-rata koordinat biasa memberi `[107.2229, -6.53895]`, sedikit berbeda. Untuk jarak dekat selisihnya bisa diabaikan, tetapi untuk jarak ratusan kilometer `midpoint` lebih tepat karena mengikuti lengkung bumi.\n\n## Rangkuman\n\n- `distance` memakai haversine di bumi bola, hasil default kilometer, dan itu jarak garis lurus, bukan jarak jalan.\n- `length` menjumlahkan segmen garis, `along` memberi titik pada jarak tertentu dari awal garis.\n- `area` selalu meter persegi. Jangan menghitung luas dari selisih derajat.\n- `bearing` berkisar -180 sampai 180 dengan 0 = utara. `destination(asal, jarak, bearing)` mencari titik baru.\n- `midpoint` memberi titik tengah lingkaran besar yang berjarak sama ke kedua ujung.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Rumus yang dipakai `turf.distance` adalah",
+     "code": "",
+     "options": [
+      "Haversine di permukaan bola",
+      "Pythagoras langsung pada nilai derajat",
+      "Vincenty di ellipsoid WGS84",
+      "Jarak tempuh lewat jalan"
+     ],
+     "answer": 0,
+     "explanation": "distance menghitung jarak lingkaran besar dengan haversine."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nilai `turf.bearing` untuk arah tepat ke barat adalah",
+     "code": "",
+     "options": [
+      "90",
+      "180",
+      "-90",
+      "0"
+     ],
+     "answer": 2,
+     "explanation": "Bearing berkisar -180 sampai 180 dengan 0 utara; barat bernilai -90."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Urutan argumen yang benar pada pemanggilan ini berarti",
+     "code": "turf.destination([106.8272, -6.1754], 5, 90);",
+     "options": [
+      "Titik 90 km dari Monas ke arah 5 derajat",
+      "Titik 5 km ke utara",
+      "Bearing dari Monas ke titik 5,90",
+      "Titik 5 km dari Monas ke arah timur"
+     ],
+     "answer": 3,
+     "explanation": "destination(asal, jarak, bearing): jarak 5 km, bearing 90 (timur)."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Luas poligon boleh dihitung dengan mengalikan selisih bujur dan selisih lintang dalam derajat, karena 1 derajat bujur dan lintang selalu sama panjang.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Panjang 1 derajat bujur mengecil saat menjauh dari khatulistiwa. Pakai turf.area."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "`turf.along(rute, 100)` dengan rute sepanjang 6,4 km mengembalikan",
+     "code": "",
+     "options": [
+      "null",
+      "Titik awal rute",
+      "Titik akhir rute",
+      "Error karena jarak melebihi panjang"
+     ],
+     "answer": 2,
+     "explanation": "Bila jarak melebihi panjang garis, along mengembalikan titik akhir."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Haversine: distance versi kamu",
+     "prompt": "Tulis `jarakKm(a, b)` yang menghitung jarak lingkaran besar antara dua koordinat `[lon, lat]` dengan rumus haversine, persis seperti `turf.distance`. Pakai jari-jari bumi `6371.0088` km.\n\n```text\nh = sin²(Δlat/2) + cos(lat1) · cos(lat2) · sin²(Δlon/2)\nd = 2 · R · atan2(√h, √(1−h))\n```\n\nSudut harus diubah ke radian dulu. Monas `[106.8272, -6.1754]` ke Gedung Sate `[107.6186, -6.9025]` sekitar 119,08 km.",
+     "starter": {
+      "code": "function jarakKm(a, b) {\n  const R = 6371.0088;\n  // TODO: rumus haversine, ingat a[0] bujur dan a[1] lintang\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "function jarakKm(a, b) {\n  const R = 6371.0088;\n  const rad = (d) => (d * Math.PI) / 180;\n  const dLat = rad(b[1] - a[1]);\n  const dLon = rad(b[0] - a[0]);\n  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;\n  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));\n}\n"
+     },
+     "setup": "const MONAS = [106.8272, -6.1754];\nconst SATE = [107.6186, -6.9025];\nconst HI = [106.8230, -6.1950];\n",
+     "tests": [
+      {
+       "name": "Monas ke Gedung Sate sekitar 119,080 km",
+       "check": "Math.abs(jarakKm(MONAS, SATE) - 119.0804) < 0.001"
+      },
+      {
+       "name": "Monas ke Bundaran HI sekitar 2,228 km",
+       "check": "Math.abs(jarakKm(MONAS, HI) - 2.2283) < 0.0005"
+      },
+      {
+       "name": "Titik yang sama berjarak 0",
+       "check": "jarakKm(MONAS, MONAS) === 0"
+      },
+      {
+       "name": "Simetris",
+       "check": "Math.abs(jarakKm(MONAS, SATE) - jarakKm(SATE, MONAS)) < 1e-9"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Destination: titik dari arah dan jarak",
+     "prompt": "Tulis `tujuan(asal, jarakKm, bearing)` yang mengembalikan koordinat `[lon, lat]` seperti `turf.destination`. Bearing dalam derajat, 0 = utara, 90 = timur. R = 6371.0088 km, δ = jarak / R.\n\n```text\nlat2 = asin(sin lat1 · cos δ + cos lat1 · sin δ · cos θ)\nlon2 = lon1 + atan2(sin θ · sin δ · cos lat1, cos δ − sin lat1 · sin lat2)\n```\n\nHasil akhir dalam derajat. Dari Monas 5 km ke timur hasilnya sekitar `[106.87243, -6.1754]`.",
+     "starter": {
+      "code": "function tujuan(asal, jarakKm, bearing) {\n  // TODO\n  return asal;\n}\n"
+     },
+     "solution": {
+      "code": "function tujuan(asal, jarakKm, bearing) {\n  const rad = (d) => (d * Math.PI) / 180;\n  const deg = (r) => (r * 180) / Math.PI;\n  const d = jarakKm / 6371.0088;\n  const t = rad(bearing);\n  const lat1 = rad(asal[1]);\n  const lon1 = rad(asal[0]);\n  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(t));\n  const lon2 = lon1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));\n  return [deg(lon2), deg(lat2)];\n}\n"
+     },
+     "setup": "const MONAS = [106.8272, -6.1754];\n",
+     "tests": [
+      {
+       "name": "5 km ke timur dari Monas",
+       "check": "(() => { const p = tujuan(MONAS, 5, 90); return Math.abs(p[0] - 106.87243) < 1e-5 && Math.abs(p[1] + 6.1754) < 1e-5; })()"
+      },
+      {
+       "name": "2 km ke utara dari Monas",
+       "check": "(() => { const p = tujuan(MONAS, 2, 0); return Math.abs(p[0] - 106.8272) < 1e-9 && Math.abs(p[1] + 6.15741) < 1e-5; })()"
+      },
+      {
+       "name": "Jarak 0 tetap di tempat",
+       "check": "(() => { const p = tujuan(MONAS, 0, 45); return Math.abs(p[0] - MONAS[0]) < 1e-12 && Math.abs(p[1] - MONAS[1]) < 1e-12; })()"
+      },
+      {
+       "name": "Bearing -90 sama dengan 270",
+       "check": "(() => { const a = tujuan(MONAS, 3, -90), b = tujuan(MONAS, 3, 270); return Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9; })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "pusat-dan-kotak-pembatas",
+   "title": "Titik Pusat dan Kotak Pembatas",
+   "est_minutes": 30,
+   "slide_from": 14,
+   "slide_to": 17,
+   "body": "## Tujuan\n\n- Membedakan empat cara mencari titik pusat: `centroid`, `center`, `centerOfMass`, dan `pointOnFeature`.\n- Memahami kenapa titik pusat bisa jatuh di luar poligon.\n- Membaca dan memakai bbox `[minX, minY, maxX, maxY]`.\n- Membuat poligon kotak dengan `bboxPolygon` dan `envelope`.\n\n## Satu bentuk, banyak \"tengah\"\n\nBayangkan kamu ingin menaruh label nama kelurahan di peta, atau menghitung jarak dari \"tengah\" kelurahan ke puskesmas. Pertanyaan sederhananya: di mana tengahnya? Ternyata ada beberapa definisi, dan Turf menyediakan semuanya.\n\n| Fungsi | Cara menghitung | Bisa di luar poligon? |\n|---|---|---|\n| `centroid` | rata-rata semua titik sudut | ya |\n| `center` | tengah kotak pembatas (bbox) | ya |\n| `centerOfMass` | pusat massa bentuk, memperhitungkan luas | ya |\n| `pointOnFeature` | titik yang dijamin menyentuh fitur | tidak |\n\nKetiganya menerima GeoJSON apa saja (Feature, FeatureCollection, geometry) dan mengembalikan Feature Point. `centroid`, `center`, dan `centerOfMass` juga menerima opsi `properties` untuk mengisi atribut titik hasilnya.\n\n### centroid\n\n`centroid` menjumlahkan koordinat semua titik sudut lalu membaginya dengan jumlah titik. Titik penutup ring (yang sama dengan titik pertama) tidak ikut dihitung, agar titik pertama tidak terhitung dua kali. Cepat dan sederhana, tetapi hasilnya ikut \"tertarik\" ke bagian yang punya banyak titik sudut. Garis pantai yang berliku dengan ratusan titik di satu sisi akan menggeser centroid ke sisi itu.\n\n### center\n\n`center` mengambil bbox (kotak pembatas) lalu memberi titik tengahnya. Hanya titik paling barat, timur, selatan, dan utara yang berpengaruh. Bentuk di dalamnya tidak dipedulikan.\n\n### centerOfMass\n\n`centerOfMass` memakai rumus pusat massa poligon: bayangkan poligon dipotong dari karton dengan tebal rata, di titik mana ia seimbang di ujung jari? Ini definisi yang paling \"fisika\" dan paling mewakili sebaran luas.\n\n### pointOnFeature\n\n`pointOnFeature` punya janji berbeda: titik yang dikembalikan **pasti menyentuh fitur**. Di Turf 7, caranya: hitung `center` dulu. Bila titik itu ada di dalam poligon, pakai titik itu. Bila tidak, ambil titik sudut poligon yang paling dekat dengan `center`. Untuk garis, hasilnya ada di garis, dan untuk titik, hasilnya titik itu sendiri.\n\n## Contoh: poligon bentuk L\n\nSupaya perbedaannya kelihatan, pakai koordinat sederhana. Poligon berbentuk huruf L: lebar 4, tinggi 4, setiap lengan selebar 1.\n\n```js\nconst L = turf.polygon([[\n  [0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0],\n]]);\n\nturf.centroid(L);       // [1.667, 1.667]\nturf.center(L);         // [2, 2]\nturf.centerOfMass(L);   // [1.357, 1.357]\nturf.pointOnFeature(L); // [1, 1]\n```\n\nHitung `centroid` secara manual: enam titik sudut (tanpa penutup) punya x = 0, 4, 4, 1, 1, 0. Jumlahnya 10, dibagi 6 = 1,667. Sama untuk y.\n\nSekarang lihat letaknya. Huruf L hanya mengisi daerah `0 ≤ y ≤ 1` (lengan bawah) dan `0 ≤ x ≤ 1` (lengan kiri). Titik `[1.667, 1.667]`, `[2, 2]`, dan `[1.357, 1.357]` semuanya ada di \"pojok kosong\" huruf L, **di luar poligon**. Hanya `pointOnFeature` yang memberi `[1, 1]`, titik sudut dalam huruf L yang memang menyentuh poligon.\n\n![Saat pusat jatuh di luar](slide:15)\n\nKelurahan dengan bentuk melengkung, berbentuk bulan sabit, atau seperti huruf C sering mengalami hal ini. Akibat praktisnya:\n\n- Label yang ditaruh di `centroid` bisa muncul di kelurahan tetangga.\n- Uji \"titik pusat ada di kelurahan mana\" bisa memberi jawaban salah.\n\nAturan praktis: pakai `centerOfMass` atau `centroid` untuk perhitungan (misalnya jarak rata-rata), dan `pointOnFeature` saat titiknya **harus** menyentuh wilayah. Karena `pointOnFeature` bisa jatuh di titik sudut, label yang ditaruh di sana mungkin menempel di tepi. Untuk label yang rapi, peta seperti MapLibre punya pengaturan penempatan label sendiri.\n\n## Pusat dari sekumpulan titik\n\nFungsi-fungsi tadi juga bekerja pada FeatureCollection berisi titik. `turf.centroid(siswa)` memberi rata-rata lokasi semua siswa, semacam \"titik berat\" tempat tinggal mereka. `turf.center(siswa)` memberi tengah kotak yang memuat semua siswa, yang mudah tergeser oleh satu siswa yang tinggal sangat jauh. Untuk pertanyaan seperti \"di mana sebaiknya posko pendaftaran agar dekat dengan kebanyakan calon siswa\", `centroid` biasanya lebih mewakili daripada `center`.\n\n## bbox: kotak pembatas\n\n`bbox(geojson)` mengembalikan array empat angka:\n\n```text\n[minX, minY, maxX, maxY]\n= [bujur paling barat, lintang paling selatan, bujur paling timur, lintang paling utara]\n```\n\n```js\nconst rute = turf.lineString([\n  [106.8272, -6.1754], [106.8230, -6.1950], [106.8000, -6.2250],\n]);\nturf.bbox(rute); // [106.8, -6.225, 106.8272, -6.1754]\n```\n\nUntuk wilayah Indonesia di selatan khatulistiwa, ingat bahwa `minY` adalah angka yang **lebih negatif** (lebih ke selatan): -6,225 lebih kecil daripada -6,1754.\n\nDua kegunaan utama bbox:\n\n1. **Zoom peta ke data.** Leaflet meminta `[[lat, lng], [lat, lng]]`, jadi urutannya dibalik:\n\n```js\nconst b = turf.bbox(data);\nmap.fitBounds([[b[1], b[0]], [b[3], b[2]]]);\n```\n\n2. **Filter cepat.** Membandingkan empat angka jauh lebih murah daripada menguji poligon penuh. Kalau bbox dua fitur tidak beririsan, fitur itu pasti tidak beririsan, sehingga uji mahal bisa dilewati. Basis data spasial memakai trik yang sama di indeksnya.\n\nKalau objek GeoJSON sudah punya properti `bbox` tersimpan, `turf.bbox` memakainya. Opsi `{ recompute: true }` memaksa Turf menghitung ulang, berguna bila koordinat sudah diubah setelah bbox ditulis.\n\n## bboxPolygon dan envelope\n\nArray bbox tidak bisa langsung digambar di peta. Ubah dulu menjadi poligon:\n\n```js\nturf.bboxPolygon([106.8, -6.3, 106.9, -6.1]);\n// Polygon: [106.8,-6.3] [106.9,-6.3] [106.9,-6.1] [106.8,-6.1] [106.8,-6.3]\n\nturf.envelope(rute); // langsung poligon kotak dari data\n```\n\n`envelope(geojson)` adalah jalan pintas: hasilnya sama dengan `bboxPolygon(bbox(geojson))`. Pakai `envelope` bila kamu mulai dari data, dan `bboxPolygon` bila kamu sudah memegang array bbox (misalnya dari batas tampilan peta) dan ingin menjadikannya poligon untuk analisis, seperti \"laporan mana yang ada di layar saat ini\".\n\n## Rangkuman\n\n- `centroid` merata-ratakan titik sudut, `center` mengambil tengah bbox, `centerOfMass` memakai pusat massa.\n- Ketiganya bisa jatuh di luar poligon berbentuk L, C, atau bulan sabit. `pointOnFeature` dijamin menyentuh fitur.\n- `bbox` berbentuk `[minX, minY, maxX, maxY]`. Untuk Leaflet, urutan perlu dibalik menjadi `[[lat, lng], [lat, lng]]`.\n- `bboxPolygon` mengubah array bbox menjadi poligon, `envelope` membuat poligon kotak langsung dari data.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fungsi yang dijamin menghasilkan titik yang menyentuh poligon adalah",
+     "code": "",
+     "options": [
+      "pointOnFeature",
+      "centroid",
+      "center",
+      "centerOfMass dengan opsi bbox"
+     ],
+     "answer": 0,
+     "explanation": "Tiga fungsi lain bisa jatuh di luar poligon berbentuk L atau C."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "`turf.center` menghitung",
+     "code": "",
+     "options": [
+      "Rata-rata semua titik sudut",
+      "Tengah kotak pembatas (bbox)",
+      "Pusat massa poligon",
+      "Titik sudut terdekat ke centroid"
+     ],
+     "answer": 1,
+     "explanation": "center memakai titik tengah bbox."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa hasil `turf.bbox(rute)`?",
+     "code": "const rute = turf.lineString([\n  [106.8272, -6.1754], [106.8230, -6.1950], [106.8000, -6.2250],\n]);\nturf.bbox(rute);",
+     "options": [
+      "[106.8272, -6.1754, 106.8, -6.225]",
+      "[-6.225, 106.8, -6.1754, 106.8272]",
+      "[106.8, -6.225, 106.8272, -6.1754]",
+      "[106.8, -6.1754, 106.8272, -6.225]"
+     ],
+     "answer": 2,
+     "explanation": "Urutannya [minX, minY, maxX, maxY]; minY adalah lintang paling selatan (-6,225)."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`turf.envelope(data)` memberi hasil yang sama dengan `turf.bboxPolygon(turf.bbox(data))`.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "envelope adalah jalan pintas untuk membuat poligon kotak dari bbox data."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "bbox versi kamu",
+     "prompt": "Tulis `kotakBatas(geometri)` yang mengembalikan `[minX, minY, maxX, maxY]` untuk geometri GeoJSON bertipe `Point`, `LineString`, atau `Polygon` (boleh lebih dari satu ring).\n\nPetunjuk: kumpulkan dulu semua posisi ke satu array datar, lalu cari minimum dan maksimum bujur (indeks 0) dan lintang (indeks 1).",
+     "starter": {
+      "code": "function kotakBatas(geometri) {\n  // TODO\n  return [0, 0, 0, 0];\n}\n"
+     },
+     "solution": {
+      "code": "function kotakBatas(geometri) {\n  const c = geometri.coordinates;\n  const posisi = geometri.type === \"Point\" ? [c] : geometri.type === \"LineString\" ? c : c.flat();\n  const xs = posisi.map((p) => p[0]);\n  const ys = posisi.map((p) => p[1]);\n  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];\n}\n"
+     },
+     "setup": "const RUTE = { type: \"LineString\", coordinates: [[106.8272, -6.1754], [106.8230, -6.1950], [106.8000, -6.2250]] };\nconst L = { type: \"Polygon\", coordinates: [[[0,0],[4,0],[4,1],[1,1],[1,4],[0,4],[0,0]]] };\n",
+     "tests": [
+      {
+       "name": "Rute Monas ke selatan",
+       "check": "kotakBatas(RUTE).join() === \"106.8,-6.225,106.8272,-6.1754\""
+      },
+      {
+       "name": "Polygon bentuk L",
+       "check": "kotakBatas(L).join() === \"0,0,4,4\""
+      },
+      {
+       "name": "Point menghasilkan kotak titik",
+       "check": "kotakBatas({ type: \"Point\", coordinates: [110.3671, -7.7829] }).join() === \"110.3671,-7.7829,110.3671,-7.7829\""
+      },
+      {
+       "name": "Ring lubang ikut dihitung",
+       "check": "kotakBatas({ type: \"Polygon\", coordinates: [[[0,0],[2,0],[2,2],[0,0]], [[5,5],[6,5],[6,6],[5,5]]] }).join() === \"0,0,6,6\""
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "centroid: rata-rata titik sudut",
+     "prompt": "`turf.centroid` menghitung rata-rata semua titik sudut, dan titik penutup ring (yang sama dengan titik pertama) tidak ikut dihitung.\n\nTulis `centroidRing(ring)` untuk satu ring tertutup yang mengembalikan `[x, y]` rata-rata titik sudut tanpa titik penutup. Untuk poligon L di setup hasilnya `[5/3, 5/3]`.",
+     "starter": {
+      "code": "function centroidRing(ring) {\n  // TODO: abaikan titik terakhir (penutup)\n  return [0, 0];\n}\n"
+     },
+     "solution": {
+      "code": "function centroidRing(ring) {\n  const titik = ring.slice(0, -1);\n  const x = titik.reduce((s, p) => s + p[0], 0) / titik.length;\n  const y = titik.reduce((s, p) => s + p[1], 0) / titik.length;\n  return [x, y];\n}\n"
+     },
+     "setup": "const L_RING = [[0,0],[4,0],[4,1],[1,1],[1,4],[0,4],[0,0]];\n",
+     "tests": [
+      {
+       "name": "Poligon L menghasilkan [1,667; 1,667]",
+       "check": "(() => { const c = centroidRing(L_RING); return Math.abs(c[0] - 5/3) < 1e-9 && Math.abs(c[1] - 5/3) < 1e-9; })()"
+      },
+      {
+       "name": "Persegi 0..2 menghasilkan [1, 1]",
+       "check": "centroidRing([[0,0],[2,0],[2,2],[0,2],[0,0]]).join() === \"1,1\""
+      },
+      {
+       "name": "Titik penutup tidak dihitung",
+       "check": "(() => { const c = centroidRing([[0,0],[3,0],[0,3],[0,0]]); return c[0] === 1 && c[1] === 1; })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "buffer-dan-hubungan-spasial",
+   "title": "Buffer dan Hubungan Spasial",
+   "est_minutes": 35,
+   "slide_from": 18,
+   "slide_to": 22,
+   "body": "## Tujuan\n\n- Membuat zona radius dengan `buffer` untuk titik, garis, dan poligon.\n- Memahami pengaruh `steps` dan cara Turf menghitung buffer terhadap akurasi.\n- Menguji hubungan titik dan poligon dengan `booleanPointInPolygon`.\n- Membedakan `booleanContains`, `booleanWithin`, dan `booleanIntersects`.\n- Menyaring dan memberi label titik per wilayah dengan `pointsWithinPolygon` dan `tag`.\n\n## buffer: zona di sekeliling fitur\n\nBuffer adalah area yang berjarak tertentu dari sebuah fitur. Signature-nya:\n\n```js\nturf.buffer(geojson, radius, { units, steps });\n```\n\nDefault `units` adalah `kilometers` dan default `steps` adalah 8. Hasilnya tergantung bentuk input:\n\n- **Titik** menjadi lingkaran (tepatnya segi banyak yang mendekati lingkaran). Contoh: radius layanan 1 km dari puskesmas.\n- **Garis** menjadi koridor dengan ujung membulat. Contoh: zona 50 m di kiri-kanan sungai atau rel kereta.\n- **Poligon** melebar ke segala arah. Contoh: kawasan 100 m di sekeliling sekolah.\n\n```js\nconst puskesmas = turf.point([106.8272, -6.1754]);\nconst zona = turf.buffer(puskesmas, 1, { units: \"kilometers\" });\n\nconst sungai = turf.lineString([[106.82, -6.18], [106.83, -6.18]]);\nconst sempadan = turf.buffer(sungai, 50, { units: \"meters\" });\nturf.area(sempadan); // sekitar 118.352 m²\n```\n\nKoridor 50 m di kedua sisi garis sepanjang sekitar 1.105 m luasnya kira-kira 1.105 × 100 m ditambah dua setengah lingkaran di ujung (π × 50²), sekitar 118.400 m². Hasil Turf sangat dekat dengan perkiraan itu.\n\n**Radius negatif** menyusutkan poligon. Kotak kelurahan seluas 122,93 ha yang di-buffer -200 m menyisakan sekitar 50,23 ha. Bila radius negatif lebih besar dari setengah lebar poligon, tidak ada yang tersisa dan hasilnya `undefined`, jadi periksa dulu sebelum dipakai.\n\nKalau input berupa FeatureCollection, hasilnya juga FeatureCollection. Ingat lagi jebakan dari bab sebelumnya: `turf.buffer(titik, 500)` berarti 500 **kilometer**.\n\n## Seberapa akurat buffer?\n\nAda dua sumber ketidaktepatan.\n\n**1. Lingkaran didekati segi banyak.** `steps` adalah jumlah segmen untuk setiap seperempat lingkaran. Dengan `steps: 8`, lingkaran punya 32 segmen (33 posisi termasuk penutup). Hasil pengukuran untuk buffer titik berjari-jari 1 km:\n\n| steps | Posisi | Luas | Dibanding π × 1 km² |\n|---|---|---|---|\n| 8 (default) | 33 | 3.121.445 m² | 99,36% |\n| 16 | 65 | 3.136.548 m² | 99,84% |\n| 64 | 257 | 3.141.277 m² | 99,99% |\n\nUntuk tampilan peta, 8 sudah halus. Untuk menghitung luas atau menguji titik yang tepat di tepi radius, naikkan `steps`. Bayarannya: lebih banyak titik, berkas lebih besar, uji lebih lambat.\n\n**2. Proyeksi.** Turf 7 tidak membuat buffer langsung di bola. Ia memproyeksikan fitur ke proyeksi *azimuthal equidistant* yang berpusat di tengah fitur, membuat buffer di bidang datar, lalu mengembalikannya ke WGS84. Jarak dari pusat proyeksi tetap benar, sehingga untuk radius lokal (ratusan meter sampai puluhan kilometer) hasilnya baik. Untuk fitur yang sangat besar atau radius ratusan kilometer, distorsi di tepi makin terasa.\n\nKalau yang kamu butuhkan hanya lingkaran di sekitar titik, `turf.circle(center, radius, options)` juga tersedia. Default `steps`-nya 64 (65 posisi) dan ia dibangun dengan memanggil `destination` ke banyak arah.\n\n![Akurasi buffer](slide:19)\n\n## booleanPointInPolygon: di dalam atau di luar?\n\nIni fungsi yang paling sering dipakai: apakah titik ada di dalam poligon (atau multipoligon)?\n\n```js\nconst kel = turf.polygon([[\n  [106.82, -6.18], [106.83, -6.18], [106.83, -6.17],\n  [106.82, -6.17], [106.82, -6.18],\n]], { nama: \"Gambir\" });\n\nturf.booleanPointInPolygon([106.825, -6.175], kel); // true\nturf.booleanPointInPolygon([106.835, -6.175], kel); // false\nturf.booleanPointInPolygon([106.82, -6.175], kel);  // true, tepat di batas\nturf.booleanPointInPolygon([106.82, -6.175], kel, { ignoreBoundary: true }); // false\n```\n\nUrutan argumennya: **titik dulu, baru poligon**. Secara default titik yang tepat di garis batas dihitung di dalam. Opsi `ignoreBoundary: true` membuatnya dihitung di luar, berguna kalau kamu tidak mau satu titik di perbatasan masuk ke dua kelurahan sekaligus.\n\nAlgoritma klasiknya adalah **ray casting**: tarik garis lurus dari titik ke satu arah, hitung berapa kali garis itu memotong batas poligon. Ganjil berarti di dalam, genap berarti di luar. Kamu akan menuliskannya di latihan bab ini.\n\n## Contains, Within, Intersects\n\nUntuk dua bentuk (bukan hanya titik), Turf punya keluarga fungsi `boolean`:\n\n| Fungsi | Benar bila |\n|---|---|\n| `booleanContains(a, b)` | b seluruhnya di dalam a |\n| `booleanWithin(b, a)` | b seluruhnya di dalam a (arah dibalik) |\n| `booleanIntersects(a, b)` | a dan b punya setidaknya satu titik yang sama |\n| `booleanDisjoint(a, b)` | a dan b sama sekali tidak bersentuhan |\n\nContoh: kelurahan Gambir di atas dan zona banjir yang digeser sehingga hanya menutupi seperempat kelurahan.\n\n```js\nturf.booleanContains(kel, banjir);   // false, banjir tidak seluruhnya di dalam\nturf.booleanIntersects(kel, banjir); // true, ada bagian yang beririsan\n```\n\nPertanyaan \"kelurahan mana yang **terdampak** banjir\" dijawab dengan `booleanIntersects`, bukan `booleanContains`.\n\nSatu detail yang sering mengejutkan: untuk titik tepat di garis batas, `booleanPointInPolygon` mengembalikan `true`, tetapi `booleanContains(kel, titik)` mengembalikan `false`. Fungsi Contains mengikuti definisi formal yang mensyaratkan titik berada di bagian dalam, bukan di tepi. Untuk titik, pakai `booleanPointInPolygon` supaya perilakunya jelas.\n\n## pointsWithinPolygon dan tag\n\nMenguji titik satu per satu dengan loop boleh saja, tetapi ada dua jalan pintas.\n\n`pointsWithinPolygon(points, polygons)` mengembalikan FeatureCollection berisi titik yang ada di dalam poligon:\n\n```js\nconst dalam = turf.pointsWithinPolygon(laporan, kel);\ndalam.features.length; // jumlah laporan di Gambir\n```\n\n`tag(points, polygons, field, outField)` adalah *spatial join* sederhana: untuk setiap titik, cari poligon yang memuatnya, lalu salin `properties[field]` poligon ke `properties[outField]` titik.\n\n```js\nconst hasil = turf.tag(laporan, kelurahan, \"nama\", \"kelurahan\");\nhasil.features[0].properties.kelurahan; // \"Gambir\"\n```\n\nTitik yang tidak masuk poligon mana pun mendapat `undefined`. Setelah di-tag, menghitung jumlah laporan per kelurahan tinggal mengelompokkan berdasarkan `properties.kelurahan`.\n\n## Rangkuman\n\n- `buffer(geojson, radius, { units, steps })` membuat zona radius, default kilometer dan `steps` 8. Radius negatif menyusutkan poligon.\n- Buffer titik dengan `steps` 8 hanya 99,36% luas lingkaran sejati, dan Turf membuat buffer lewat proyeksi azimuthal equidistant yang cocok untuk radius lokal.\n- `booleanPointInPolygon(titik, poligon)` menganggap titik di batas berada di dalam, kecuali `ignoreBoundary: true`.\n- `booleanContains` meminta seluruh bentuk di dalam, `booleanIntersects` cukup ada bagian yang sama.\n- `pointsWithinPolygon` menyaring titik, `tag` menyalin atribut poligon ke titik di dalamnya.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Default `steps` pada `turf.buffer` adalah 8, yang artinya",
+     "code": "",
+     "options": [
+      "8 segmen untuk setiap seperempat lingkaran",
+      "8 segmen untuk seluruh lingkaran, jadi berbentuk segi delapan",
+      "Radius dibagi 8",
+      "Buffer diulang 8 kali"
+     ],
+     "answer": 0,
+     "explanation": "steps adalah jumlah segmen per kuadran; 8 menghasilkan 32 segmen (33 posisi)."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa hasil baris terakhir?",
+     "code": "const kel = turf.polygon([[[106.82,-6.18],[106.83,-6.18],[106.83,-6.17],[106.82,-6.17],[106.82,-6.18]]]);\nturf.booleanPointInPolygon([106.82, -6.175], kel, { ignoreBoundary: true });",
+     "options": [
+      "true",
+      "undefined",
+      "Error",
+      "false"
+     ],
+     "answer": 3,
+     "explanation": "Titik tepat di batas dihitung di dalam, kecuali ignoreBoundary: true yang membuatnya false."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Zona banjir yang hanya menutupi sebagian kelurahan memberi hasil",
+     "code": "",
+     "options": [
+      "booleanIntersects false, booleanContains true",
+      "booleanIntersects true, booleanContains false",
+      "Keduanya true",
+      "Keduanya false"
+     ],
+     "answer": 1,
+     "explanation": "Contains meminta seluruh bentuk di dalam; Intersects cukup ada bagian bersama."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`turf.tag` menyalin atribut poligon ke properti titik yang berada di dalam poligon itu.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "tag adalah spatial join sederhana: field poligon disalin ke outField titik."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Point in polygon dengan ray casting",
+     "prompt": "Tulis `diDalam(titik, ring)` yang mengembalikan `true` bila titik `[x, y]` berada di dalam ring tertutup, memakai ray casting: tarik garis horizontal ke kanan dari titik, hitung berapa sisi poligon yang dipotong. Ganjil berarti di dalam.\n\nUntuk tiap sisi dari `a` ke `b`: sisi dipotong bila `(a[1] > y) !== (b[1] > y)` dan `x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]`.\n\nTitik tepat di batas tidak diuji di sini.",
+     "starter": {
+      "code": "function diDalam(titik, ring) {\n  // TODO: ray casting\n  return false;\n}\n"
+     },
+     "solution": {
+      "code": "function diDalam(titik, ring) {\n  const [x, y] = titik;\n  let dalam = false;\n  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {\n    const a = ring[i];\n    const b = ring[j];\n    const potong = (a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0];\n    if (potong) dalam = !dalam;\n  }\n  return dalam;\n}\n"
+     },
+     "setup": "const KEL = [[106.82,-6.18],[106.83,-6.18],[106.83,-6.17],[106.82,-6.17],[106.82,-6.18]];\nconst L = [[0,0],[4,0],[4,1],[1,1],[1,4],[0,4],[0,0]];\n",
+     "tests": [
+      {
+       "name": "Titik di tengah kelurahan",
+       "check": "diDalam([106.825, -6.175], KEL) === true"
+      },
+      {
+       "name": "Titik di timur kelurahan",
+       "check": "diDalam([106.835, -6.175], KEL) === false"
+      },
+      {
+       "name": "Lengan bawah L di dalam",
+       "check": "diDalam([3, 0.5], L) === true"
+      },
+      {
+       "name": "Pojok kosong L di luar",
+       "check": "diDalam([2, 2], L) === false && diDalam([5/3, 5/3], L) === false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "overlay-poligon",
+   "title": "Overlay: Intersect, Union, Difference",
+   "est_minutes": 30,
+   "slide_from": 23,
+   "slide_to": 25,
+   "body": "## Tujuan\n\n- Memahami overlay poligon: irisan, gabungan, dan selisih.\n- Memakai `intersect`, `union`, dan `difference` dengan signature Turf 7 yang menerima FeatureCollection.\n- Memperbarui kode lama Turf 6 yang masih memakai dua argumen.\n- Menghitung luas wilayah tergenang dan persentasenya dari hasil overlay.\n\n## Apa itu overlay?\n\nDi bab sebelumnya kamu bertanya \"apakah dua bentuk bersentuhan?\" dan jawabannya `true` atau `false`. Overlay melangkah lebih jauh: ia **membuat bentuk baru** dari dua atau lebih poligon.\n\n| Operasi | Hasil | Pertanyaan yang dijawab |\n|---|---|---|\n| `intersect` | bagian yang dimiliki semua poligon | bagian kelurahan mana yang tergenang? |\n| `union` | gabungan semua poligon | berapa luas total wilayah layanan tiga puskesmas? |\n| `difference` | poligon pertama dikurangi sisanya | bagian kelurahan mana yang tetap kering? |\n\nKarena hasilnya bentuk, kamu bisa mengukurnya dengan `area`, menggambarnya dengan Leaflet, atau memakainya lagi sebagai input analisis berikutnya.\n\n## Perubahan penting di Turf 7\n\nKalau kamu mencari contoh di internet, kemungkinan besar kamu akan menemukan kode seperti ini:\n\n```js\n// Gaya Turf 6 (lama)\nturf.intersect(polyA, polyB);\nturf.union(polyA, polyB);\nturf.difference(polyA, polyB);\n```\n\nDi **Turf 7**, ketiga fungsi itu menerima **satu FeatureCollection** berisi poligon (atau multipoligon), bukan dua argumen terpisah:\n\n```js\n// Gaya Turf 7\nconst fc = turf.featureCollection([polyA, polyB]);\nturf.intersect(fc);\nturf.union(fc);\nturf.difference(fc);\n```\n\nKode lama yang dijalankan dengan Turf 7 akan gagal. Contohnya `turf.intersect(polyA, polyB)` melempar error `Must specify at least 2 geometries`, karena argumen pertama dianggap koleksi yang isinya kurang dari dua. Jadi kalau kamu menyalin contoh lama dan mendapat error ini, penyebabnya hampir pasti signature.\n\nKeuntungan signature baru: kamu bisa mengolah lebih dari dua poligon sekaligus, misalnya `union` puluhan zona radius dalam satu panggilan.\n\nArgumen kedua yang opsional untuk `intersect` dan `union` adalah `{ properties }`, untuk mengisi atribut fitur hasilnya. Tanpa opsi itu, `properties` hasil `intersect` kosong. `difference` tidak punya opsi tersebut, dan hasilnya membawa `properties` poligon pertama.\n\n![Overlay di Turf 7](slide:23)\n\n## intersect: bagian yang sama\n\n```js\nconst kel = turf.polygon([[\n  [106.82, -6.18], [106.83, -6.18], [106.83, -6.17],\n  [106.82, -6.17], [106.82, -6.18],\n]], { nama: \"Gambir\" });\n\nconst banjir = turf.polygon([[\n  [106.825, -6.175], [106.835, -6.175], [106.835, -6.165],\n  [106.825, -6.165], [106.825, -6.175],\n]]);\n\nconst basah = turf.intersect(\n  turf.featureCollection([kel, banjir]),\n  { properties: { nama: \"Gambir\" } }\n);\nturf.area(basah) / 10000; // 30.73 ha\n```\n\nKelurahan kotak 0,01° × 0,01° luasnya 122,93 ha. Zona banjir berukuran sama digeser setengah sisi ke timur dan ke utara, sehingga irisannya seperempat kelurahan: 30,73 ha, atau 25%.\n\nBila poligon-poligon itu sama sekali tidak beririsan, `intersect` mengembalikan **`null`**. Selalu periksa sebelum memanggil `area`:\n\n```js\nconst irisan = turf.intersect(fc);\nconst ha = irisan ? turf.area(irisan) / 10000 : 0;\n```\n\n## union: gabungan\n\n```js\nconst gabung = turf.union(turf.featureCollection([kel, banjir]));\nturf.area(gabung) / 10000; // 215.12 ha\n```\n\nLuas gabungan bukan 122,93 + 122,93 = 245,86 ha, karena bagian yang tumpang tindih (30,73 ha) hanya dihitung sekali: 245,86 − 30,73 = 215,13 ha. Selisih 0,01 ha dengan angka Turf hanya akibat pembulatan tiap angka ke dua desimal.\n\nKalau poligon-poligonnya terpisah jauh dan tidak bersentuhan, hasil `union` berupa **MultiPolygon**: satu fitur berisi beberapa bagian yang terpisah. Ini wajar, misalnya gabungan zona radius tiga puskesmas yang berjauhan.\n\nContoh nyata dengan zona radius:\n\n```js\nconst zona = turf.buffer(puskesmas, 3, { units: \"kilometers\" });\nconst wilayahLayanan = turf.union(zona); // zona sudah FeatureCollection\nturf.area(wilayahLayanan) / 1e6;          // km² tanpa hitung ganda\n```\n\nKarena `buffer` pada FeatureCollection mengembalikan FeatureCollection, hasilnya bisa langsung masuk ke `union`.\n\nKegunaan umum `union`: menyatukan zona radius banyak titik agar wilayah yang tumpang tindih tidak dihitung dua kali, atau menyatukan beberapa kelurahan menjadi satu kecamatan.\n\n## difference: dikurangi\n\n```js\nconst kering = turf.difference(turf.featureCollection([kel, banjir]));\nturf.area(kering) / 10000; // 92.19 ha\n```\n\n`difference` mengambil poligon **pertama** lalu memotong semua poligon berikutnya darinya. Karena itu **urutan penting**:\n\n- `[kel, banjir]`: bagian kelurahan yang tidak banjir.\n- `[banjir, kel]`: bagian zona banjir yang berada di luar kelurahan.\n\nKebetulan di contoh ini keduanya hampir sama luas (92,19 dan 92,2 ha) karena bentuknya simetris, tetapi maknanya berbeda dan bentuknya berada di tempat yang berbeda. Untuk `intersect` dan `union`, urutan tidak mengubah hasil bentuknya.\n\nKamu juga bisa memotong beberapa sekaligus: `difference(featureCollection([kel, banjir, jalurHijau]))` memberi bagian kelurahan yang bukan banjir dan bukan jalur hijau. Bila semuanya terpotong habis, hasilnya `null`.\n\n## Contoh: persentase tergenang\n\nMenggabungkan semuanya untuk satu kelurahan:\n\n```js\nfunction persenTergenang(kelurahan, zonaBanjir) {\n  const irisan = turf.intersect(turf.featureCollection([kelurahan, zonaBanjir]));\n  if (!irisan) return 0;\n  return (turf.area(irisan) / turf.area(kelurahan)) * 100;\n}\n\npersenTergenang(kel, banjir); // 25\n```\n\nUlangi untuk setiap kelurahan, simpan hasilnya di `properties.persenBanjir`, lalu warnai poligon di Leaflet berdasarkan nilai itu. Kamu baru saja membuat peta tematik dampak banjir.\n\n## Tips kinerja dan kebersihan data\n\nOverlay adalah operasi yang relatif berat. Beberapa kebiasaan baik:\n\n- **Saring dulu dengan bbox.** Kalau bbox dua poligon tidak beririsan, lewati `intersect`. Latihan bab ini membahas caranya.\n- **Pastikan poligon valid.** Ring yang memotong dirinya sendiri (bentuk angka 8) bisa membuat hasil aneh atau error.\n- **Sederhanakan bila perlu.** Batas wilayah dengan puluhan ribu titik bisa disederhanakan dulu dengan `simplify` (dibahas di bab bentuk turunan) jika presisi tinggi tidak dibutuhkan.\n- **Uji dengan data kecil.** Coba overlay pada dua atau tiga poligon dulu dan cek luasnya masuk akal sebelum menjalankan ratusan kelurahan sekaligus.\n\n## Rangkuman\n\n- Overlay membuat bentuk baru: `intersect` (irisan), `union` (gabungan), `difference` (pertama dikurangi sisanya).\n- Di Turf 7 ketiganya menerima satu FeatureCollection. Kode Turf 6 `intersect(a, b)` melempar error `Must specify at least 2 geometries`.\n- `intersect` dan `difference` bisa mengembalikan `null`, jadi periksa sebelum memakai hasilnya.\n- `union` dari poligon yang terpisah menghasilkan MultiPolygon, dan urutan hanya penting untuk `difference`.\n- Persentase tergenang = luas irisan dibagi luas kelurahan dikali 100.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara memanggil `intersect` di Turf 7 yang benar adalah",
+     "code": "",
+     "options": [
+      "turf.intersect(a, b)",
+      "turf.intersect(turf.featureCollection([a, b]))",
+      "turf.intersect([a, b], 'polygon')",
+      "turf.intersect(a).with(b)"
+     ],
+     "answer": 1,
+     "explanation": "Sejak Turf 7, intersect, union, dan difference menerima satu FeatureCollection."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Bila dua poligon tidak beririsan sama sekali, `intersect` mengembalikan",
+     "code": "",
+     "options": [
+      "Poligon kosong dengan luas 0",
+      "MultiPolygon",
+      "Poligon pertama",
+      "null"
+     ],
+     "answer": 3,
+     "explanation": "Tidak ada irisan berarti null, jadi periksa sebelum memanggil area."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Urutan fitur di dalam FeatureCollection tidak berpengaruh pada hasil `difference`.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "difference memotong poligon berikutnya dari poligon pertama, jadi urutan penting."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Gabungan dua poligon yang terpisah jauh dengan `union` menghasilkan",
+     "code": "",
+     "options": [
+      "MultiPolygon",
+      "null",
+      "Dua FeatureCollection",
+      "Poligon pertama saja"
+     ],
+     "answer": 0,
+     "explanation": "Bagian yang tidak bersentuhan disimpan sebagai MultiPolygon."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Irisan dua kotak",
+     "prompt": "Sebelum menjalankan `intersect` yang mahal, aplikasi sering memeriksa bbox dulu. Tulis `irisanKotak(a, b)` untuk dua bbox `[minX, minY, maxX, maxY]`.\n\n- Kembalikan bbox irisannya.\n- Bila tidak beririsan atau hanya bersentuhan di garis atau titik (lebar atau tinggi irisan 0), kembalikan `null`.",
+     "starter": {
+      "code": "function irisanKotak(a, b) {\n  // TODO\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function irisanKotak(a, b) {\n  const minX = Math.max(a[0], b[0]);\n  const minY = Math.max(a[1], b[1]);\n  const maxX = Math.min(a[2], b[2]);\n  const maxY = Math.min(a[3], b[3]);\n  if (minX >= maxX || minY >= maxY) return null;\n  return [minX, minY, maxX, maxY];\n}\n"
+     },
+     "setup": "const KEL = [106.82, -6.18, 106.83, -6.17];\nconst BANJIR = [106.825, -6.175, 106.835, -6.165];\n",
+     "tests": [
+      {
+       "name": "Kelurahan dan zona banjir",
+       "check": "irisanKotak(KEL, BANJIR).join() === \"106.825,-6.175,106.83,-6.17\""
+      },
+      {
+       "name": "Urutan argumen tidak berpengaruh",
+       "check": "irisanKotak(BANJIR, KEL).join() === irisanKotak(KEL, BANJIR).join()"
+      },
+      {
+       "name": "Kotak berjauhan menghasilkan null",
+       "check": "irisanKotak(KEL, [107, -7, 107.01, -6.99]) === null"
+      },
+      {
+       "name": "Hanya bersentuhan di sisi menghasilkan null",
+       "check": "irisanKotak([0, 0, 1, 1], [1, 0, 2, 1]) === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "titik-dan-garis-terdekat",
+   "title": "Titik dan Garis Terdekat",
+   "est_minutes": 25,
+   "slide_from": 26,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Mencari titik terdekat dari sekumpulan titik dengan `nearestPoint`.\n- Membaca properti `featureIndex` dan `distanceToPoint` beserta satuannya.\n- Mencari titik terdekat pada garis dengan `nearestPointOnLine` dan memakai nama properti baru Turf 7.4.\n- Menerapkan keduanya untuk kasus sekolah terdekat dan proyeksi rumah ke jalan.\n\n## nearestPoint: dari banyak kandidat, mana yang paling dekat?\n\nPertanyaan \"puskesmas terdekat dari rumahku\" atau \"sekolah terdekat dari tiap siswa\" sangat umum. Turf menjawabnya dengan:\n\n```js\nturf.nearestPoint(targetPoint, points, { units });\n```\n\n- `targetPoint`: titik acuan (Feature Point, geometry, atau `[x, y]`).\n- `points`: **FeatureCollection** berisi kandidat Point.\n- `units`: satuan jarak hasil, default `kilometers`.\n\n```js\nconst sekolah = turf.featureCollection([\n  turf.point([110.3671, -7.7829], { nama: \"SMK Tugu\" }),\n  turf.point([110.3644, -7.8053], { nama: \"SMK Kraton\" }),\n  turf.point([110.4100, -7.7800], { nama: \"SMK Timur\" }),\n]);\n\nconst rumah = [110.3750, -7.7950];\nconst n = turf.nearestPoint(rumah, sekolah);\n\nn.properties.nama;            // \"SMK Tugu\"\nn.properties.featureIndex;    // 0\nn.properties.distanceToPoint; // 1.6024... (km)\n```\n\nYang dikembalikan adalah **salinan** fitur kandidat terdekat, dengan semua `properties` aslinya ditambah dua properti baru:\n\n- `featureIndex`: posisi kandidat itu di array `points.features`.\n- `distanceToPoint`: jaraknya ke target, dalam `units` yang kamu minta.\n\nKalau kamu memanggil dengan `{ units: \"meters\" }`, `distanceToPoint` menjadi 1602,4. Untuk perbandingan, jarak rumah itu ke SMK Kraton 1.635,7 m dan ke SMK Timur 4.201,2 m. SMK Tugu dan SMK Kraton selisihnya hanya sekitar 33 m, sebuah pengingat bahwa \"terdekat\" kadang menang tipis dan koordinat yang meleset sedikit bisa mengubah jawaban.\n\n## Cara kerjanya dan batasnya\n\n`nearestPoint` menghitung `distance` (haversine) dari target ke **setiap** kandidat lalu memilih yang terkecil. Sederhana, dan kamu akan menulis versinya sendiri di latihan.\n\nAkibatnya, untuk 1.000 siswa dan 50 sekolah ada 50.000 perhitungan jarak. Itu masih ringan untuk komputer. Tetapi untuk 100.000 titik GPS terhadap 10.000 halte, jumlahnya menjadi satu miliar perhitungan, dan browser akan terasa lambat. Di skala itu, orang memakai **indeks spasial** (misalnya paket `@turf/geojson-rbush` yang berbasis R-tree) atau memindahkan analisis ke basis data spasial seperti PostGIS.\n\nDua catatan lagi:\n\n1. Jaraknya garis lurus. Sekolah \"terdekat\" bisa saja dipisahkan sungai tanpa jembatan. Untuk keputusan nyata seperti zonasi, jarak tempuh lewat jalan lebih adil, dan itu butuh data jaringan jalan serta layanan routing.\n2. Kalau target berada tepat di salah satu kandidat, kandidat itu yang terpilih dengan `distanceToPoint` 0.\n\n![nearestPoint](slide:26)\n\n## Pola: sekolah terdekat untuk setiap siswa\n\n```js\nfor (const s of siswa.features) {\n  const n = turf.nearestPoint(s, sekolah, { units: \"kilometers\" });\n  s.properties.sekolahTerdekat = n.properties.nama;\n  s.properties.jarakKm = n.properties.distanceToPoint;\n}\n\nconst jauh = siswa.features.filter((s) => s.properties.jarakKm > 3);\n```\n\nDua informasi itu cukup untuk peta yang mewarnai siswa berdasarkan sekolah terdekatnya, plus daftar siswa yang tinggal lebih dari 3 km. Proyek akhir kelas ini membangun analisis seperti ini dari nol.\n\n## Terdekat dengan syarat\n\nSering yang dicari bukan sekadar yang terdekat, tetapi yang terdekat **dan memenuhi syarat**: SMK terdekat yang punya jurusan RPL, atau puskesmas terdekat yang buka 24 jam. Saring dulu kandidatnya, baru panggil `nearestPoint`:\n\n```js\nconst punyaRPL = turf.featureCollection(\n  sekolah.features.filter((f) => f.properties.jurusan?.includes(\"RPL\"))\n);\nconst n = punyaRPL.features.length ? turf.nearestPoint(rumah, punyaRPL) : null;\n```\n\nPeriksa koleksi kosong: di Turf 7.4, `nearestPoint` dengan koleksi tanpa kandidat melempar error `geojson is required`, jadi tangani kasus itu sendiri sebelum memanggilnya.\n\n## nearestPointOnLine: titik terdekat di sepanjang garis\n\nKadang kandidatnya bukan titik-titik, melainkan garis: jalan, sungai, jalur angkot. Pertanyaannya: titik mana **di garis** yang paling dekat dengan lokasiku?\n\n```js\nturf.nearestPointOnLine(lines, inputPoint, { units });\n```\n\nPerhatikan urutan argumennya: **garis dulu, baru titik**, kebalikan dari `nearestPoint`.\n\n```js\nconst jalan = turf.lineString([\n  [110.3600, -7.7900],\n  [110.3700, -7.7900],\n  [110.3700, -7.8000],\n]);\nconst rumah = turf.point([110.3750, -7.7950]);\n\nconst snap = turf.nearestPointOnLine(jalan, rumah, { units: \"meters\" });\nsnap.geometry.coordinates;      // [110.37, -7.795]\nsnap.properties.pointDistance;  // 550.8  (rumah ke jalan)\nsnap.properties.segmentIndex;   // 1      (segmen kedua)\nsnap.properties.totalDistance;  // 1657.7 (dari awal jalan)\n```\n\nTitik hasilnya tidak harus salah satu titik sudut garis. Ia bisa berada di tengah segmen, seperti di contoh: `[110.37, -7.795]` ada di tengah segmen kedua yang membujur utara-selatan.\n\n## Nama properti baru di Turf 7.4\n\nTurf 7.4 mulai memindahkan properti hasil `nearestPointOnLine` ke nama yang lebih jelas:\n\n| Nama baru (disarankan) | Nama lama | Arti |\n|---|---|---|\n| `pointDistance` | `dist` | jarak titik input ke titik hasil |\n| `segmentIndex` | `index` | nomor segmen tempat titik ditemukan |\n| `totalDistance` | `location` | jarak sepanjang garis dari awal |\n| `lineStringIndex` | `multiFeatureIndex` | nomor garis pada MultiLineString |\n| `lineDistance` | (baru) | jarak dari awal LineString yang bersangkutan |\n| `segmentDistance` | (baru) | jarak dari awal segmen |\n\nNama lama masih bekerja sampai setidaknya rilis mayor berikutnya, tetapi sudah ditandai usang. Kalau kamu membaca tutorial lama yang memakai `snap.properties.dist`, ganti dengan `pointDistance` untuk kode baru. Semua jarak memakai `units` yang kamu berikan, default kilometer.\n\n## Kegunaan nyata\n\n- **Snap GPS ke rute.** Posisi GPS ojek atau bus sering meleset beberapa meter dari jalan. Proyeksikan ke garis rute agar marker tidak melayang di atas rumah warga.\n- **Progres perjalanan.** `totalDistance` dibagi `turf.length(rute)` memberi persentase rute yang sudah ditempuh.\n- **Jarak ke jalan atau sungai.** `pointDistance` menjawab \"seberapa jauh rumah ini dari jalan utama\" atau \"apakah bangunan ini berada dalam sempadan sungai 50 m\".\n\n## Rangkuman\n\n- `nearestPoint(target, koleksiTitik)` mengembalikan salinan kandidat terdekat plus `featureIndex` dan `distanceToPoint`.\n- `distanceToPoint` memakai `units` yang diminta, default kilometer, dan jaraknya garis lurus, bukan jarak jalan.\n- `nearestPoint` membandingkan semua kandidat. Untuk data sangat besar, pakai indeks spasial atau PostGIS.\n- `nearestPointOnLine(garis, titik)` memberi titik terdekat di garis. Urutan argumennya garis dulu.\n- Di Turf 7.4 gunakan `pointDistance`, `segmentIndex`, dan `totalDistance` sebagai ganti `dist`, `index`, dan `location`.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Properti yang ditambahkan `nearestPoint` ke hasilnya adalah",
+     "code": "",
+     "options": [
+      "index dan dist",
+      "cluster dan centroid",
+      "featureIndex dan distanceToPoint",
+      "pointDistance, segmentIndex, dan totalDistance"
+     ],
+     "answer": 2,
+     "explanation": "nearestPoint menambahkan featureIndex dan distanceToPoint."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Urutan argumen `nearestPointOnLine` yang benar adalah",
+     "code": "",
+     "options": [
+      "Titik dulu, lalu garis",
+      "Koleksi titik, lalu garis",
+      "Garis, titik, lalu bearing",
+      "Garis dulu, lalu titik"
+     ],
+     "answer": 3,
+     "explanation": "Signature: nearestPointOnLine(lines, inputPoint, options)."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di Turf 7.4, `pointDistance` adalah nama yang disarankan sebagai pengganti `dist` pada hasil nearestPointOnLine.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "dist, index, location masih jalan tetapi usang; gunakan pointDistance, segmentIndex, totalDistance."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kelemahan `nearestPoint` untuk 100.000 titik terhadap 10.000 kandidat adalah",
+     "code": "",
+     "options": [
+      "Tidak mendukung koordinat negatif di belahan bumi selatan",
+      "Hanya bisa memakai satuan mil",
+      "Menghitung jarak ke setiap kandidat sehingga lambat",
+      "Selalu memilih kandidat pertama"
+     ],
+     "answer": 2,
+     "explanation": "nearestPoint membandingkan semua kandidat; data besar butuh indeks spasial atau PostGIS."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "nearestPoint versi kamu",
+     "prompt": "Fungsi `jarakKm(a, b)` (haversine) sudah tersedia. Tulis `terdekat(target, daftar)` yang menerima koordinat `[lon, lat]` dan array sekolah `{ nama, coord }`, lalu mengembalikan `{ nama, jarakKm }` untuk sekolah terdekat. Bila `daftar` kosong, kembalikan `null`.",
+     "starter": {
+      "code": "function terdekat(target, daftar) {\n  // TODO\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function terdekat(target, daftar) {\n  let hasil = null;\n  for (const s of daftar) {\n    const d = jarakKm(target, s.coord);\n    if (!hasil || d < hasil.jarakKm) hasil = { nama: s.nama, jarakKm: d };\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "function jarakKm(a, b) {\n  const R = 6371.0088;\n  const rad = (d) => (d * Math.PI) / 180;\n  const dLat = rad(b[1] - a[1]);\n  const dLon = rad(b[0] - a[0]);\n  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;\n  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));\n}\nconst SEKOLAH = [\n  { nama: \"SMK Tugu\", coord: [110.3671, -7.7829] },\n  { nama: \"SMK Kraton\", coord: [110.3644, -7.8053] },\n  { nama: \"SMK Timur\", coord: [110.4100, -7.7800] },\n];\n",
+     "tests": [
+      {
+       "name": "Siswa dekat Tugu memilih SMK Tugu",
+       "check": "terdekat([110.3750, -7.7950], SEKOLAH).nama === \"SMK Tugu\""
+      },
+      {
+       "name": "Jaraknya sekitar 1,602 km",
+       "check": "Math.abs(terdekat([110.3750, -7.7950], SEKOLAH).jarakKm - 1.6024) < 0.0005"
+      },
+      {
+       "name": "Siswa timur memilih SMK Timur",
+       "check": "terdekat([110.4050, -7.7900], SEKOLAH).nama === \"SMK Timur\""
+      },
+      {
+       "name": "Daftar kosong menghasilkan null",
+       "check": "terdekat([110.4, -7.8], []) === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "agregasi-grid-dan-klaster",
+   "title": "Agregasi, Grid, dan Klaster",
+   "est_minutes": 35,
+   "slide_from": 28,
+   "slide_to": 31,
+   "body": "## Tujuan\n\n- Membuat grid kotak dan segi enam dengan `squareGrid` dan `hexGrid`.\n- Menghitung jumlah titik per sel dengan `collect` dan memahami jebakan titik di batas sel.\n- Mengelompokkan titik dengan `clustersKmeans` (jumlah kelompok ditentukan).\n- Mengelompokkan titik berdasarkan kepadatan dengan `clustersDbscan` dan membaca label `core`, `edge`, `noise`.\n\n## Kenapa agregasi?\n\nBayangkan aplikasi lapor sampah sudah menerima 5.000 laporan di satu kota. Kalau semua ditampilkan sebagai marker, peta penuh titik dan tidak ada yang bisa dibaca. Yang sebenarnya ingin diketahui: **di mana laporan paling padat?**\n\nAda dua pendekatan:\n\n1. **Agregasi ke grid.** Bagi wilayah menjadi sel-sel sama besar, hitung laporan per sel, lalu warnai sel berdasarkan jumlahnya. Hasilnya peta panas yang rapi.\n2. **Klaster.** Biarkan data menentukan sendiri kelompoknya, lalu tampilkan pusat dan ukuran tiap kelompok.\n\nBatas administrasi seperti kelurahan juga bisa dipakai (pakai `tag` dari bab sebelumnya), tetapi kelurahan ukurannya berbeda-beda. Grid berukuran sama membuat perbandingan antar sel lebih adil.\n\n## squareGrid dan hexGrid\n\n```js\nconst bbox = [106.80, -6.22, 106.84, -6.18];\n\nconst kotak = turf.squareGrid(bbox, 1, { units: \"kilometers\" });\nkotak.features.length; // 16\n\nconst hex = turf.hexGrid(bbox, 1, { units: \"kilometers\" });\nhex.features.length;   // 3\n```\n\nSignature keduanya mirip: `(bbox, cellSide, options)`. `cellSide` adalah panjang sisi sel, default dalam kilometer. Opsi lain yang berguna:\n\n- `mask`: poligon pembatas, sehingga grid hanya dibuat di dalam wilayah (misalnya batas kecamatan), bukan seluruh kotak bbox.\n- `properties`: atribut awal untuk setiap sel.\n- `triangles: true` (khusus `hexGrid`): setiap segi enam dipecah menjadi segitiga.\n\nGrid hanya berisi sel yang **muat utuh** di dalam bbox, lalu diletakkan di tengah. Bbox di atas berukuran sekitar 4,4 km × 4,4 km. Muat 4 × 4 = 16 kotak bersisi 1 km, tetapi hanya 3 segi enam bersisi 1 km, karena satu segi enam bersisi 1 km lebarnya 2 km dan luasnya sekitar 2,6 km². Untuk hasil yang lebih rinci, kecilkan `cellSide` atau besarkan bbox.\n\n**Catatan akurasi `squareGrid`.** Dokumentasi resmi mengingatkan bahwa sisi sel dikonversi ke **derajat**, sehingga sel hanya sama sisi dalam derajat. Di sekitar Jakarta (lintang sekitar -6,2°), sel \"1 km\" sisi utara-selatannya 1.000 m tetapi sisi timur-baratnya sekitar 994 m, luasnya sekitar 0,994 km². Makin jauh dari khatulistiwa, selisihnya makin besar. Untuk Indonesia yang dekat khatulistiwa, ini masih bisa diterima untuk peta panas.\n\nKenapa segi enam populer? Setiap segi enam punya enam tetangga dengan jarak pusat yang sama, sedangkan kotak punya tetangga sisi dan tetangga sudut yang jaraknya berbeda. Peta panas segi enam juga cenderung lebih enak dilihat karena polanya tidak terlalu kaku.\n\n## collect: hitung titik per sel\n\n```js\nconst hasil = turf.collect(kotak, laporan, \"id\", \"ids\");\n\nfor (const sel of hasil.features) {\n  sel.properties.jumlah = sel.properties.ids.length;\n}\n```\n\n`collect(polygons, points, inProperty, outProperty)` mencari titik di dalam setiap poligon, mengumpulkan nilai `properties[inProperty]` dari titik-titik itu, lalu menaruhnya sebagai **array** di `properties[outProperty]` poligon. Jumlah titik per sel tinggal panjang array tersebut. Karena yang dikumpulkan adalah nilai, kamu juga bisa menghitung hal lain, misalnya total berat sampah: kumpulkan properti `beratKg`, lalu jumlahkan arraynya.\n\n![collect](slide:29)\n\n**Jebakan: titik di batas sel.** `collect` memakai uji titik di dalam poligon yang menganggap titik di garis batas berada di dalam. Akibatnya, titik yang tepat berada di batas antara dua sel bersebelahan **terhitung di kedua sel**. Dalam percobaan dengan grid di atas, satu laporan di koordinat bulat `[106.82, -6.2]` muncul di dua sel sekaligus. Total jumlah per sel jadi lebih besar dari jumlah laporan.\n\nDengan koordinat GPS acak, kasus ini jarang. Dengan data yang koordinatnya dibulatkan (misalnya hanya 2 desimal), kasus ini bisa sering terjadi. Solusinya: hitung sendiri dengan aturan setengah terbuka, yaitu batas kiri dan bawah ikut sel, batas kanan dan atas tidak. Itulah yang kamu kerjakan di latihan bab ini.\n\n## clustersKmeans: k kelompok\n\nK-means membagi titik ke **k** kelompok. Setiap titik masuk ke kelompok yang pusatnya paling dekat, lalu pusat dihitung ulang, berulang sampai stabil.\n\n```js\nconst hasil = turf.clustersKmeans(laporan, { numberOfClusters: 3 });\nhasil.features[0].properties.cluster;  // nomor kelompok, mulai 0\nhasil.features[0].properties.centroid; // [x, y] pusat kelompoknya\n```\n\n- Default `numberOfClusters` adalah akar dari (jumlah titik / 2), dibulatkan. Untuk 50 titik, hasilnya 5.\n- Setiap titik **pasti** masuk salah satu kelompok, termasuk titik yang menyendiri jauh.\n- Secara default input tidak diubah. Opsi `mutate: true` menulis langsung ke input dan lebih cepat untuk data besar.\n\nK-means cocok bila kamu memang tahu berapa kelompok yang dibutuhkan, misalnya \"bagi 300 rumah penerima bantuan menjadi 5 rute petugas\".\n\nKekurangannya: kamu harus menebak k, dan perhitungan memakai koordinat derajat secara langsung (bidang datar), bukan jarak di permukaan bumi. Untuk wilayah sebesar kota, efeknya kecil.\n\n## clustersDbscan: kelompok berdasarkan kepadatan\n\nDBSCAN tidak meminta jumlah kelompok. Ia meminta definisi \"padat\":\n\n```js\nconst hasil = turf.clustersDbscan(laporan, 0.5, {\n  units: \"kilometers\", // default\n  minPoints: 3,        // default\n});\n```\n\nArtinya: titik dianggap berada di daerah padat bila ada cukup tetangga (`minPoints`) dalam jarak `maxDistance` (di sini 0,5 km). Setiap titik mendapat properti `dbscan`:\n\n| Nilai `dbscan` | Arti |\n|---|---|\n| `core` | titik inti di daerah padat |\n| `edge` | titik di pinggir kelompok, dekat titik inti tapi tetangganya sendiri kurang |\n| `noise` | titik menyendiri, tidak masuk kelompok mana pun |\n\nTitik `core` dan `edge` juga mendapat nomor `cluster`. Titik `noise` **tidak** punya nomor `cluster`.\n\nContoh dengan 9 laporan sampah di Jakarta: empat laporan berdekatan di sekitar `[106.802, -6.201]`, tiga di sekitar `[106.82, -6.21]`, dan dua laporan menyendiri. Dengan `maxDistance` 0,5 km dan `minPoints` 3, DBSCAN menghasilkan dua kelompok (4 dan 3 laporan), sedangkan dua laporan lain berlabel `noise`. Dengan k-means dan `numberOfClusters: 3`, sembilan laporan itu tetap dipaksa masuk tiga kelompok, termasuk dua laporan yang menyendiri.\n\nItulah perbedaan terpentingnya: DBSCAN berani bilang \"titik ini tidak termasuk kelompok mana pun\". Untuk mencari titik rawan (hotspot) laporan, DBSCAN biasanya lebih jujur.\n\n## Rangkuman\n\n- `squareGrid` dan `hexGrid` membuat grid dari bbox dengan `cellSide` dalam kilometer secara default. Hanya sel yang muat utuh yang dibuat.\n- Sel `squareGrid` sama sisi dalam derajat, bukan dalam meter. Di sekitar Jakarta, sel 1 km lebarnya sekitar 994 m.\n- `collect(poligon, titik, inProperty, outProperty)` mengumpulkan nilai titik per poligon. Titik tepat di batas bisa terhitung dua kali.\n- `clustersKmeans` membagi semua titik ke k kelompok, default k = akar(n/2) dibulatkan.\n- `clustersDbscan(titik, maxDistance, { minPoints })` mencari kelompok padat dan melabeli titik `core`, `edge`, atau `noise`.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada `clustersDbscan`, titik yang menyendiri diberi label",
+     "code": "",
+     "options": [
+      "noise",
+      "edge",
+      "core",
+      "outlier"
+     ],
+     "answer": 0,
+     "explanation": "Titik noise tidak masuk kelompok dan tidak punya nomor cluster."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Default `numberOfClusters` pada `clustersKmeans` untuk 50 titik adalah",
+     "code": "",
+     "options": [
+      "3",
+      "5",
+      "25",
+      "50"
+     ],
+     "answer": 1,
+     "explanation": "Default akar(n/2) dibulatkan: akar(25) = 5."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Titik yang tepat berada di batas dua sel grid bisa terhitung di kedua sel oleh `collect`.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "collect memakai uji titik-dalam-poligon yang menganggap batas sebagai di dalam."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Sel `squareGrid` bersisi 1 km di sekitar Jakarta",
+     "code": "",
+     "options": [
+      "Selalu persis 1.000 m × 1.000 m",
+      "Berbentuk segi enam",
+      "Sama sisi dalam derajat, sisi timur-barat sekitar 994 m",
+      "Lebih lebar dari 1 km di arah timur-barat"
+     ],
+     "answer": 2,
+     "explanation": "cellSide dikonversi ke derajat, sehingga sisi timur-barat sedikit lebih pendek dari 1 km."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Hitung titik per sel grid",
+     "prompt": "Tulis `hitungPerSel(titik, bbox, ukuran)` untuk grid kotak dalam derajat. `titik` adalah array `[lon, lat]`, `bbox` adalah `[minX, minY, maxX, maxY]`, `ukuran` adalah sisi sel dalam derajat.\n\n- Kolom = `Math.floor((lon - minX) / ukuran)`, baris = `Math.floor((lat - minY) / ukuran)`.\n- Kembalikan objek dengan kunci `\"kolom,baris\"` dan nilai jumlah titik. Sel kosong tidak perlu ditulis.\n- Titik di luar bbox (`lon < minX`, `lon >= maxX`, `lat < minY`, atau `lat >= maxY`) diabaikan.\n\nKarena memakai `Math.floor`, titik di garis batas selalu masuk tepat satu sel, tidak terhitung dua kali seperti pada `collect`.",
+     "starter": {
+      "code": "function hitungPerSel(titik, bbox, ukuran) {\n  const hasil = {};\n  // TODO\n  return hasil;\n}\n"
+     },
+     "solution": {
+      "code": "function hitungPerSel(titik, bbox, ukuran) {\n  const [minX, minY, maxX, maxY] = bbox;\n  const hasil = {};\n  for (const [lon, lat] of titik) {\n    if (lon < minX || lon >= maxX || lat < minY || lat >= maxY) continue;\n    const kunci = Math.floor((lon - minX) / ukuran) + \",\" + Math.floor((lat - minY) / ukuran);\n    hasil[kunci] = (hasil[kunci] || 0) + 1;\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "const BBOX = [0, 0, 4, 4];\nconst LAPORAN = [[0.2, 0.3], [0.9, 0.1], [2, 1.5], [3.5, 3.5], [3.9, 3.1], [4, 2], [-1, 1]];\n",
+     "tests": [
+      {
+       "name": "Sel 0,0 berisi dua laporan",
+       "check": "hitungPerSel(LAPORAN, BBOX, 1)[\"0,0\"] === 2"
+      },
+      {
+       "name": "Titik di garis batas x=2 masuk kolom 2",
+       "check": "hitungPerSel(LAPORAN, BBOX, 1)[\"2,1\"] === 1 && hitungPerSel(LAPORAN, BBOX, 1)[\"1,1\"] === undefined"
+      },
+      {
+       "name": "Titik di luar bbox diabaikan",
+       "check": "Object.values(hitungPerSel(LAPORAN, BBOX, 1)).reduce((a, b) => a + b, 0) === 5"
+      },
+      {
+       "name": "Sel 3,3 berisi dua laporan",
+       "check": "hitungPerSel(LAPORAN, BBOX, 1)[\"3,3\"] === 2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "bentuk-turunan",
+   "title": "Simplify, Voronoi, Convex, dan Concave",
+   "est_minutes": 25,
+   "slide_from": 32,
+   "slide_to": 34,
+   "body": "## Tujuan\n\n- Menyederhanakan garis dan poligon dengan `simplify` dan memilih `tolerance` yang masuk akal.\n- Membagi wilayah menjadi sel titik terdekat dengan `voronoi`.\n- Membuat batas sebaran titik dengan `convex` dan `concave`.\n- Mengenali kapan bentuk turunan cocok dan kapan menyesatkan.\n\n## Bentuk turunan\n\nBab-bab sebelumnya mengukur dan menguji data yang sudah ada. Bab ini membahas fungsi yang **membuat bentuk baru dari data**: garis yang lebih ringan, wilayah titik terdekat, dan batas sebaran. Hasilnya sering dipakai sebagai lapisan bantu di peta atau sebagai input analisis berikutnya.\n\n## simplify: lebih sedikit titik, bentuk mirip\n\nBatas wilayah dari survei atau digitasi bisa berisi puluhan ribu titik. Berkas GeoJSON jadi besar, peta lambat digambar, dan overlay jadi berat. `simplify` membuang titik-titik yang tidak banyak mengubah bentuk.\n\n```js\nconst ringan = turf.simplify(sungai, { tolerance: 0.0001, highQuality: false });\n```\n\nOpsi yang tersedia:\n\n- `tolerance`: seberapa jauh garis baru boleh menyimpang dari garis asli. **Default 1.**\n- `highQuality`: `true` memakai algoritma yang lebih teliti tetapi lebih lambat. Default `false`.\n- `mutate`: `true` mengubah input langsung, lebih cepat. Default `false`.\n\nTurf memakai algoritma **Douglas-Peucker** (dari pustaka simplify-js) yang bekerja di bidang datar pada nilai koordinat. Karena koordinat kita dalam derajat, **`tolerance` juga dalam derajat**. Inilah jebakan terbesarnya: default `tolerance` 1 berarti 1 derajat, sekitar 111 km. Garis sungai sepanjang beberapa kilometer yang disederhanakan dengan default akan tinggal dua titik, yaitu titik awal dan akhirnya.\n\nHasil percobaan pada garis sungai berliku 51 titik sepanjang sekitar 2.427 m:\n\n| tolerance (derajat) | Kira-kira | Sisa titik | Panjang hasil |\n|---|---|---|---|\n| 0.00001 | 1 m | 51 | 2.427 m |\n| 0.0001 | 11 m | 12 | 2.410 m |\n| 0.001 | 111 m | 4 | 2.370 m |\n| 1 (default) | 111 km | 2 | garis lurus |\n\nUntuk batas kelurahan atau sungai di peta kota, coba mulai dari `0.0001` sampai `0.001`, lalu lihat hasilnya di peta. Ingat juga bahwa `simplify` mengubah luas dan panjang. Hitung `area` dan `length` dari data **asli**, dan pakai data yang disederhanakan hanya untuk tampilan.\n\n![simplify](slide:32)\n\n## voronoi: wilayah titik terdekat\n\nDiagram Voronoi membagi bidang menjadi sel, satu sel untuk setiap titik. Setiap lokasi di dalam sebuah sel lebih dekat ke titik pemilik sel itu daripada ke titik lain mana pun.\n\n```js\nconst sekolah = turf.featureCollection([\n  turf.point([110.3671, -7.7829], { nama: \"SMK Tugu\" }),\n  turf.point([110.3644, -7.8053], { nama: \"SMK Kraton\" }),\n  turf.point([110.4100, -7.7800], { nama: \"SMK Timur\" }),\n]);\n\nconst sel = turf.voronoi(sekolah, { bbox: [110.32, -7.86, 110.45, -7.75] });\nsel.features.length; // 3\n```\n\n`voronoi(points, { bbox })` mengembalikan FeatureCollection poligon, satu untuk setiap titik, dan setiap sel membawa `properties` titiknya. Diagram Voronoi pada dasarnya tidak berbatas di tepi luar, jadi `bbox` dipakai untuk memotongnya. **Selalu isi `bbox` sendiri** sesuai wilayah datamu. Tanpa itu, Turf memakai bbox seluruh dunia `[-180, -85, 180, 85]` dan sel-sel di tepi data menjadi raksasa, membentang sampai ke benua lain.\n\nPada contoh di atas, sel SMK Tugu luasnya sekitar 35,6 km², SMK Kraton 70,8 km², dan SMK Timur 68,8 km² di dalam bbox tersebut.\n\nKegunaannya: gambaran kasar \"wilayah layanan\" setiap sekolah, puskesmas, atau menara BTS. Dua catatan:\n\n- Voronoi dihitung di bidang datar pada koordinat derajat, jadi untuk wilayah kota hasilnya mendekati, bukan persis sama, dengan `nearestPoint` yang memakai jarak haversine.\n- Wilayah Voronoi memakai jarak garis lurus. Sungai, jalan tol, dan bukit tidak diperhitungkan.\n\n## convex: karet gelang\n\n`convex(geojson)` membuat **selubung cembung** (convex hull): poligon cembung terkecil yang memuat semua titik. Bayangkan karet gelang yang direntangkan mengelilingi paku-paku lalu dilepas.\n\n```js\nconst batas = turf.convex(laporan);\nturf.area(batas) / 1e6; // luas area sebaran laporan dalam km²\n```\n\nOpsi `concavity` (default `Infinity`, yaitu selubung cembung murni) dan `properties` tersedia. Selubung cembung cepat dan selalu menghasilkan satu poligon, tetapi bisa menipu: sebaran berbentuk U atau L akan \"ditutup\" sehingga area kosong di tengah ikut terhitung.\n\n## concave: mengikuti bentuk sebaran\n\n`concave(points, { maxEdge, units })` membuat **selubung cekung** yang lebih mengikuti bentuk sebaran. Caranya: buat jaring segitiga dari semua titik, lalu buang segitiga yang punya sisi lebih panjang dari `maxEdge`. Default `maxEdge` adalah `Infinity` dan `units` default kilometer.\n\nPercobaan dengan titik-titik berjarak sekitar 1,1 km yang membentuk huruf U:\n\n| Fungsi | Hasil | Luas |\n|---|---|---|\n| `convex` | satu poligon menutupi lubang U | 19,60 km² |\n| `concave`, `maxEdge: 3` | sama dengan convex | 19,60 km² |\n| `concave`, `maxEdge: 2` | mengikuti bentuk U | 11,03 km² |\n| `concave`, `maxEdge: 1.5` | `null` | - |\n\nDua hal yang terlihat dari tabel:\n\n1. `maxEdge` yang terlalu besar membuat `concave` sama dengan `convex`.\n2. `maxEdge` yang terlalu kecil (lebih kecil dari jarak antar titik, termasuk jarak diagonal) membuang semua segitiga, dan hasilnya **`null`**. Selalu periksa hasilnya sebelum dipakai.\n\nHasil `concave` juga bisa berupa MultiPolygon bila sebarannya terpecah menjadi beberapa bagian.\n\n## Memilih alat yang tepat\n\n| Kebutuhan | Fungsi |\n|---|---|\n| Peta lambat karena batas wilayah terlalu detail | `simplify` |\n| Gambaran wilayah layanan titik fasilitas | `voronoi` |\n| Batas kasar area sebaran, cepat | `convex` |\n| Batas sebaran yang mengikuti bentuk | `concave` |\n\nKetiga fungsi terakhir menghasilkan bentuk yang **dibuat dari asumsi**, bukan data resmi. Saat menampilkannya ke pengguna, beri keterangan seperti \"perkiraan wilayah layanan berdasarkan jarak garis lurus\" agar tidak disangka batas resmi.\n\n## Rangkuman\n\n- `simplify` memakai Douglas-Peucker dengan `tolerance` dalam derajat. Default 1 derajat terlalu besar, jadi isi sendiri, misalnya 0.0001.\n- Hitung luas dan panjang dari data asli, dan pakai hasil `simplify` untuk tampilan.\n- `voronoi(titik, { bbox })` membagi wilayah menjadi sel titik terdekat. Selalu isi `bbox`.\n- `convex` membuat selubung cembung yang bisa menutup lubang, `concave` dengan `maxEdge` lebih mengikuti bentuk tetapi bisa `null`.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Satuan `tolerance` pada `turf.simplify` adalah",
+     "code": "",
+     "options": [
+      "Derajat, satuan koordinat data",
+      "Meter",
+      "Kilometer",
+      "Persen jumlah titik yang boleh dibuang"
+     ],
+     "answer": 0,
+     "explanation": "simplify bekerja pada nilai koordinat, jadi tolerance dalam derajat."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Memanggil `turf.simplify` tanpa opsi aman untuk batas kelurahan karena default tolerance-nya sangat kecil.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Default tolerance 1 derajat (sekitar 111 km), jauh terlalu besar."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "`turf.concave` mengembalikan null bila",
+     "code": "",
+     "options": [
+      "Jumlah titik lebih dari 100",
+      "maxEdge diisi Infinity",
+      "Sebaran titik membentuk huruf U atau L",
+      "maxEdge lebih kecil dari jarak antar titik"
+     ],
+     "answer": 3,
+     "explanation": "Semua segitiga dibuang bila sisinya lebih panjang dari maxEdge."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Opsi yang sebaiknya selalu diisi saat memanggil `voronoi` adalah",
+     "code": "",
+     "options": [
+      "units",
+      "bbox",
+      "steps",
+      "tolerance"
+     ],
+     "answer": 1,
+     "explanation": "Tanpa bbox, Turf memakai bbox seluruh dunia sehingga sel tepi menjadi raksasa."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "kasus-nyata-dan-batas-akurasi",
+   "title": "Kasus Nyata dan Batas Akurasi",
+   "est_minutes": 30,
+   "slide_from": 35,
+   "slide_to": 38,
+   "body": "## Tujuan\n\n- Merangkai fungsi Turf untuk tiga kasus nyata: radius layanan, zona banjir, dan sebaran titik per kelurahan.\n- Memahami batas akurasi Turf yang menganggap bumi sebagai bola.\n- Memperkirakan besar kesalahan jarak dibanding perhitungan ellipsoid WGS84.\n- Mengenali tanda-tanda kapan analisis sebaiknya pindah ke PostGIS.\n\n## Kasus 1: radius layanan puskesmas\n\nDinas kesehatan ingin tahu permukiman mana yang berada lebih dari 3 km dari puskesmas mana pun. Datanya: titik puskesmas dan titik permukiman (misalnya pusat RT).\n\n**Cara A, dengan jarak.** Untuk setiap permukiman, cari puskesmas terdekat dan bandingkan jaraknya:\n\n```js\nconst jauh = permukiman.features.filter((r) => {\n  const n = turf.nearestPoint(r, puskesmas, { units: \"kilometers\" });\n  return n.properties.distanceToPoint > 3;\n});\n```\n\n**Cara B, dengan bentuk.** Buat zona radius, gabungkan, lalu saring:\n\n```js\nconst zona = turf.union(turf.buffer(puskesmas, 3, { units: \"kilometers\", steps: 32 }));\nconst terjangkau = turf.pointsWithinPolygon(permukiman, zona);\n```\n\nCara A lebih tepat karena memakai jarak haversine langsung, tanpa pendekatan segi banyak. Cara B menghasilkan **bentuk** yang bisa digambar di Leaflet, sehingga pengambil keputusan langsung melihat celah wilayah yang belum terlayani. Praktik yang baik: pakai cara A untuk angka di laporan dan cara B untuk visualisasi. Ingat bahwa `steps` default 8 membuat lingkaran sedikit lebih kecil dari aslinya, sehingga permukiman yang tepat di tepi radius bisa terlewat.\n\nPeringatan yang wajib ditulis di laporan: ini **jarak garis lurus**. Permukiman yang 2 km garis lurus dari puskesmas bisa butuh 8 km perjalanan bila terhalang sungai atau perbukitan.\n\n## Kasus 2: zona banjir per kelurahan\n\nBPBD memberi poligon genangan dari kejadian banjir terakhir. Pertanyaannya: berapa hektare dan berapa persen tiap kelurahan yang tergenang?\n\n```js\nfor (const kel of kelurahan.features) {\n  const irisan = turf.intersect(turf.featureCollection([kel, genangan]));\n  const luasHa = turf.area(kel) / 10000;\n  const basahHa = irisan ? turf.area(irisan) / 10000 : 0;\n  kel.properties.basahHa = Math.round(basahHa * 100) / 100;\n  kel.properties.persen = Math.round((basahHa / luasHa) * 1000) / 10;\n}\n```\n\nIngat signature Turf 7: `intersect` menerima FeatureCollection, dan hasilnya bisa `null`. Agar cepat, lewati kelurahan yang bbox-nya tidak beririsan dengan bbox genangan. Hasilnya, `properties.persen`, siap dipakai untuk mewarnai peta tematik di Leaflet.\n\n![Kasus banjir dan kelurahan](slide:36)\n\n## Kasus 3: sebaran laporan per kelurahan\n\nAplikasi pengaduan warga menerima titik laporan. Kepala dinas ingin tabel jumlah laporan per kelurahan.\n\n```js\nconst bertanda = turf.tag(laporan, kelurahan, \"nama\", \"kelurahan\");\n\nconst jumlah = {};\nfor (const f of bertanda.features) {\n  const k = f.properties.kelurahan ?? \"(di luar wilayah)\";\n  jumlah[k] = (jumlah[k] || 0) + 1;\n}\n```\n\nLaporan yang jatuh di luar semua poligon mendapat `undefined`, jadi beri label sendiri dan periksa: mungkin koordinatnya tertukar, atau GPS-nya meleset ke laut. Untuk perbandingan yang lebih adil antar kelurahan yang luasnya berbeda, hitung juga **kepadatan**: jumlah laporan dibagi luas kelurahan dalam km².\n\n## Bola vs ellipsoid\n\nSemua kasus di atas memakai fungsi Turf yang menganggap bumi sebagai **bola** dengan jari-jari 6.371.008,8 m. Bumi yang sebenarnya lebih mirip **ellipsoid**: sedikit pepat di kutub. Ellipsoid WGS84, acuan GPS, punya jari-jari khatulistiwa 6.378.137 m dan pemepatan 1/298,257223563.\n\nSeberapa besar selisihnya? Berikut perbandingan `turf.distance` dengan jarak geodesik di ellipsoid WGS84 (dihitung dengan rumus Vincenty):\n\n| Rute | Turf (bola) | Ellipsoid | Selisih |\n|---|---|---|---|\n| Monas ke Bundaran HI | 2.228,3 m | 2.216,8 m | +0,52% |\n| Tugu ke Kraton Yogyakarta | 2.508,5 m | 2.495,2 m | +0,53% |\n| Monas ke Gedung Sate | 119,08 km | 118,86 km | +0,19% |\n| Monas ke Tugu Pahlawan Surabaya | 663,5 km | 664,1 km | -0,10% |\n| 1° utara-selatan di khatulistiwa | 111,195 km | 110,574 km | +0,56% |\n\nPolanya: di Indonesia yang dekat khatulistiwa, jarak **utara-selatan** dari Turf cenderung lebih panjang sekitar 0,5%, sedangkan untuk arah timur-barat selisihnya lebih kecil dan bisa berbalik tanda. Secara umum kesalahan haversine terhadap ellipsoid berada di kisaran sampai sekitar 0,5%. Luas dari `area` juga dihitung di bola, jadi berlaku batas yang serupa.\n\nApa artinya dalam praktik?\n\n- Radius 3 km bisa meleset sekitar 15 m. Untuk peta layanan, ini jauh lebih kecil daripada ketidakpastian koordinat rumah siswa.\n- Untuk visualisasi, estimasi, dan aplikasi edukasi, Turf lebih dari cukup.\n- Untuk **pengukuran resmi** seperti batas tanah atau batas wilayah administrasi, angka dari Turf tidak boleh dijadikan acuan. Pengukuran resmi dilakukan petugas berwenang dengan alat dan sistem koordinat yang ditetapkan.\n\n## Kapan pindah ke PostGIS?\n\nTurf unggul untuk analisis interaktif di browser: hasil langsung muncul saat pengguna mengklik peta, tanpa bolak-balik ke server. Tetapi ada tanda-tanda bahwa analisis sebaiknya pindah ke basis data spasial seperti **PostGIS**:\n\n1. **Data besar.** Ratusan ribu atau jutaan fitur. Mengirim semuanya ke browser sudah lambat, apalagi menganalisisnya. PostGIS punya **indeks spasial** sehingga query seperti \"titik dalam radius 3 km\" tidak perlu memeriksa setiap baris.\n2. **Gabung dengan data lain.** Analisis yang butuh tabel siswa, nilai, dan kehadiran sekaligus lebih alami ditulis sebagai query SQL.\n3. **Butuh hitungan ellipsoid atau proyeksi.** Tipe `geography` di PostGIS menghitung jarak di ellipsoid, dan PostGIS bisa mengubah proyeksi data dengan `ST_Transform`.\n4. **Data rahasia.** Alamat rumah siswa tidak boleh dikirim utuh ke browser. Server cukup mengirim hasil agregat.\n5. **Analisis terjadwal.** Laporan harian yang dihitung ulang setiap malam lebih cocok sebagai query terjadwal di server.\n\nPola arsitektur yang umum: PostGIS di server untuk penyimpanan dan analisis berat, API mengirim GeoJSON hasil, lalu Turf di browser untuk interaksi ringan seperti mengukur jarak yang diklik pengguna atau menyaring titik yang terlihat. Turf dan PostGIS bukan pesaing, melainkan dua lapisan yang saling melengkapi. Kelas PostGIS di track ini membahas lapisan server tersebut.\n\n## Rangkuman\n\n- Radius layanan: pakai `nearestPoint` untuk angka yang tepat dan `buffer` plus `union` untuk visualisasi celah layanan.\n- Zona banjir: `intersect` per kelurahan, lalu luas irisan dibagi luas kelurahan memberi persentase.\n- Sebaran laporan: `tag` ke kelurahan lalu hitung per nama, dan tangani laporan di luar wilayah.\n- Turf menganggap bumi bola. Selisih jarak terhadap ellipsoid WGS84 sampai sekitar 0,5%, cukup untuk estimasi tetapi tidak untuk ukur resmi.\n- Pindah ke PostGIS untuk data besar, query gabungan, hitungan ellipsoid, data rahasia, dan analisis terjadwal.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Selisih jarak haversine Turf terhadap jarak di ellipsoid WGS84 umumnya",
+     "code": "",
+     "options": [
+      "Sampai sekitar 10%",
+      "Sampai sekitar 0,5%",
+      "Selalu nol",
+      "Sekitar 5 km untuk jarak berapa pun"
+     ],
+     "answer": 1,
+     "explanation": "Bumi bola vs ellipsoid memberi selisih sampai sekitar 0,5%."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Untuk angka resmi siswa di luar radius 3 km, cara yang lebih tepat adalah",
+     "code": "",
+     "options": [
+      "buffer steps 8 lalu pointsWithinPolygon",
+      "convex dari semua sekolah",
+      "simplify batas kota",
+      "nearestPoint lalu bandingkan distanceToPoint dengan 3"
+     ],
+     "answer": 3,
+     "explanation": "Jarak haversine langsung lebih tepat daripada lingkaran segi banyak."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Data alamat rumah siswa yang rahasia sebaiknya dianalisis di server (misalnya PostGIS) dan browser hanya menerima hasil agregat.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Data rahasia tidak boleh dikirim utuh ke browser."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Persentase kelurahan yang tergenang dihitung dengan",
+     "code": "",
+     "options": [
+      "Luas irisan dibagi luas kelurahan dikali 100",
+      "Luas gabungan dibagi luas genangan dikali 100",
+      "Jumlah titik sudut irisan",
+      "Jarak centroid kelurahan ke genangan"
+     ],
+     "answer": 0,
+     "explanation": "Irisan (intersect) dibagi luas kelurahan memberi proporsi yang tergenang."
+    }
+   ],
+   "exercises": []
+  }
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Analisis Jangkauan Sekolah",
+  "brief": "Dinas pendidikan ingin tahu seberapa jauh siswa dari sekolah. Data tiga SMK dan delapan siswa di Yogyakarta sudah tersedia di `SEKOLAH` dan `SISWA` (koordinat `[lon, lat]`, WGS84). Kamu menulis versi mini dari `turf.distance` dan `turf.nearestPoint` tanpa pustaka.\n\n**Fungsi yang harus kamu buat:**\n\n- `jarakKm(a, b)`: jarak haversine dalam km, R = 6371.0088.\n- `sekolahTerdekat(siswa)`: objek `{ id, jarakKm }` berisi `id` sekolah terdekat dan jaraknya.\n- `diLuarRadius(radiusKm)`: array `id` siswa yang jarak ke sekolah terdekatnya **lebih dari** `radiusKm`, urut sesuai `SISWA`.\n- `ringkasan(radiusKm)`: objek `{ perSekolah, rataRataKm, diLuar }`. `perSekolah` memetakan `id` sekolah ke jumlah siswa yang terdekat ke sana (sekolah tanpa siswa tetap ditulis 0), `rataRataKm` rata-rata jarak ke sekolah terdekat dibulatkan 2 desimal, `diLuar` jumlah siswa di luar radius.\n\n**Contoh hasil:** siswa 1 di `[110.3750, -7.7950]` terdekat ke sekolah `A` (SMK Tugu) sejauh sekitar 1,602 km. Dengan radius 3 km, siswa 5, 6, dan 8 berada di luar jangkauan.\n\nSetelah lolos, coba bayangkan versi Turf-nya: `turf.nearestPoint` untuk tiap siswa, lalu `turf.buffer` 3 km per sekolah untuk digambar di Leaflet.",
+  "prompt": "Lengkapi empat fungsi: jarakKm, sekolahTerdekat, diLuarRadius, dan ringkasan.",
+  "starter": {
+   "code": "function jarakKm(a, b) {\n  // TODO: haversine, a dan b berupa [lon, lat]\n  return 0;\n}\n\nfunction sekolahTerdekat(siswa) {\n  // TODO: { id, jarakKm } sekolah terdekat dari siswa.coord\n  return { id: \"\", jarakKm: 0 };\n}\n\nfunction diLuarRadius(radiusKm) {\n  // TODO: id siswa yang jarak terdekatnya > radiusKm\n  return [];\n}\n\nfunction ringkasan(radiusKm) {\n  // TODO\n  return { perSekolah: {}, rataRataKm: 0, diLuar: 0 };\n}\n"
+  },
+  "solution": {
+   "code": "function jarakKm(a, b) {\n  const R = 6371.0088;\n  const rad = (d) => (d * Math.PI) / 180;\n  const dLat = rad(b[1] - a[1]);\n  const dLon = rad(b[0] - a[0]);\n  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;\n  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));\n}\n\nfunction sekolahTerdekat(siswa) {\n  let hasil = null;\n  for (const s of SEKOLAH) {\n    const d = jarakKm(siswa.coord, s.coord);\n    if (!hasil || d < hasil.jarakKm) hasil = { id: s.id, jarakKm: d };\n  }\n  return hasil;\n}\n\nfunction diLuarRadius(radiusKm) {\n  return SISWA.filter((s) => sekolahTerdekat(s).jarakKm > radiusKm).map((s) => s.id);\n}\n\nfunction ringkasan(radiusKm) {\n  const perSekolah = {};\n  for (const s of SEKOLAH) perSekolah[s.id] = 0;\n  let total = 0;\n  for (const s of SISWA) {\n    const t = sekolahTerdekat(s);\n    perSekolah[t.id] += 1;\n    total += t.jarakKm;\n  }\n  return {\n    perSekolah,\n    rataRataKm: Math.round((total / SISWA.length) * 100) / 100,\n    diLuar: diLuarRadius(radiusKm).length,\n  };\n}\n"
+  },
+  "setup": "const SEKOLAH = [\n  { id: \"A\", nama: \"SMK Tugu\", coord: [110.3671, -7.7829] },\n  { id: \"B\", nama: \"SMK Kraton\", coord: [110.3644, -7.8053] },\n  { id: \"C\", nama: \"SMK Timur\", coord: [110.4100, -7.7800] },\n];\nconst SISWA = [\n  { id: 1, coord: [110.3750, -7.7950] },\n  { id: 2, coord: [110.3600, -7.7750] },\n  { id: 3, coord: [110.4050, -7.7900] },\n  { id: 4, coord: [110.3550, -7.8200] },\n  { id: 5, coord: [110.4400, -7.7600] },\n  { id: 6, coord: [110.3300, -7.8300] },\n  { id: 7, coord: [110.3900, -7.7700] },\n  { id: 8, coord: [110.3700, -7.8500] },\n];\n",
+  "tests": [
+   {
+    "name": "jarakKm Tugu ke Kraton sekitar 2,508 km",
+    "check": "Math.abs(jarakKm([110.3671, -7.7829], [110.3644, -7.8053]) - 2.5085) < 0.0005"
+   },
+   {
+    "name": "jarakKm titik sama bernilai 0",
+    "check": "jarakKm([110.4, -7.8], [110.4, -7.8]) === 0"
+   },
+   {
+    "name": "Siswa 1 terdekat ke A sekitar 1,602 km",
+    "check": "sekolahTerdekat(SISWA[0]).id === \"A\" && Math.abs(sekolahTerdekat(SISWA[0]).jarakKm - 1.6024) < 0.0005"
+   },
+   {
+    "name": "Siswa 4 terdekat ke B",
+    "check": "sekolahTerdekat(SISWA[3]).id === \"B\" && Math.abs(sekolahTerdekat(SISWA[3]).jarakKm - 1.935) < 0.0005"
+   },
+   {
+    "name": "Siswa 7 terdekat ke C, bukan A",
+    "check": "sekolahTerdekat(SISWA[6]).id === \"C\""
+   },
+   {
+    "name": "Di luar 3 km: siswa 5, 6, 8",
+    "check": "diLuarRadius(3).join() === \"5,6,8\""
+   },
+   {
+    "name": "Di luar 5 km hanya siswa 8",
+    "check": "diLuarRadius(5).join() === \"8\""
+   },
+   {
+    "name": "Jumlah siswa per sekolah",
+    "check": "JSON.stringify(ringkasan(3).perSekolah) === JSON.stringify({ A: 2, B: 3, C: 3 })"
+   },
+   {
+    "name": "Rata-rata jarak 2,76 km",
+    "check": "ringkasan(3).rataRataKm === 2.76"
+   },
+   {
+    "name": "Jumlah di luar radius 3 km",
+    "check": "ringkasan(3).diLuar === 3"
+   }
+  ]
+ }
+}
