@@ -63,7 +63,7 @@ export default function FirewallNat({ title }: { title: string }) {
         {rules.length === 0 && <li className="text-xs text-zinc-400">Tidak ada aturan: semua paket diterima.</li>}
       </ol>
       <div className="mt-2 flex flex-wrap gap-2">
-        <select aria-label="Aturan yang ditambahkan" value={pilih} onChange={(e) => setPilih(+e.target.value)} className="min-h-11 w-full min-w-0 rounded-full border-2 border-noir bg-zinc-800 px-3 font-mono text-xs sm:w-auto sm:flex-1">
+        <select aria-label="Aturan yang ditambahkan" value={pilih} onChange={(e) => setPilih(+e.target.value)} className="min-h-11 w-full min-w-0 rounded-xl border-2 border-noir bg-zinc-800 px-3 font-mono text-xs sm:w-auto sm:flex-1">
           {TEMPLATE.map((t, i) => <option key={i} value={i}>{teksAturan(t)}</option>)}
         </select>
         <button type="button" onClick={() => setRules([...rules, TEMPLATE[pilih]])} className={simButton}>Tambah di akhir</button>

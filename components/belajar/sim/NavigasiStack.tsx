@@ -84,7 +84,7 @@ export default function NavigasiStack({ title }: { title: string }) {
       <form className="mt-3 grid gap-1" onSubmit={(e) => { e.preventDefault(); buka(tautan.trim()); }}>
         <label htmlFor="ns-link" className="text-sm font-bold">Deep link</label>
         <div className="flex flex-wrap gap-2">
-          <input id="ns-link" value={tautan} onChange={(e) => setTautan(e.target.value)} spellCheck={false} className="min-h-11 min-w-0 flex-1 rounded-full border-2 border-noir bg-zinc-800 px-4 font-mono text-sm" />
+          <input id="ns-link" value={tautan} onChange={(e) => setTautan(e.target.value)} spellCheck={false} className="min-h-11 min-w-0 flex-1 rounded-xl border-2 border-noir bg-zinc-800 px-4 font-mono text-sm" />
           <button type="submit" className={simButton}>Buka</button>
         </div>
         <div className="flex flex-wrap gap-1">

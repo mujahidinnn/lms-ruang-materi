@@ -62,7 +62,7 @@ export default function StackQueue({ title }: { title: string }) {
 
       <div className="mt-2 flex flex-wrap gap-2">
         <input value={raw} onChange={(e) => setRaw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doAdd()} maxLength={3} aria-label="Nilai item" placeholder={next}
-          className="min-h-11 w-20 rounded-full border-2 border-noir bg-zinc-800 px-3 text-center text-sm font-bold" />
+          className="min-h-11 w-20 rounded-xl border-2 border-noir bg-zinc-800 px-3 text-center text-sm font-bold" />
         <button type="button" onClick={doAdd} className={simButton}>Tambah</button>
         <button type="button" onClick={doRemove} className={simGhost}>Keluarkan</button>
         <button type="button" onClick={reset} disabled={!s.stack.length && !res} className={simGhost}>Reset</button>

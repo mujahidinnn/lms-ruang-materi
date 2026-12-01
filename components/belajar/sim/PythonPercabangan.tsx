@@ -40,7 +40,7 @@ export default function PythonPercabangan({ title }: { title: string }) {
             <span className="font-mono">nilai = {nilai}</span>
             <input type="range" min={0} max={100} value={nilai} onChange={(e) => setVal(+e.target.value)} className="min-w-0 grow accent-[#b5d36f]" aria-label="Nilai ujian" />
           </label>
-          <input type="number" min={0} max={100} inputMode="numeric" value={nilai} onChange={(e) => setVal(+e.target.value)} className="min-h-11 w-20 rounded-lg border-2 border-zinc-600 bg-black/40 px-2 text-center font-mono text-sm font-bold" aria-label="Ketik nilai" />
+          <input type="number" min={0} max={100} inputMode="numeric" value={nilai} onChange={(e) => setVal(+e.target.value)} className="min-h-11 w-20 rounded-xl border-2 border-zinc-600 bg-black/40 px-2 text-center font-mono text-sm font-bold" aria-label="Ketik nilai" />
         </div>
         <p className="mt-1 text-xs text-zinc-400">{p.hint}</p>
 

@@ -19,7 +19,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
       <label htmlFor={`k-${label}`} className="text-sm font-bold">{label}</label>
       <div className="flex gap-2">
         <input type="color" aria-label={`Pemilih warna ${label}`} value={hex} onChange={(e) => onChange(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded-lg border-2 border-noir bg-zinc-800 p-1" />
-        <input id={`k-${label}`} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} aria-invalid={!ok} className="min-h-11 min-w-0 flex-1 rounded-lg border-2 border-noir bg-zinc-800 px-3 font-mono text-sm text-zinc-100 aria-[invalid=true]:border-red-400" />
+        <input id={`k-${label}`} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} aria-invalid={!ok} className="min-h-11 min-w-0 flex-1 rounded-xl border-2 border-noir bg-zinc-800 px-3 font-mono text-sm text-zinc-100 aria-[invalid=true]:border-red-400" />
       </div>
       {!ok && <span className="text-xs text-red-400">Format hex tidak valid (contoh #1a2b3c).</span>}
     </div>

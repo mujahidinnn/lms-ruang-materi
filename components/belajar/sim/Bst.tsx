@@ -50,7 +50,7 @@ export default function Bst({ title }: { title: string }) {
     <Frame title={title} hint="Sisipkan atau cari angka dan ikuti jalurnya dari akar: lebih kecil ke kiri, lebih besar ke kanan.">
       <form onSubmit={(e) => start("insert", e)} className="flex flex-wrap gap-2">
         <input value={raw} onChange={(e) => setRaw(e.target.value)} inputMode="numeric" maxLength={2} aria-label="Angka 0 sampai 99" placeholder="0-99"
-          className="min-h-11 w-24 rounded-full border-2 border-noir bg-zinc-800 px-4 text-center text-sm font-bold" />
+          className="min-h-11 w-24 rounded-xl border-2 border-noir bg-zinc-800 px-4 text-center text-sm font-bold" />
         <button type="submit" className={simButton}>Sisipkan</button>
         <button type="button" onClick={() => start("search")} className={simGhost}>Cari</button>
         <button type="button" onClick={fill} className={simGhost}>Isi acak</button>

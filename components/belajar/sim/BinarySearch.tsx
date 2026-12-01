@@ -50,7 +50,7 @@ export default function BinarySearch({ title }: { title: string }) {
         <Row title="Biner" a={a} s={bin[Math.min(p.i, bin.length - 1)]} target={target} binary />
       </div>
       <label className="mt-4 grid gap-1 text-sm font-bold">Angka yang dicari
-        <select value={target} onChange={(e) => { setTarget(+e.target.value); p.reset(); }} aria-label="Angka yang dicari" className="min-h-11 rounded-full border-2 border-noir bg-zinc-800 px-4 text-sm font-bold">
+        <select value={target} onChange={(e) => { setTarget(+e.target.value); p.reset(); }} aria-label="Angka yang dicari" className="min-h-11 rounded-xl border-2 border-noir bg-zinc-800 px-4 text-sm font-bold">
           {options.map((v, i) => <option key={v} value={v}>{v}{i === N ? " (tidak ada di list)" : ""}</option>)}
         </select>
       </label>
