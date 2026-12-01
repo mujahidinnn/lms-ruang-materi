@@ -1,0 +1,534 @@
+{
+  "slug": "hotspot-wifi-kafe",
+  "title": "Hotspot Wi-Fi Kafe dengan Login Voucher",
+  "summary": "Bangun Wi-Fi tamu untuk kafe dengan MikroTik RouterOS v7: site survey dan rencana kanal 2,4/5 GHz sesuai aturan Indonesia, HotSpot dengan voucher, batas kecepatan, dan walled garden, jaringan kasir yang terpisah dari tamu, pembuat voucher dan perencana kapasitas dalam JavaScript, uji captive portal, lalu serah terima dengan panduan untuk kasir.",
+  "level": "menengah",
+  "est_hours": 11,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "hw-wawancara-pemilik-kafe",
+      "title": "Wawancara pemilik kafe",
+      "est_minutes": 30,
+      "body": "## Wi-Fi gratis yang tidak membuat kasir macet\n\nKlienmu pemilik kafe kecil bernama Kopi Senja (fiktif). Permintaannya terdengar sederhana: \"Saya mau Wi-Fi gratis buat pelanggan, tapi cuma untuk yang beli, dan mesin kasir jangan sampai lemot.\" Dalam satu kalimat itu ada empat pekerjaan sekaligus: sinyal yang menjangkau semua meja, **login voucher** supaya hanya pembeli yang bisa masuk, **batas kecepatan** supaya satu tamu tidak menghabiskan internet, dan **jaringan kasir yang terpisah** dari tamu.\n\nProyek ini melanjutkan kelas Jaringan Nirkabel dan MikroTik RouterOS Dasar. Kalau kamu sudah mengerjakan proyek Jaringan Kantor Kecil, banyak bagian dasar (VLAN, DHCP, NAT, firewall) akan terasa akrab. Fokus kita di sini adalah hal yang khas tempat umum: **site survey, rencana kanal, captive portal, dan voucher.**\n\n## Yang perlu kamu tanyakan\n\n1. **Ruangnya seperti apa?** Ukuran, dinding bata atau kaca, ada teras atau lantai dua, di mana stopkontak dan jalur kabel boleh lewat.\n2. **Seramai apa saat puncak?** Jumlah kursi, jam ramai, berapa perangkat per tamu.\n3. **Internetnya?** Paket ISP (turun/naik), dan apakah modem memberi alamat lewat DHCP atau PPPoE. Ukur sendiri dengan speedtest di meja kasir.\n4. **Perangkat kasir apa saja?** Tablet POS, printer struk, PC, mesin EDC. Mana yang Wi-Fi, mana yang kabel.\n5. **Aturan voucher versi pemilik:** gratis per pembelian atau dijual? Berapa lama? Satu kode boleh untuk berapa HP?\n6. **Siapa mengurus setelah kamu pergi?** Biasanya kasir. Ini menentukan seberapa sederhana panduan operasionalnya.\n\n## Hasil langkah ini\n\nSimpan catatan survei di folder proyek baru, misalnya `hotspot-kafe/survei.md`. Template di Bahan sudah terisi data fiktif yang dipakai di seluruh proyek. Kalau kamu punya kafe sungguhan (milik keluarga atau teman), ganti angkanya, tetapi tetap pakai format yang sama.\n\n> Tulis juga hal yang **di luar lingkup**, misalnya CCTV atau pembayaran voucher online. Hotspot gampang melebar ke mana-mana.",
+      "materials": [
+        {
+          "id": "hw-m-survei",
+          "kind": "kode",
+          "name": "survei.md",
+          "lang": "markdown",
+          "content": "# Survei Wi-Fi Kopi Senja (fiktif)\n\nTanggal: ___   Narasumber: ___ (pemilik)\n\n## Ruang\n- Dalam ruang 16 x 10 m, teras semi terbuka 16 x 4 m, dapur berdinding bata di pojok\n- Kursi: 28 di dalam, 16 di teras. Jam ramai: 15.00-21.00\n- Titik listrik dan jalur kabel yang boleh dipakai: ___\n\n## Internet\n- ISP: ___   Paket: 100 Mbps turun / 50 Mbps naik (cek dengan speedtest di kasir)\n- Modem ISP memberi alamat lewat: DHCP / PPPoE\n\n## Perangkat kasir (POS)\n| Perangkat | Jumlah | Kabel/Wi-Fi | Catatan |\n| --- | --- | --- | --- |\n| Tablet POS | 2 | Wi-Fi | aplikasi kasir online, pembayaran QRIS |\n| PC kasir + printer struk | 1 | Kabel | di meja bar |\n| Laptop pemilik | 1 | Wi-Fi | laporan, kelola router |\n\n## Tamu\n- Tamu saat puncak: 40 orang, kira-kira 1,3 perangkat per orang\n- Aturan pemilik: Wi-Fi gratis 2 jam untuk setiap pembelian, kode dicetak dan diberikan kasir\n- Situs yang boleh dibuka tanpa login: menu digital ___\n\n## Staf\n- 6 barista, HP pribadi boleh internet, tidak boleh ke jaringan kasir\n\n## Pengurus setelah serah terima\n- Kasir (cetak dan bagikan voucher), pemilik (buat batch voucher, ganti sandi)\n\n## Di luar lingkup\n- CCTV, musik streaming khusus, pembayaran voucher online\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-brief-ruang",
+          "text": "Aku sudah mencatat ukuran ruang, bahan dinding, dan jumlah kursi."
+        },
+        {
+          "id": "hw-brief-isp",
+          "text": "Aku tahu kecepatan turun dan naik paket ISP, dan sudah mengukurnya."
+        },
+        {
+          "id": "hw-brief-pos",
+          "text": "Aku sudah mendaftar semua perangkat kasir, kabel atau Wi-Fi."
+        },
+        {
+          "id": "hw-brief-voucher",
+          "text": "Aturan voucher dari pemilik (lama waktu, berapa HP per kode) sudah tertulis."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "hw-zona-dan-aturan-voucher",
+      "title": "Zona jaringan dan aturan voucher",
+      "est_minutes": 40,
+      "body": "## Dua zona, satu router\n\nKelompokkan perangkat berdasarkan seberapa kamu memercayainya:\n\n| Zona | Isi | Kepercayaan |\n| --- | --- | --- |\n| TAMU | HP dan laptop tamu, HP pribadi staf | Rendah, perangkat tak dikenal |\n| POS | Tablet POS, PC kasir, printer struk, laptop pemilik | Tinggi, menyangkut uang |\n\nHP pribadi barista masuk zona TAMU. Mereka butuh internet, bukan akses ke mesin kasir. Bedanya, staf memakai **kode pribadi tanpa batas waktu** dengan profil `staf`, sedangkan tamu memakai voucher 2 jam.\n\n## Captive portal bukan pengaman\n\nIngat dari kelas Jaringan Nirkabel: captive portal adalah **kendali akses**, bukan enkripsi. SSID tamu yang terbuka berarti lalu lintas di udara tidak terenkripsi, dan sesi dikenali dari IP dan MAC. Karena itu, pemisahan ke VLAN sendiri, isolasi antar-tamu, dan firewall tetap wajib, walaupun sudah ada halaman login di depannya.\n\n## Terjemahkan keinginan pemilik menjadi aturan\n\n\"Gratis 2 jam untuk yang beli\" harus diterjemahkan menjadi angka yang bisa dipasang di router:\n\n- **2 jam** dihitung dari waktu login, bukan dari jam dinding. Tamu yang pulang lalu kembali besok masih punya sisa waktunya.\n- **Satu kode satu HP** sekaligus, supaya kode yang difoto tidak dipakai satu meja.\n- **HP yang diam** (tamu pergi tanpa logout) otomatis keluar, supaya sisa waktunya tidak terbuang.\n- **POS selalu kebagian** sebagian kecepatan ISP, seramai apa pun tamu.\n\n![Alur yang akan kamu bangun: dari HP tamu menyambung, dialihkan ke halaman login, sampai akses ditutup lagi. Perhatikan dua cara sesi berakhir di kotak bawah.](/studio/hotspot-wifi-kafe/alur-captive-portal.svg)\n\n## Yang perlu kamu kerjakan\n\n1. Salin `keputusan.md` dari Bahan, sesuaikan dengan survei.\n2. Untuk tiap aturan, tulis dari mana angkanya berasal (survei, permintaan pemilik, atau perkiraanmu).\n3. Pikirkan tiga skenario buruk di bagian akhir berkas dan tulis jawaban yang kamu harapkan. Di langkah uji, kamu akan membuktikan jawaban ini.",
+      "materials": [
+        {
+          "id": "hw-m-keputusan",
+          "kind": "kode",
+          "name": "keputusan.md",
+          "lang": "markdown",
+          "content": "# Keputusan rancangan\n\n## Zona\n| Zona | VLAN | Isi | Akses |\n| --- | --- | --- | --- |\n| TAMU | 20 | HP dan laptop tamu, HP pribadi staf | internet saja, setelah login hotspot, dibatasi |\n| POS | 30 | tablet POS, PC kasir, printer struk, laptop pemilik | internet, kelola router |\n\n## Aturan\n- TAMU tidak boleh ke POS, ke router (selain DNS/DHCP/login), atau ke sesama tamu.\n- POS selalu kebagian minimal 20% kecepatan ISP, seramai apa pun tamu.\n- Satu kode voucher = satu perangkat sekaligus (shared-users=1).\n- Voucher 2 jam dihitung dari waktu login, bukan jam dinding (limit-uptime).\n- HP yang diam 15 menit otomatis keluar supaya sisa waktunya tidak terbuang (idle-timeout).\n- Staf memakai kode pribadi tanpa batas waktu (profil staf) di hotspot yang sama.\n\n## Skenario buruk\n- Tamu memindai jaringan: tidak melihat tablet POS maupun HP tamu lain.\n- Satu tamu mengunduh game 50 GB: maksimal 6 Mbps, POS tetap lancar.\n- Kode voucher difoto dan dibagikan: hanya satu perangkat yang bisa login sekaligus, dan waktunya tetap 2 jam total.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-ide-zona",
+          "text": "Aku membagi perangkat ke zona TAMU dan POS dan tahu kenapa HP staf masuk TAMU."
+        },
+        {
+          "id": "hw-ide-portal",
+          "text": "Aku bisa menjelaskan kenapa captive portal saja tidak cukup untuk memisahkan tamu."
+        },
+        {
+          "id": "hw-ide-aturan",
+          "text": "Aturan voucher sudah kutulis sebagai angka: lama, perangkat per kode, waktu diam."
+        },
+        {
+          "id": "hw-ide-skenario",
+          "text": "Aku menulis jawaban yang kuharapkan untuk tiga skenario buruk."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "hw-perangkat-paket-wifi-dan-lab",
+      "title": "Perangkat, paket wifi RouterOS 7, dan lab",
+      "est_minutes": 40,
+      "body": "## Perangkat untuk kafe ini\n\n| Peran | Contoh perangkat | Alasan |\n| --- | --- | --- |\n| Router + AP-1 di bar | MikroTik hAP ax² | Router, firewall, HotSpot, dan Wi-Fi 6 dua pita di satu kotak |\n| AP-2 di teras | MikroTik cAP ax | AP plafon, bisa diberi daya lewat PoE |\n\nSemua perangkat Wi-Fi harus **bersertifikat** untuk dipakai di Indonesia. Model lain boleh, asalkan ia menjalankan RouterOS v7 dan punya dua pita.\n\n## Menu `wifi` atau `wireless`?\n\nDi RouterOS v7 ada dua menu Wi-Fi, dan tutorial di internet sering mencampurnya:\n\n- **`/interface/wifi`** untuk perangkat Wi-Fi 6 dan 7 (paket driver `wifi-qcom`, `wifi-qcom-be`, atau `wifi-mediatek`), termasuk hAP ax² dan cAP ax. Sebelum RouterOS 7.13 menu ini ada di paket terpisah bernama `wifiwave2`.\n- **`/interface/wireless`** adalah menu lama untuk perangkat 802.11a/b/g/n dan sebagian 802.11ac.\n\nSeluruh proyek ini memakai `/interface/wifi`. Kalau kamu menemukan tutorial yang menulis `/interface wireless security-profiles`, itu untuk menu lama dan tidak berlaku di hAP ax².\n\nPerintah di proyek ini dicek terhadap dokumentasi RouterOS 7.26. Di perangkat yang versinya lebih tua, tekan Tab di terminal untuk melihat properti yang dikenal.\n\n## Lab sebelum lapangan\n\nHotSpot bisa dicoba tanpa Wi-Fi sungguhan:\n\n- **CHR di VirtualBox, GNS3, atau EVE-NG**, dengan satu VM Linux berbrowser di port tamu. CHR tidak punya Wi-Fi, jadi bagian `/interface/wifi` dilewati dan VM tamu diberi tag VLAN 20 atau dicolok ke port tanpa VLAN.\n- **hAP ax² di meja.** Paling realistis, termasuk captive portal di HP.\n\nSebelum mulai, pastikan HotSpot tidak diblokir oleh *device-mode*:\n\n```text\n/system/device-mode/print\n```\n\nBaris `hotspot` harus `yes`.\n\n## Alat lain\n\n- **Winbox** dan editor teks untuk berkas `.rsc`.\n- **Node.js 24 LTS** untuk dua alat yang akan kamu tulis: perencana kanal dan pembuat voucher. Keduanya tanpa dependensi npm.\n- **Aplikasi pemindai Wi-Fi** di HP Android (misalnya WiFiAnalyzer) untuk site survey.",
+      "materials": [
+        {
+          "id": "hw-m-doc-wifi",
+          "kind": "tautan",
+          "name": "MikroTik: WiFi (menu /interface/wifi)",
+          "url": "https://manual.mikrotik.com/docs/wireless/wifi/"
+        },
+        {
+          "id": "hw-m-doc-hotspot",
+          "kind": "tautan",
+          "name": "MikroTik: HotSpot - Captive portal",
+          "url": "https://manual.mikrotik.com/docs/authentication-authorization-accounting/hotspot-captive-portal/"
+        },
+        {
+          "id": "hw-m-unduh",
+          "kind": "tautan",
+          "name": "MikroTik: unduh RouterOS, CHR, dan Winbox",
+          "url": "https://mikrotik.com/download"
+        },
+        {
+          "id": "hw-m-node",
+          "kind": "tautan",
+          "name": "Node.js: unduh versi LTS",
+          "url": "https://nodejs.org/en/download"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-tek-perangkat",
+          "text": "Aku sudah memilih router dan AP, dan tahu perangkatnya memakai menu /interface/wifi."
+        },
+        {
+          "id": "hw-tek-lab",
+          "text": "Lab-ku siap: CHR dengan VM tamu, atau hAP di meja."
+        },
+        {
+          "id": "hw-tek-devicemode",
+          "text": "/system/device-mode/print menunjukkan hotspot: yes."
+        },
+        {
+          "id": "hw-tek-node",
+          "text": "node --version menunjukkan Node.js 24 atau lebih baru."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "hw-site-survey-dan-rencana",
+      "title": "Site survey, denah, dan rencana IP",
+      "est_minutes": 60,
+      "body": "## Survei pasif dengan HP\n\nDatanglah di jam ramai, bawa denah kasar dan HP Android dengan aplikasi pemindai Wi-Fi. Catat tiga hal:\n\n1. **Kanal tetangga.** Toko dan rumah di sekitar hampir pasti sudah memakai 2,4 GHz. Catat kanal yang paling ramai.\n2. **Penghalang.** Dinding bata dapur, kulkas, akuarium, dan kerumunan orang meredam sinyal.\n3. **Titik pasang AP.** Di atas atau dekat area duduk, bukan di dalam lemari di belakang bar.\n\nUntuk memperkirakan jangkauan sebelum membeli perangkat, pasang router sementara di calon titik AP, lalu berjalan ke tiap meja sambil membaca RSSI. Pedoman dari kelas Jaringan Nirkabel: **minimal sekitar -67 dBm** di area duduk, dan SNR 25 dB atau lebih.\n\n![Denah hasil survei: AP-1 di depan bar dan AP-2 di teras. Lihat bagian kanan dalam ruang yang hanya terjangkau AP-2 lewat pintu kaca, karena dinding bata dapur meredam AP-1.](/studio/hotspot-wifi-kafe/denah-kanal.svg)\n\n## Rencana kanal\n\n- **2,4 GHz:** hanya kanal 1, 6, atau 11, lebar 20 MHz. Dua AP di kafe ini memakai 1 dan 11, dan 6 dibiarkan sebagai cadangan kalau tetangga ramai di salah satunya. Jangan pernah memakai kanal tengah seperti 3 atau 9.\n- **5 GHz:** kanal 36 dan 149, lebar 40 MHz. Kanal 52-64 kena DFS: AP harus mendengarkan radar dulu sebelum memancar, dan bisa pindah kanal mendadak.\n\nIngat aturan Indonesia dari Kepmen Komdigi 12/2025 untuk perangkat akses dalam ruang:\n\n| Pita | Lebar kanal maks | EIRP maks |\n| --- | --- | --- |\n| 2400-2483,5 MHz | 40 MHz | 27 dBm |\n| 5150-5350 MHz | 80 MHz (160 MHz bila digabung) | 23 dBm |\n| 5725-5825 MHz | 80 MHz | 23 dBm |\n\nPita 5 GHz atas di Indonesia berhenti di **5825 MHz**. Kanal 165 (5815-5835 MHz) keluar dari pita walaupun muncul di daftar sebagian perangkat. Periksa versi terbaru peraturan di situs Komdigi sebelum proyek sungguhan.\n\n## Rencana IP\n\n| Zona | VLAN | Subnet | Gateway | Pool DHCP |\n| --- | --- | --- | --- | --- |\n| TAMU | 20 | 10.20.20.0/24 | 10.20.20.1 | .10-.250, sewa 1 jam |\n| POS | 30 | 10.20.30.0/24 | 10.20.30.1 | .100-.150, sewa 1 hari |\n\nSubnet `10.20.x.0/24` dipilih supaya tidak bentrok dengan `192.168.1.0/24` atau `192.168.100.0/24` yang sering dipakai modem ISP.\n\n![Topologi: satu router, dua VLAN. SSID KopiSenja-Gratis di kedua AP masuk VLAN 20, SSID KopiSenja-Kasir dan port ether3 masuk VLAN 30.](/studio/hotspot-wifi-kafe/jaringan-tamu-pos.svg)\n\n## Yang perlu kamu kerjakan\n\n1. Gambar denahmu sendiri (kertas atau aplikasi gambar), tandai titik AP dan hasil RSSI di tiap meja.\n2. Salin `rencana-ip.md` dan `kafe.json`. Berkas JSON ini masukan untuk perencana di langkah berikutnya: isi dengan data survei, kanal, dan daya pancar. Angka `gain24` dan `gain5` ambil dari datasheet perangkatmu.\n3. Data contoh sengaja memakai kanal 165 untuk AP-2. Biarkan dulu, perencanamu yang akan menangkapnya.",
+      "materials": [
+        {
+          "id": "hw-m-rencana-ip",
+          "kind": "kode",
+          "name": "rencana-ip.md",
+          "lang": "markdown",
+          "content": "# Rencana IP dan radio - Kopi Senja\n\n| Zona | VLAN | Interface | Subnet | Gateway | Pool DHCP | Sewa |\n| --- | --- | --- | --- | --- | --- | --- |\n| TAMU | 20 | vlan20-tamu | 10.20.20.0/24 | 10.20.20.1 | .10-.250 | 1 jam |\n| POS | 30 | vlan30-pos | 10.20.30.0/24 | 10.20.30.1 | .100-.150 | 1 hari |\n\n## Alamat tetap\n| Perangkat | Alamat |\n| --- | --- |\n| RTR-KAFE | 10.20.20.1, 10.20.30.1 |\n| AP-TERAS (kelola) | 10.20.30.3 |\n\n## Port RTR-KAFE\n| Port | Fungsi |\n| --- | --- |\n| ether1 | WAN ke modem ISP |\n| ether2 | trunk VLAN 20 + 30 ke AP-TERAS |\n| ether3 | PC kasir / printer struk (VLAN 30) |\n\n## Radio\n| AP | 2,4 GHz | 5 GHz | SSID |\n| --- | --- | --- | --- |\n| AP-1 RTR-KAFE | kanal 1 (2412), 20 MHz | kanal 36 (5180), 40 MHz | KopiSenja-Gratis, KopiSenja-Kasir |\n| AP-2 AP-TERAS | kanal 11 (2462), 20 MHz | kanal 149 (5745), 40 MHz | KopiSenja-Gratis, KopiSenja-Kasir |\n\nHalaman login: http://wifi.kopisenja.lan\n"
+        },
+        {
+          "id": "hw-m-kafe-json",
+          "kind": "kode",
+          "name": "kafe.json",
+          "lang": "json",
+          "content": "{\n  \"nama\": \"Kopi Senja (fiktif)\",\n  \"isp\": { \"turunMbps\": 100, \"naikMbps\": 50 },\n  \"cadanganPosPersen\": 20,\n  \"tamuPuncak\": 40,\n  \"perangkatPerTamu\": 1.3,\n  \"aktifBersamaanPersen\": 50,\n  \"faktorBerbagi\": 2,\n  \"poolTamu\": { \"awal\": \"10.20.20.10\", \"akhir\": \"10.20.20.250\" },\n  \"ap\": [\n    { \"nama\": \"AP-1 bar (router)\", \"kanal24\": 1, \"kanal5\": 36, \"lebar5\": 40, \"tx24\": 17, \"gain24\": 3, \"tx5\": 17, \"gain5\": 5 },\n    { \"nama\": \"AP-2 teras\", \"kanal24\": 11, \"kanal5\": 165, \"lebar5\": 20, \"tx24\": 17, \"gain24\": 3, \"tx5\": 17, \"gain5\": 5 }\n  ]\n}\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-ran-survei",
+          "text": "Aku punya denah dengan titik AP dan RSSI per area dari survei."
+        },
+        {
+          "id": "hw-ran-kanal",
+          "text": "Rencana kanalku hanya memakai 1, 6, 11 di 2,4 GHz dengan lebar 20 MHz."
+        },
+        {
+          "id": "hw-ran-regulasi",
+          "text": "Aku tahu batas EIRP dan pita 5 GHz Indonesia dari Kepmen Komdigi 12/2025."
+        },
+        {
+          "id": "hw-ran-ip",
+          "text": "Rencana IP-ku punya VLAN, subnet, gateway, dan pool untuk TAMU dan POS."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "hw-perencana-kapasitas-kanal",
+      "title": "Perencana kapasitas dan kanal (JavaScript)",
+      "est_minutes": 60,
+      "body": "## Kenapa ditulis sebagai program\n\nHitungan kapasitas dan pengecekan kanal akan kamu ulang setiap kali pemilik bertanya \"kalau kursinya ditambah?\" atau \"kalau ganti paket ISP?\". Program kecil dengan tes lebih bisa dipercaya daripada hitungan di kertas.\n\n## Yang dihitung `rencana.mjs`\n\n**Kapasitas:**\n\n```text\nperangkat puncak = 40 tamu x 1,3            = 52\naktif bersamaan  = 52 x 50%                  = 26\njatah total tamu = ISP x (100% - 20% untuk POS) = 40 Mbps naik / 80 Mbps turun\nper perangkat    = jatah / aktif x 2 (faktor berbagi), dibulatkan ke bawah\n                 = 3 Mbps naik / 6 Mbps turun\n```\n\nFaktor berbagi 2 dipakai karena tidak semua tamu yang aktif mengunduh di detik yang sama. Batas per perangkat boleh di atas bagian rata, sebab ada batas total yang menjaga jatah POS. Hasilnya dua angka yang nanti kamu pasang di router:\n\n- `rate-limit=3M/6M` di profil HotSpot. Ditulis dari sisi router: **rx/tx**, rx adalah yang diterima router dari tamu (unggahan), tx yang dikirim ke tamu (unduhan).\n- `max-limit=40M/80M` di simple queue `tamu-total`. Di simple queue, angka pertama juga unggahan dari sisi target.\n\n**Pool DHCP:** minimal 2 x perangkat puncak, karena HP yang sudah pulang masih memegang alamat sampai sewanya habis.\n\n**Kanal dan EIRP:** frekuensi tengah 2,4 GHz = 2407 + 5 x kanal, dan 5 GHz = 5000 + 5 x kanal. Kanal 2,4 GHz yang selisihnya 1 sampai 4 dianggap tumpang tindih sebagian. Untuk 5 GHz, program menghitung blok frekuensi sesuai lebar kanal lalu memeriksa apakah seluruh blok ada di dalam pita Indonesia. EIRP = tx-power + gain antena, dibandingkan dengan batas Kepmen.\n\n## Jalankan\n\nSimpan `rencana.mjs` dan `rencana.test.mjs` di samping `kafe.json`.\n\n```bash\nnode --test\nnode rencana.mjs kafe.json\n```\n\nTes harus `pass 4` dan `fail 0`. Perencana lalu mencetak satu masalah dan berakhir dengan kode keluar 1:\n\n```text\nMASALAH  AP-2 teras: kanal 165 lebar 20 MHz (5815-5835 MHz) di luar pita 5 GHz Indonesia\n1 masalah, perbaiki kafe.json\n```\n\nUbah AP-2 di `kafe.json` menjadi `\"kanal5\": 149, \"lebar5\": 40`, jalankan lagi, dan pastikan baris terakhir `Rencana lolos semua cek`.\n\n`if (import.meta.main)` membuat `utama()` hanya jalan bila berkas dipanggil langsung, sehingga tes bisa meng-`import` fungsinya tanpa ikut mencetak laporan. Fitur ini ada sejak Node.js 24.",
+      "materials": [
+        {
+          "id": "hw-m-rencana",
+          "kind": "kode",
+          "name": "rencana.mjs",
+          "lang": "javascript",
+          "content": "// Perencana hotspot kafe: kapasitas, rate-limit, pool DHCP, kanal, dan EIRP.\n//   node rencana.mjs kafe.json\nimport { readFileSync } from \"node:fs\";\n\n// Kepmen Komdigi 12/2025, perangkat akses tipe 1 (AP dalam ruang). Cek versi terbaru sebelum dipakai.\nexport const EIRP_MAKS = { \"2.4\": 27, \"5\": 23 }; // dBm\nexport const PITA_5 = [[5150, 5350], [5725, 5825]]; // MHz; 5250-5350 butuh DFS\nexport const LEBAR_MAKS_5 = (bawah) => (bawah < 5350 ? 160 : 80);\n\nexport const frek24 = (k) => 2407 + 5 * k; // kanal 1-13\nexport const frek5 = (k) => 5000 + 5 * k;\n\n// Rentang frekuensi blok kanal 5 GHz (20/40/80/160 MHz) yang memuat kanal utama k.\nexport function blok5(k, lebar) {\n  const n = lebar / 20; // jumlah kanal 20 MHz dalam blok\n  const dasar = k >= 149 ? 149 : 36;\n  const awal = dasar + Math.floor((k - dasar) / (4 * n)) * 4 * n;\n  return [frek5(awal) - 10, frek5(awal) - 10 + lebar];\n}\n\nexport function kapasitas(c) {\n  const perangkat = Math.ceil(c.tamuPuncak * c.perangkatPerTamu);\n  const aktif = Math.max(1, Math.ceil((perangkat * c.aktifBersamaanPersen) / 100));\n  const sisa = (100 - c.cadanganPosPersen) / 100;\n  const total = { naik: Math.floor(c.isp.naikMbps * sisa), turun: Math.floor(c.isp.turunMbps * sisa) };\n  const per = (t) => Math.min(t, Math.max(1, Math.floor((t / aktif) * c.faktorBerbagi)));\n  const user = { naik: per(total.naik), turun: per(total.turun) };\n  return {\n    perangkat, aktif, total, user,\n    rateLimit: `${user.naik}M/${user.turun}M`, // profil hotspot: rx/tx router = unggah/unduh tamu\n    maxLimit: `${total.naik}M/${total.turun}M`, // simple queue: unggah/unduh target\n  };\n}\n\nconst ipAngka = (ip) => ip.split(\".\").reduce((a, o) => a * 256 + Number(o), 0);\nexport const ukuranPool = (p) => ipAngka(p.akhir) - ipAngka(p.awal) + 1;\n\nexport function cekKanal(aps) {\n  const masalah = [], catatan = [];\n  for (const ap of aps) {\n    if (!(ap.kanal24 >= 1 && ap.kanal24 <= 13)) masalah.push(`${ap.nama}: kanal 2,4 GHz ${ap.kanal24} tidak ada (1-13)`);\n    const [b, a] = blok5(ap.kanal5, ap.lebar5);\n    const pita = PITA_5.find(([lo, hi]) => b >= lo && a <= hi);\n    if (!pita) masalah.push(`${ap.nama}: kanal ${ap.kanal5} lebar ${ap.lebar5} MHz (${b}-${a} MHz) di luar pita 5 GHz Indonesia`);\n    else if (ap.lebar5 > LEBAR_MAKS_5(b)) masalah.push(`${ap.nama}: lebar ${ap.lebar5} MHz melebihi batas pita ini`);\n    else if (a > 5250 && b < 5350) catatan.push(`${ap.nama}: kanal ${ap.kanal5} kena DFS, AP menunggu cek radar sebelum memancar`);\n  }\n  for (let i = 0; i < aps.length; i++) for (let j = i + 1; j < aps.length; j++) {\n    const [p, q] = [aps[i], aps[j]], d = Math.abs(p.kanal24 - q.kanal24);\n    if (d === 0) catatan.push(`${p.nama} dan ${q.nama} berbagi kanal ${p.kanal24}: mereka bergantian bicara`);\n    else if (d < 5) masalah.push(`${p.nama} (kanal ${p.kanal24}) dan ${q.nama} (kanal ${q.kanal24}) tumpang tindih sebagian`);\n    const [pb, pa] = blok5(p.kanal5, p.lebar5), [qb, qa] = blok5(q.kanal5, q.lebar5);\n    if (pb < qa && qb < pa) catatan.push(`${p.nama} dan ${q.nama} memakai blok 5 GHz yang sama`);\n  }\n  return { masalah, catatan };\n}\n\nexport function cekEirp(aps) {\n  const masalah = [];\n  for (const ap of aps) for (const [pita, tx, g] of [[\"2.4\", ap.tx24, ap.gain24], [\"5\", ap.tx5, ap.gain5]]) {\n    if (tx + g > EIRP_MAKS[pita]) masalah.push(`${ap.nama}: EIRP ${pita} GHz ${tx + g} dBm > ${EIRP_MAKS[pita]} dBm, turunkan tx-power`);\n  }\n  return masalah;\n}\n\nfunction utama() {\n  const c = JSON.parse(readFileSync(process.argv[2] ?? \"kafe.json\", \"utf8\"));\n  const k = kapasitas(c), pool = ukuranPool(c.poolTamu);\n  console.log(`Rencana hotspot ${c.nama}`);\n  console.log(`Perangkat tamu saat puncak : ${k.perangkat} (aktif bersamaan ${k.aktif})`);\n  console.log(`Jatah total tamu           : ${k.total.naik} Mbps naik / ${k.total.turun} Mbps turun`);\n  console.log(`Simple queue tamu-total    : max-limit=${k.maxLimit}`);\n  console.log(`Profil voucher             : rate-limit=${k.rateLimit}`);\n  console.log(`Pool DHCP tamu             : ${pool} alamat (butuh >= ${k.perangkat * 2})`);\n  for (const ap of c.ap) {\n    console.log(`${ap.nama}: 2,4 GHz kanal ${ap.kanal24} = ${frek24(ap.kanal24)} MHz, 5 GHz kanal ${ap.kanal5} = ${frek5(ap.kanal5)} MHz (lebar ${ap.lebar5})`);\n  }\n  const kanal = cekKanal(c.ap);\n  const masalah = [...kanal.masalah, ...cekEirp(c.ap)];\n  if (pool < k.perangkat * 2) masalah.push(`pool tamu ${pool} alamat terlalu kecil`);\n  for (const n of kanal.catatan) console.log(`CATATAN  ${n}`);\n  for (const m of masalah) console.log(`MASALAH  ${m}`);\n  console.log(masalah.length ? `${masalah.length} masalah, perbaiki kafe.json` : \"Rencana lolos semua cek\");\n  process.exitCode = masalah.length ? 1 : 0;\n}\n\nif (import.meta.main) utama();\n"
+        },
+        {
+          "id": "hw-m-rencana-test",
+          "kind": "kode",
+          "name": "rencana.test.mjs",
+          "lang": "javascript",
+          "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { blok5, kapasitas, ukuranPool, cekKanal, cekEirp, frek24 } from \"./rencana.mjs\";\n\nconst kafe = {\n  isp: { turunMbps: 100, naikMbps: 50 }, cadanganPosPersen: 20,\n  tamuPuncak: 40, perangkatPerTamu: 1.3, aktifBersamaanPersen: 50, faktorBerbagi: 2,\n};\nconst ap = (nama, kanal24, kanal5, lebar5) => ({ nama, kanal24, kanal5, lebar5, tx24: 17, gain24: 3, tx5: 17, gain5: 5 });\n\ntest(\"kapasitas menyisakan jatah POS dan membagi ke tamu aktif\", () => {\n  const k = kapasitas(kafe);\n  assert.equal(k.perangkat, 52);\n  assert.equal(k.aktif, 26);\n  assert.equal(k.maxLimit, \"40M/80M\");\n  assert.equal(k.rateLimit, \"3M/6M\");\n});\n\ntest(\"frekuensi dan blok kanal\", () => {\n  assert.equal(frek24(6), 2437);\n  assert.deepEqual(blok5(36, 40), [5170, 5210]);\n  assert.deepEqual(blok5(48, 80), [5170, 5250]);\n  assert.deepEqual(blok5(157, 80), [5735, 5815]);\n  assert.equal(ukuranPool({ awal: \"10.20.20.10\", akhir: \"10.20.20.250\" }), 241);\n});\n\ntest(\"kanal 1/6/11 lolos, kanal tengah dan kanal 165 ditolak\", () => {\n  assert.deepEqual(cekKanal([ap(\"A\", 1, 36, 40), ap(\"B\", 11, 149, 40)]).masalah, []);\n  assert.equal(cekKanal([ap(\"A\", 1, 36, 40), ap(\"B\", 3, 149, 40)]).masalah.length, 1);\n  assert.match(cekKanal([ap(\"A\", 1, 165, 20)]).masalah[0], /di luar pita/);\n  assert.match(cekKanal([ap(\"A\", 1, 52, 20)]).catatan[0], /DFS/);\n});\n\ntest(\"EIRP di atas batas Kepmen ditandai\", () => {\n  assert.deepEqual(cekEirp([ap(\"A\", 1, 36, 40)]), []);\n  assert.equal(cekEirp([{ ...ap(\"A\", 1, 36, 40), tx5: 20 }]).length, 1);\n});\n"
+        },
+        {
+          "id": "hw-m-nodetest",
+          "kind": "tautan",
+          "name": "Node.js: test runner bawaan",
+          "url": "https://nodejs.org/api/test.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-plan-tes",
+          "text": "node --test lulus 4 tes tanpa gagal."
+        },
+        {
+          "id": "hw-plan-165",
+          "text": "Perencana menangkap kanal 165, dan aku sudah menggantinya dengan 149."
+        },
+        {
+          "id": "hw-plan-angka",
+          "text": "Aku punya angka rate-limit per perangkat dan max-limit total dari perencana."
+        },
+        {
+          "id": "hw-plan-arah",
+          "text": "Aku bisa menjelaskan arti angka pertama dan kedua di rate-limit HotSpot."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "hw-router-vlan-dan-wifi",
+      "title": "Router: VLAN tamu dan POS, Wi-Fi dua AP",
+      "est_minutes": 75,
+      "body": "## Mulai dari kosong\n\nReset router tanpa konfigurasi bawaan, lalu masuk lewat Winbox dengan alamat MAC:\n\n```text\n/system/reset-configuration no-defaults=yes skip-backup=yes\n```\n\nJalankan berkas `.rsc` dengan menempelnya ke Terminal, atau unggah ke Files lalu `/import file-name=01-dasar-vlan.rsc`. Import berhenti di baris pertama yang error dan menyebut barisnya. Aktifkan **Safe Mode** (Ctrl+X di terminal) sebelum import.\n\n## Isi `01-dasar-vlan.rsc`\n\n1. **Identitas, akun `netadmin`, layanan yang tidak dipakai dimatikan, WAN lewat DHCP.** Setelah import, masuk sebagai `netadmin` lalu `/user disable admin`.\n2. **Wi-Fi AP-1.** Dua SSID per radio: `KopiSenja-Gratis` terbuka (`security.authentication-types=\"\"`) dan `KopiSenja-Kasir` dengan WPA2/WPA3. `configuration.country=Indonesia` membuat radio memakai batas negara kita. `datapath.client-isolation=yes` membuat sesama tamu di satu AP tidak bisa saling bicara.\n3. **Bridge VLAN.** Radio tamu masuk VLAN 20 lewat `pvid=20`, radio kasir dan ether3 masuk VLAN 30, ether2 membawa keduanya bertag ke AP teras.\n4. **`horizon=1`.** Isolasi klien hanya berlaku di dalam satu radio. Tamu di AP-1 masih bisa bicara dengan tamu di AP teras lewat bridge. Port dengan nilai horizon sama tidak meneruskan frame satu sama lain, jadi port tamu dan trunk diberi `horizon=1`. Frame VLAN 30 dari trunk tetap sampai ke ether3 dan radio kasir, karena keduanya tanpa horizon. Harganya, port yang memakai horizon kehilangan hardware offloading, yang tidak terasa untuk internet 100 Mbps.\n\n## Radio mana yang 2,4 GHz?\n\nNama `wifi1` dan `wifi2` tidak selalu sama artinya di tiap model. Sebelum import, cek:\n\n```text\n/interface/wifi/radio/print\n```\n\nBerkas di Bahan menganggap `wifi1` 5 GHz dan `wifi2` 2,4 GHz. Kalau di perangkatmu terbalik, tukar nilai `channel.frequency` dan `channel.width`-nya. Lalu bandingkan batas negara di perangkat dengan tabel Kepmen di langkah merancang:\n\n```text\n/interface/wifi/radio/reg-info country=Indonesia 0\n```\n\nKalau ada beda, ikuti yang lebih ketat dan turunkan `configuration.tx-power`.\n\n## AP teras\n\n`04-ap-teras.rsc` dijalankan di cAP ax yang sudah di-reset. Ia hanya bridge: tanpa DHCP, NAT, atau firewall. Satu-satunya alamat IP-nya ada di VLAN 30 (`10.20.30.3`) untuk dikelola. Kanalnya 11 dan 149 sesuai rencana.\n\n## Periksa\n\n```text\n/interface/bridge/vlan/print\n/interface/wifi/print\n/ip/address/print\n```\n\nCHR tidak punya Wi-Fi. Di lab, lewati bagian `/interface/wifi` dan baris bridge port untuk `wifi*`, lalu pakai ether2 bertag VLAN 20 sebagai pengganti tamu.",
+      "materials": [
+        {
+          "id": "hw-m-rsc-dasar",
+          "kind": "kode",
+          "name": "rsc/01-dasar-vlan.rsc",
+          "lang": "routeros",
+          "content": "# 01-dasar-vlan.rsc - RTR-KAFE (hAP ax2): identitas, WAN, bridge VLAN, Wi-Fi AP-1\n# Jalankan di router yang sudah di-reset tanpa konfigurasi bawaan, lewat Winbox MAC + Safe Mode.\n/system/identity set name=RTR-KAFE\n/system/clock set time-zone-name=Asia/Jakarta\n/user add name=netadmin group=full password=\"GANTI-SANDI-ADMIN\" comment=\"Admin jaringan kafe\"\n/ip/service disable telnet,ftp,www,api,api-ssl\n/ip/dhcp-client add interface=ether1 comment=\"WAN dari modem ISP\"\n# Wi-Fi: cek dulu radio mana 2,4 GHz dan mana 5 GHz dengan /interface/wifi/radio print\n/interface/wifi\nset [find default-name=wifi1] configuration.mode=ap configuration.ssid=KopiSenja-Gratis configuration.country=Indonesia channel.frequency=5180 channel.width=20/40mhz security.authentication-types=\"\" datapath.client-isolation=yes disabled=no comment=\"AP-1 tamu 5 GHz kanal 36\"\nset [find default-name=wifi2] configuration.mode=ap configuration.ssid=KopiSenja-Gratis configuration.country=Indonesia channel.frequency=2412 channel.width=20mhz security.authentication-types=\"\" datapath.client-isolation=yes disabled=no comment=\"AP-1 tamu 2,4 GHz kanal 1\"\nadd name=wifi1-kasir master-interface=wifi1 configuration.mode=ap configuration.ssid=KopiSenja-Kasir security.authentication-types=wpa2-psk,wpa3-psk security.passphrase=\"GANTI-SANDI-KASIR\" disabled=no\nadd name=wifi2-kasir master-interface=wifi2 configuration.mode=ap configuration.ssid=KopiSenja-Kasir security.authentication-types=wpa2-psk,wpa3-psk security.passphrase=\"GANTI-SANDI-KASIR\" disabled=no\n/interface/bridge add name=br-lan vlan-filtering=no comment=\"Bridge LAN kafe\"\n/interface/bridge/port\nadd bridge=br-lan interface=ether2 frame-types=admit-only-vlan-tagged horizon=1 comment=\"Trunk ke AP-2 teras\"\nadd bridge=br-lan interface=ether3 pvid=30 frame-types=admit-only-untagged-and-priority-tagged comment=\"PC kasir / printer struk\"\nadd bridge=br-lan interface=wifi1 pvid=20 horizon=1 comment=\"Tamu 5 GHz\"\nadd bridge=br-lan interface=wifi2 pvid=20 horizon=1 comment=\"Tamu 2,4 GHz\"\nadd bridge=br-lan interface=wifi1-kasir pvid=30\nadd bridge=br-lan interface=wifi2-kasir pvid=30\n/interface/bridge/vlan\nadd bridge=br-lan vlan-ids=20 tagged=br-lan,ether2 untagged=wifi1,wifi2 comment=\"TAMU\"\nadd bridge=br-lan vlan-ids=30 tagged=br-lan,ether2 untagged=ether3,wifi1-kasir,wifi2-kasir comment=\"POS\"\n/interface/vlan\nadd name=vlan20-tamu interface=br-lan vlan-id=20\nadd name=vlan30-pos interface=br-lan vlan-id=30\n/ip/address\nadd address=10.20.20.1/24 interface=vlan20-tamu comment=\"Gateway TAMU (hotspot)\"\nadd address=10.20.30.1/24 interface=vlan30-pos comment=\"Gateway POS\"\n/interface/list\nadd name=WAN\nadd name=LAN\n/interface/list/member\nadd list=WAN interface=ether1\nadd list=LAN interface=vlan20-tamu\nadd list=LAN interface=vlan30-pos\n# Paling akhir: nyalakan penyaringan VLAN\n/interface/bridge set [find name=br-lan] vlan-filtering=yes\n"
+        },
+        {
+          "id": "hw-m-rsc-ap",
+          "kind": "kode",
+          "name": "rsc/04-ap-teras.rsc",
+          "lang": "routeros",
+          "content": "# 04-ap-teras.rsc - AP-TERAS (cAP ax): AP murni, tanpa DHCP/NAT, ether1 trunk ke ether2 RTR-KAFE\n# Reset dulu: /system/reset-configuration no-defaults=yes skip-backup=yes\n/system/identity set name=AP-TERAS\n/system/clock set time-zone-name=Asia/Jakarta\n/user add name=netadmin group=full password=\"GANTI-SANDI-ADMIN\"\n/ip/service disable telnet,ftp,www,api,api-ssl\n/interface/wifi\nset [find default-name=wifi1] configuration.mode=ap configuration.ssid=KopiSenja-Gratis configuration.country=Indonesia channel.frequency=5745 channel.width=20/40mhz security.authentication-types=\"\" datapath.client-isolation=yes disabled=no comment=\"AP-2 tamu 5 GHz kanal 149\"\nset [find default-name=wifi2] configuration.mode=ap configuration.ssid=KopiSenja-Gratis configuration.country=Indonesia channel.frequency=2462 channel.width=20mhz security.authentication-types=\"\" datapath.client-isolation=yes disabled=no comment=\"AP-2 tamu 2,4 GHz kanal 11\"\nadd name=wifi1-kasir master-interface=wifi1 configuration.mode=ap configuration.ssid=KopiSenja-Kasir security.authentication-types=wpa2-psk,wpa3-psk security.passphrase=\"GANTI-SANDI-KASIR\" disabled=no\nadd name=wifi2-kasir master-interface=wifi2 configuration.mode=ap configuration.ssid=KopiSenja-Kasir security.authentication-types=wpa2-psk,wpa3-psk security.passphrase=\"GANTI-SANDI-KASIR\" disabled=no\n/interface/bridge add name=br-ap vlan-filtering=no\n/interface/bridge/port\nadd bridge=br-ap interface=ether1 frame-types=admit-only-vlan-tagged comment=\"Trunk ke RTR-KAFE\"\nadd bridge=br-ap interface=wifi1 pvid=20 horizon=1\nadd bridge=br-ap interface=wifi2 pvid=20 horizon=1\nadd bridge=br-ap interface=wifi1-kasir pvid=30\nadd bridge=br-ap interface=wifi2-kasir pvid=30\n/interface/bridge/vlan\nadd bridge=br-ap vlan-ids=20 tagged=ether1 untagged=wifi1,wifi2 comment=\"TAMU\"\nadd bridge=br-ap vlan-ids=30 tagged=ether1,br-ap untagged=wifi1-kasir,wifi2-kasir comment=\"POS + kelola AP\"\n/interface/vlan add name=vlan30-kelola interface=br-ap vlan-id=30\n/ip/address add address=10.20.30.3/24 interface=vlan30-kelola\n/ip/route add gateway=10.20.30.1\n/ip/dns set servers=10.20.30.1\n/interface/bridge set [find name=br-ap] vlan-filtering=yes\n"
+        },
+        {
+          "id": "hw-m-doc-ap",
+          "kind": "tautan",
+          "name": "MikroTik: konfigurasi access point mandiri",
+          "url": "https://manual.mikrotik.com/docs/wireless/wifi/configuring-standalone-access-point"
+        },
+        {
+          "id": "hw-m-doc-bridgeport",
+          "kind": "tautan",
+          "name": "MikroTik: referensi /interface/bridge/port (pvid, horizon)",
+          "url": "https://manual.mikrotik.com/docs/cli-reference/interface/bridge/port/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-vlan-tabel",
+          "text": "Tabel bridge VLAN berisi VLAN 20 dan 30 dengan port yang benar di router dan AP teras."
+        },
+        {
+          "id": "hw-vlan-radio",
+          "text": "Aku sudah mengecek radio mana 2,4 GHz dan 5 GHz sebelum import."
+        },
+        {
+          "id": "hw-vlan-regulasi",
+          "text": "Aku sudah membandingkan reg-info Indonesia dengan tabel Kepmen."
+        },
+        {
+          "id": "hw-vlan-horizon",
+          "text": "Aku bisa menjelaskan kenapa client-isolation saja tidak cukup untuk dua AP."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "hw-layanan-dan-firewall",
+      "title": "DHCP, DNS, NAT, dan firewall",
+      "est_minutes": 45,
+      "body": "## Layanan dasar\n\n`02-layanan-firewall.rsc` mirip dengan proyek Jaringan Kantor Kecil, dengan tiga beda penting untuk hotspot:\n\n1. **Sewa DHCP tamu 1 jam.** Tamu datang dan pergi, alamat harus cepat kembali ke pool.\n2. **Tanpa fasttrack.** Dokumentasi HotSpot mengingatkan: batas kecepatan per pengguna dibuat sebagai simple queue, dan simple queue tidak membatasi koneksi yang di-*FastTrack*. Satu aturan fasttrack akan membuat `rate-limit` voucher tidak berlaku.\n3. **IPv6 dimatikan.** HotSpot hanya bekerja untuk IPv4. Jaringan tamu yang ikut mendapat IPv6 bisa melewati halaman login.\n\n## Firewall dan aturan dinamis HotSpot\n\nSaat server HotSpot berjalan, RouterOS menambahkan aturan **dinamis** di tabel NAT dan filter, dan meletakkannya **di atas** aturan buatanmu. Aturan itu yang mengalihkan DNS dan HTTP tamu yang belum login ke halaman login, dan menolak lalu lintas lainnya. Kamu tidak perlu menulisnya, cukup tahu bahwa ia ada:\n\n```text\n/ip/firewall/filter/print dynamic\n/ip/firewall/nat/print dynamic\n```\n\nAturan buatanmu mengurus tamu yang **sudah** login:\n\n- Rantai **forward**: tamu hanya boleh ke `WAN`. Aturan drop tamu ke selain WAN ditulis eksplisit di atas accept, supaya tetap aman kalau suatu hari ada yang menambah aturan accept.\n- Rantai **input**: dari LAN hanya DNS, DHCP, dan NTP. Winbox dan SSH hanya dari VLAN POS, dan `/ip/service set ... available-from=` mengunci hal yang sama di sisi layanan. Di RouterOS 7 lama, properti ini bernama `address`.\n\n![Paket untuk router lewat input, paket antar-zona dan ke internet lewat forward. Aturan dinamis HotSpot ada di jalur yang sama, di atas aturanmu.](gambar:firewall-chain-flow)\n\n## Periksa\n\n```text\n/ip/dhcp-server/print\n/ip/firewall/filter/print stats\n```\n\nDari laptop di ether3: pastikan dapat alamat `10.20.30.1xx`, bisa `ping 1.1.1.1`, dan bisa membuka Winbox ke `10.20.30.1`.",
+      "materials": [
+        {
+          "id": "hw-m-rsc-layanan",
+          "kind": "kode",
+          "name": "rsc/02-layanan-firewall.rsc",
+          "lang": "routeros",
+          "content": "# 02-layanan-firewall.rsc - DHCP, DNS, NTP, NAT, firewall\n/ip/pool\nadd name=pool-tamu ranges=10.20.20.10-10.20.20.250\nadd name=pool-pos ranges=10.20.30.100-10.20.30.150\n/ip/dhcp-server\nadd name=dhcp-tamu interface=vlan20-tamu address-pool=pool-tamu lease-time=1h\nadd name=dhcp-pos interface=vlan30-pos address-pool=pool-pos lease-time=1d\n/ip/dhcp-server/network\nadd address=10.20.20.0/24 gateway=10.20.20.1 dns-server=10.20.20.1\nadd address=10.20.30.0/24 gateway=10.20.30.1 dns-server=10.20.30.1 ntp-server=10.20.30.1\n/ip/dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes\n/system/ntp/client set enabled=yes\n/system/ntp/client/servers\nadd address=id.pool.ntp.org\nadd address=pool.ntp.org\n/system/ntp/server set enabled=yes\n/ip/firewall/nat\nadd chain=srcnat out-interface-list=WAN action=masquerade comment=\"NAT ke internet\"\n/ip/firewall/filter\nadd chain=input action=accept connection-state=established,related,untracked comment=\"IN: koneksi yang sudah ada\"\nadd chain=input action=drop connection-state=invalid comment=\"IN: buang paket rusak\"\nadd chain=input action=accept in-interface=vlan30-pos protocol=icmp comment=\"IN: ping dari POS\"\nadd chain=input action=accept in-interface=vlan30-pos protocol=tcp dst-port=22,8291 comment=\"IN: kelola router hanya dari POS\"\nadd chain=input action=accept in-interface-list=LAN protocol=udp dst-port=53,67,123 comment=\"IN: DNS, DHCP, NTP\"\nadd chain=input action=accept in-interface-list=LAN protocol=tcp dst-port=53 comment=\"IN: DNS lewat TCP\"\nadd chain=input action=drop comment=\"IN: selain itu buang\"\nadd chain=forward action=accept connection-state=established,related,untracked comment=\"FWD: koneksi yang sudah ada\"\nadd chain=forward action=drop connection-state=invalid comment=\"FWD: buang paket rusak\"\nadd chain=forward action=drop in-interface=vlan20-tamu out-interface-list=!WAN comment=\"FWD: tamu hanya boleh ke internet\"\nadd chain=forward action=accept in-interface=vlan20-tamu out-interface-list=WAN comment=\"FWD: tamu ke internet\"\nadd chain=forward action=accept in-interface=vlan30-pos out-interface-list=WAN comment=\"FWD: POS ke internet\"\nadd chain=forward action=drop comment=\"FWD: selain itu buang\"\n/ip/service set ssh,winbox available-from=10.20.30.0/24\n/ipv6/settings set disable-ipv6=yes\n"
+        },
+        {
+          "id": "hw-m-doc-filter",
+          "kind": "tautan",
+          "name": "MikroTik: referensi /ip/firewall/filter",
+          "url": "https://manual.mikrotik.com/docs/cli-reference/ip/firewall/filter/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-fw-dhcp",
+          "text": "Laptop di ether3 mendapat alamat dari pool POS dan bisa internet."
+        },
+        {
+          "id": "hw-fw-fasttrack",
+          "text": "Aku tahu kenapa tidak ada aturan fasttrack di hotspot ini."
+        },
+        {
+          "id": "hw-fw-dinamis",
+          "text": "Aku sudah melihat aturan dinamis HotSpot di filter dan NAT (setelah langkah berikutnya)."
+        },
+        {
+          "id": "hw-fw-kelola",
+          "text": "Winbox dan SSH hanya bisa dibuka dari VLAN POS."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "hw-hotspot-profil-walled-garden",
+      "title": "Hotspot: server, profil, dan walled garden",
+      "est_minutes": 75,
+      "body": "## Wizard atau berkas .rsc?\n\nCara tercepat adalah wizard `/ip/hotspot/setup`. Ia menanyakan interface, alamat, pool, sertifikat, server DNS, nama DNS halaman login, dan pengguna pertama, lalu membuat server, profil server, dan aturan masquerade. Untuk kafe ini, pakai berkas `03-hotspot.rsc` yang menulis hasil yang sama secara eksplisit, supaya bisa dibaca ulang dan disimpan di Git.\n\n## Empat lapis pengaturan\n\n| Lapis | Menu | Isi di kafe ini |\n| --- | --- | --- |\n| Profil server | `/ip/hotspot/profile` | alamat dan nama DNS halaman login, cara login, folder halaman |\n| Server | `/ip/hotspot` | berjalan di `vlan20-tamu` |\n| Profil pengguna | `/ip/hotspot/user/profile` | `voucher` dan `staf`: kecepatan, jumlah perangkat, waktu diam |\n| Pengguna | `/ip/hotspot/user` | satu baris per kode voucher atau per staf |\n\nHal yang sering keliru:\n\n- **`session-timeout` vs `limit-uptime`.** `session-timeout` di profil hanya memutus *satu sesi*, dan pengguna boleh login lagi. `limit-uptime` di pengguna menghitung **total waktu login semua sesi**. Voucher 2 jam memakai `limit-uptime=2h`, dipasang per kode oleh pembuat voucher di langkah berikutnya.\n- **`shared-users=1`.** Login dari perangkat kedua dengan kode yang sama ditolak dengan pesan *no more sessions are allowed for user*.\n- **`idle-timeout=15m`** di profil pengguna mengeluarkan tamu yang 15 menit tanpa lalu lintas, sehingga sisa `limit-uptime`-nya tidak terbuang.\n- **`login-by=cookie,http-chap,mac-cookie`.** `http-chap` mengirim sandi sebagai hash, bukan teks biasa. `mac-cookie` membuat HP yang pernah login masuk lagi otomatis saat kembali, selama kodenya masih punya sisa waktu.\n- **`address-pool=none`.** Tamu sudah mendapat alamat dari DHCP VLAN 20, jadi HotSpot tidak perlu menerjemahkan alamat.\n\n## Batas per tamu dan batas total\n\nSetiap pengguna yang login mendapat **simple queue dinamis** sesuai `rate-limit` profilnya. Profil di sini memakai `parent-queue=tamu-total`, sehingga semua antrean tamu berbagi 40M/80M dan sisa kecepatan ISP aman untuk POS.\n\n![Arah max-limit di simple queue. Contoh gambar memakai 192.168.88.0/24 dan 5M/10M; di kafe ini tamu-total menarget 10.20.20.0/24 dengan 40M/80M, dan antrean tiap tamu 3M/6M ada di bawahnya.](gambar:queue-simple-limit)\n\n## Walled garden\n\nMenu digital kafe boleh dibuka sebelum login. Aturan `walled-garden` mencocokkan nama host, dengan `*` sebagai wildcard. Permintaan HTTPS dicocokkan dari nama host saja. Ganti `kopisenja.example` dengan domain menu kafemu.\n\n## Periksa\n\n```text\n/ip/hotspot/print\n/ip/hotspot/user/profile/print\n/ip/hotspot/walled-garden/print\n```\n\nPembuat voucher baru ada di langkah berikutnya, jadi buat satu pengguna uji dengan tangan:\n\n```text\n/ip/hotspot/user/add name=uji1 password=kopisenja profile=voucher limit-uptime=10m\n```\n\nSambungkan klien tamu, buka situs `http://`, dan halaman login router harus muncul. Login sebagai `uji1`, lalu:\n\n```text\n/ip/hotspot/active/print\n/queue/simple/print where dynamic\n```\n\nAntrean dinamis bernama `<hotspot-uji1>` muncul dengan `max-limit=3M/6M`, dan hilang lagi saat logout. Hapus pengguna uji dengan `/ip/hotspot/user/remove [find name=uji1]`.",
+      "materials": [
+        {
+          "id": "hw-m-rsc-hotspot",
+          "kind": "kode",
+          "name": "rsc/03-hotspot.rsc",
+          "lang": "routeros",
+          "content": "# 03-hotspot.rsc - captive portal untuk VLAN tamu, setara hasil /ip/hotspot/setup\n/queue/simple\nadd name=tamu-total target=10.20.20.0/24 max-limit=40M/80M comment=\"Batas total semua tamu, sisanya untuk POS\"\n/ip/hotspot/profile\nadd name=hsprof-kafe hotspot-address=10.20.20.1 dns-name=wifi.kopisenja.lan login-by=cookie,http-chap,mac-cookie html-directory-override=hs-kopi\n/ip/hotspot\nadd name=hs-tamu interface=vlan20-tamu address-pool=none profile=hsprof-kafe addresses-per-mac=2 disabled=no\n/ip/hotspot/user/profile\nadd name=voucher rate-limit=3M/6M shared-users=1 idle-timeout=15m parent-queue=tamu-total\nadd name=staf rate-limit=5M/10M shared-users=1 parent-queue=tamu-total\n/ip/hotspot/walled-garden\nadd dst-host=kopisenja.example comment=\"Menu digital, boleh dibuka sebelum login\"\nadd dst-host=*.kopisenja.example\n"
+        },
+        {
+          "id": "hw-m-doc-userprofile",
+          "kind": "tautan",
+          "name": "MikroTik: referensi /ip/hotspot/user/profile",
+          "url": "https://manual.mikrotik.com/docs/cli-reference/ip/hotspot/user/profile"
+        },
+        {
+          "id": "hw-m-doc-user",
+          "kind": "tautan",
+          "name": "MikroTik: referensi /ip/hotspot/user",
+          "url": "https://manual.mikrotik.com/docs/cli-reference/ip/hotspot/user/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-hs-login",
+          "text": "Klien tamu yang membuka situs http dialihkan ke halaman login router."
+        },
+        {
+          "id": "hw-hs-uptime",
+          "text": "Aku bisa menjelaskan beda session-timeout dan limit-uptime."
+        },
+        {
+          "id": "hw-hs-queue",
+          "text": "Setelah login, antrean dinamis tamu muncul di bawah tamu-total."
+        },
+        {
+          "id": "hw-hs-walled",
+          "text": "Domain menu kafe bisa dibuka sebelum login."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "hw-halaman-login-dan-voucher",
+      "title": "Halaman login dan pembuat voucher",
+      "est_minutes": 75,
+      "body": "## Halaman login sendiri\n\nHalaman HotSpot adalah berkas HTML di folder `hotspot` pada router (di router yang punya folder `flash` di daftar Files, letaknya `flash/hotspot`). Jangan mulai dari nol, karena halaman bawaan memuat JavaScript untuk login `http-chap`:\n\n1. Unduh folder `hotspot` lewat Winbox (Files) atau SFTP.\n2. Salin menjadi `hs-kopi`, lalu ubah `login.html` dengan **editor teks** (bukan editor HTML visual, yang bisa menghapus variabel seperti `$(link-login-only)`).\n3. Unggah folder `hs-kopi` ke router. Kalau ada folder `flash`, unggah ke dalamnya dan ubah profil menjadi `html-directory-override=flash/hs-kopi`. Berkas di luar `flash` hilang saat router menyala ulang.\n\nPotongan di Bahan memakai cara dari dokumentasi: kolom sandi diganti **kolom tersembunyi** bernilai tetap, sehingga tamu cukup mengetik kode. Yang menjadi rahasia adalah kodenya. Pertahankan atribut `onSubmit` dan fungsi `doLogin()` di form: tanpa itu login `http-chap` gagal. `autocapitalize=\"none\"` mencegah keyboard HP mengubah huruf pertama menjadi kapital.\n\nPesan error ada di `errors.txt`, dan setiap pesan dijelaskan di berkas itu. Contoh terjemahan:\n\n```text\ninvalid-username = Kode voucher salah, cek lagi atau minta ke kasir\n```\n\nKalau halaman rusak, kembalikan halaman bawaan dengan `/ip/hotspot/reset-html hs-tamu`.\n\n## Pembuat voucher\n\nMembuat 18 voucher dengan tangan di Winbox lambat dan rawan salah ketik. `voucher.mjs` membuat tiga berkas sekaligus:\n\n- `BATCH.rsc`: satu baris `add` per kode di `/ip/hotspot/user`, dengan `limit-uptime`, profil, dan komentar `batch=... harga=...`.\n- `BATCH.html`: lembar A4 berisi 18 voucher untuk dicetak dan digunting.\n- `BATCH-hapus.rsc`: menghapus seluruh batch dengan `[find where comment~\"batch=BATCH \"]`.\n\nKode memakai 8 karakter dari 31 huruf kecil dan angka, tanpa `i l o 0 1` yang mudah tertukar. Kode diambil dengan `crypto.randomInt`, bukan `Math.random`, karena kode voucher berfungsi seperti uang. Semua argumen dicek dengan pola sebelum ditulis ke `.rsc`, supaya nilai seperti `a\" disabled=yes` tidak bisa menyisipkan perintah.\n\n```bash\nnode --test\nnode voucher.mjs --jumlah 18 --durasi 2h --harga 0 --batch 20261201A\n```\n\nTes harus `pass 9` (4 dari perencana, 5 dari voucher) dan `fail 0`. Tes voucher juga memastikan setiap properti di `.rsc` memang ada di `/ip/hotspot/user` menurut referensi CLI RouterOS.\n\nBuka `voucher/20261201A.html` di browser dan cetak (Ctrl+P, A4, tanpa header dan footer):\n\n![Bagian atas lembar voucher hasil voucher.mjs dengan data contoh. Satu lembar A4 memuat 18 kartu; kode dikelompokkan 4+4 supaya mudah dibaca, dan label durasi di pojok kanan atas.](/studio/hotspot-wifi-kafe/lembar-voucher.webp)\n\nUnggah `voucher/20261201A.rsc` ke Files router, lalu:\n\n```text\n/import file-name=20261201A.rsc\n/ip/hotspot/user/print where comment~\"batch=20261201A\"\n```\n\nKode pribadi staf dibuat dengan cara yang sama, tanpa batas waktu dan dengan profil `staf`:\n\n```bash\nnode voucher.mjs --jumlah 6 --profil staf --durasi 0s --batch STAF2612\n```\n\n**Folder `voucher/` jangan di-commit.** Kode yang belum terpakai sama berharganya dengan uang di laci. Masukkan ke `.gitignore`.",
+      "materials": [
+        {
+          "id": "hw-m-login",
+          "kind": "kode",
+          "name": "login.html (bagian yang diubah)",
+          "lang": "html",
+          "content": "<!-- Potongan login.html di folder hs-kopi. Ubah hanya bagian ini; jangan hapus md5.js, doLogin(), dan onSubmit. -->\n\n<!-- 1. Kolom nama pengguna jadi kolom kode voucher -->\n<input name=\"username\" type=\"text\" value=\"$(username)\" placeholder=\"Kode voucher\" autocapitalize=\"none\" autocomplete=\"off\" />\n\n<!-- 2. Kolom sandi (beserta <label>-nya) diganti kolom tersembunyi.\n        Nilainya harus sama dengan --sandi di voucher.mjs. -->\n<input name=\"password\" type=\"hidden\" value=\"kopisenja\" />\n\n<!-- 3. Teks tombol -->\n<input type=\"submit\" value=\"Masuk ke internet\" />\n\n<!-- 4. Sambutan dan tautan menu (domain ini ada di walled garden) -->\n<p class=\"info\">Selamat datang di Kopi Senja. Kode voucher ada di struk atau minta ke kasir.</p>\n<a href=\"http://kopisenja.example\">Lihat menu</a>\n"
+        },
+        {
+          "id": "hw-m-voucher",
+          "kind": "kode",
+          "name": "voucher.mjs",
+          "lang": "javascript",
+          "content": "// Pembuat voucher hotspot: skrip import RouterOS + lembar cetak HTML.\n// --durasi 0s = tanpa batas waktu (kode pribadi staf).\n//   node voucher.mjs --jumlah 18 --durasi 2h --harga 5000 --batch 20261201A\nimport { randomInt } from \"node:crypto\";\nimport { mkdirSync, writeFileSync } from \"node:fs\";\n\n// Tanpa i, l, o, 0, 1 supaya tidak tertukar saat diketik dari kertas.\nexport const HURUF = \"abcdefghjkmnpqrstuvwxyz23456789\";\nexport const POLA = {\n  jumlah: /^[1-9][0-9]{0,2}$/, durasi: /^(0s|[1-9][0-9]*[mhdw])$/, harga: /^[0-9]{1,7}$/,\n  batch: /^[A-Za-z0-9-]{1,20}$/, profil: /^[a-z0-9-]{1,30}$/, server: /^[a-z0-9-]{1,30}$/,\n  sandi: /^[A-Za-z0-9]{4,32}$/, ssid: /^[^\"<>&]{1,32}$/, login: /^[a-z0-9.-]{1,60}$/,\n};\nexport const BAWAAN = {\n  jumlah: \"18\", durasi: \"2h\", harga: \"0\", batch: \"\", profil: \"voucher\", server: \"hs-tamu\",\n  sandi: \"kopisenja\", ssid: \"KopiSenja-Gratis\", login: \"wifi.kopisenja.lan\", keluar: \"voucher\",\n};\n\nexport function argumen(argv) {\n  const o = { ...BAWAAN };\n  for (let i = 0; i < argv.length; i += 2) {\n    const k = argv[i].replace(/^--/, \"\");\n    if (!(k in o)) throw new Error(`opsi tidak dikenal: ${argv[i]}`);\n    o[k] = argv[i + 1] ?? \"\";\n  }\n  if (!o.batch) o.batch = new Date().toISOString().slice(0, 10).replaceAll(\"-\", \"\") + \"A\";\n  for (const [k, re] of Object.entries(POLA)) if (!re.test(o[k])) throw new Error(`nilai --${k} tidak valid: \"${o[k]}\"`);\n  return { ...o, jumlah: Number(o.jumlah), harga: Number(o.harga) };\n}\n\nexport function buatKode(jumlah, panjang = 8, acak = randomInt) {\n  const kode = new Set();\n  while (kode.size < jumlah) {\n    let k = \"\";\n    for (let i = 0; i < panjang; i++) k += HURUF[acak(HURUF.length)];\n    kode.add(k);\n  }\n  return [...kode];\n}\n\nexport const durasiTeks = (d) => (d === \"0s\" ? \"tanpa batas\" : `${parseInt(d)} ${{ m: \"menit\", h: \"jam\", d: \"hari\", w: \"minggu\" }[d.at(-1)]}`);\nexport const rupiah = (n) => (n ? \"Rp\" + n.toLocaleString(\"id-ID\") : \"Gratis\");\n\nexport function rsc(kode, o) {\n  return [\n    `# Voucher batch ${o.batch}: ${kode.length} x ${o.durasi}, profil ${o.profil}`,\n    \"/ip/hotspot/user\",\n    ...kode.map((k) => `add name=${k} password=\"${o.sandi}\" profile=${o.profil} limit-uptime=${o.durasi} server=${o.server} comment=\"batch=${o.batch} harga=${o.harga}\"`),\n    \"\",\n  ].join(\"\\n\");\n}\n\nexport const rscHapus = (o) => `# Hapus semua voucher batch ${o.batch}\\n/ip/hotspot/user/remove [find where comment~\"batch=${o.batch} \"]\\n`;\n\nconst esc = (s) => String(s).replace(/[&<>\"]/g, (c) => ({ \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\" })[c]);\n\nexport function html(kode, o) {\n  const kartu = kode.map((k) => `<div class=\"v\">\n  <div class=\"atas\"><b>Wi-Fi Kopi Senja</b><span>${esc(durasiTeks(o.durasi))}</span></div>\n  <div class=\"kode\">${esc(k.slice(0, 4))} ${esc(k.slice(4))}</div>\n  <ol><li>Sambung ke <b>${esc(o.ssid)}</b></li><li>Buka <b>${esc(o.login)}</b> bila halaman login tidak muncul</li><li>Ketik kode tanpa spasi</li></ol>\n  <div class=\"bawah\"><span>${esc(rupiah(o.harga))}</span><span>${esc(o.batch)}</span></div>\n</div>`).join(\"\\n\");\n  return `<!doctype html>\n<html lang=\"id\"><head><meta charset=\"utf-8\"><title>Voucher ${esc(o.batch)}</title>\n<style>\n@page { size: A4; margin: 10mm; }\n* { box-sizing: border-box; }\nbody { margin: 0; font-family: system-ui, sans-serif; color: #0f100d; }\n.lembar { display: grid; grid-template-columns: repeat(3, 1fr); }\n.v { border: 1px dashed #0f100d; padding: 4mm; height: 44mm; display: flex; flex-direction: column; justify-content: space-between; break-inside: avoid; }\n.atas, .bawah { display: flex; justify-content: space-between; font-size: 10pt; }\n.atas span { background: #b5d36f; padding: 0 2mm; border-radius: 2mm; font-weight: 700; }\n.kode { font: 700 20pt ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1.5pt; text-align: center; background: #e3edc8; border-radius: 2mm; padding: 1mm 0; }\nol { margin: 0; padding-left: 4mm; font-size: 7.5pt; line-height: 1.3; }\n.bawah { font-size: 8pt; color: #4a4d44; }\n</style></head>\n<body><div class=\"lembar\">\n${kartu}\n</div></body></html>\n`;\n}\n\nfunction utama() {\n  const o = argumen(process.argv.slice(2));\n  const kode = buatKode(o.jumlah);\n  mkdirSync(o.keluar, { recursive: true });\n  const dasar = `${o.keluar}/${o.batch}`;\n  writeFileSync(`${dasar}.rsc`, rsc(kode, o));\n  writeFileSync(`${dasar}-hapus.rsc`, rscHapus(o));\n  writeFileSync(`${dasar}.html`, html(kode, o));\n  console.log(`${kode.length} voucher ${durasiTeks(o.durasi)} -> ${dasar}.rsc, ${dasar}.html, ${dasar}-hapus.rsc`);\n}\n\nif (import.meta.main) {\n  try { utama(); } catch (e) { console.error(e.message); process.exitCode = 1; }\n}\n"
+        },
+        {
+          "id": "hw-m-voucher-test",
+          "kind": "kode",
+          "name": "voucher.test.mjs",
+          "lang": "javascript",
+          "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { argumen, buatKode, rsc, rscHapus, html, durasiTeks, HURUF } from \"./voucher.mjs\";\n\n// Properti /ip/hotspot/user menurut referensi CLI RouterOS 7.\nconst PROPERTI_USER = new Set([\"server\", \"name\", \"password\", \"profile\", \"limit-uptime\", \"limit-bytes-in\", \"limit-bytes-out\", \"limit-bytes-total\", \"comment\", \"mac-address\", \"address\", \"email\"]);\n\ntest(\"kode unik, panjang 8, hanya huruf yang tidak membingungkan\", () => {\n  const kode = buatKode(500);\n  assert.equal(new Set(kode).size, 500);\n  for (const k of kode) assert.match(k, new RegExp(`^[${HURUF}]{8}$`));\n});\n\ntest(\"generator acak yang mengulang tetap menghasilkan kode unik\", () => {\n  let n = 0;\n  const kode = buatKode(3, 8, (m) => Math.floor(n++ / 8) % m);\n  assert.equal(new Set(kode).size, 3);\n});\n\ntest(\"skrip .rsc hanya memakai properti /ip/hotspot/user yang ada\", () => {\n  const o = argumen([\"--jumlah\", \"3\", \"--durasi\", \"2h\", \"--harga\", \"5000\", \"--batch\", \"B1\"]);\n  const teks = rsc([\"aaaabbbb\", \"ccccdddd\", \"eeeeffff\"], o);\n  const baris = teks.trim().split(\"\\n\");\n  assert.equal(baris[1], \"/ip/hotspot/user\");\n  for (const b of baris.slice(2)) {\n    assert.match(b, /^add( [a-z-]+=(\"[^\"]*\"|\\S+))+$/);\n    for (const [, k] of b.replace(/\"[^\"]*\"/g, \"\").matchAll(/ ([a-z-]+)=/g)) assert.ok(PROPERTI_USER.has(k), `properti ${k}`);\n  }\n  assert.match(baris[2], /limit-uptime=2h server=hs-tamu comment=\"batch=B1 harga=5000\"$/);\n  assert.equal(rscHapus(o), '# Hapus semua voucher batch B1\\n/ip/hotspot/user/remove [find where comment~\"batch=B1 \"]\\n');\n});\n\ntest(\"lembar cetak memuat semua kode dan meloloskan karakter HTML\", () => {\n  const o = argumen([\"--ssid\", \"Kafe O'Neil\", \"--batch\", \"B2\"]);\n  const h = html([\"aaaabbbb\", \"ccccdddd\"], o);\n  assert.match(h, /aaaa bbbb/);\n  assert.match(h, /cccc dddd/);\n  assert.equal((h.match(/class=\"v\"/g) ?? []).length, 2);\n  assert.equal(durasiTeks(\"30m\"), \"30 menit\");\n  assert.equal(durasiTeks(\"0s\"), \"tanpa batas\");\n});\n\ntest(\"nilai yang bisa merusak skrip ditolak\", () => {\n  assert.throws(() => argumen([\"--sandi\", 'a\" disabled=yes']), /--sandi/);\n  assert.throws(() => argumen([\"--durasi\", \"2 jam\"]), /--durasi/);\n  assert.throws(() => argumen([\"--jumlah\", \"0\"]), /--jumlah/);\n  assert.throws(() => argumen([\"--ssid\", \"<script>\"]), /--ssid/);\n});\n"
+        },
+        {
+          "id": "hw-m-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "text",
+          "content": "voucher/\n*.backup\n"
+        },
+        {
+          "id": "hw-m-doc-custom",
+          "kind": "tautan",
+          "name": "MikroTik: HotSpot customisation (halaman dan variabel)",
+          "url": "https://manual.mikrotik.com/docs/authentication-authorization-accounting/hotspot-captive-portal/hotspot-customisation"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-vc-login",
+          "text": "Halaman login hs-kopi tampil dengan satu kolom kode voucher."
+        },
+        {
+          "id": "hw-vc-tes",
+          "text": "node --test lulus 9 tes tanpa gagal."
+        },
+        {
+          "id": "hw-vc-import",
+          "text": "Batch voucher berhasil di-import dan terlihat di /ip/hotspot/user."
+        },
+        {
+          "id": "hw-vc-cetak",
+          "text": "Lembar voucher tercetak rapi di A4."
+        },
+        {
+          "id": "hw-vc-rahasia",
+          "text": "Folder voucher/ ada di .gitignore."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "hw-uji-captive-kecepatan-isolasi",
+      "title": "Uji captive portal, kecepatan, dan isolasi",
+      "est_minutes": 75,
+      "body": "## Uji seperti tamu yang iseng\n\nSiapkan dua HP tamu dan satu perangkat POS. Jalankan setiap baris di `uji.md` dan isi kolom Hasil. Untuk uji isolasi, hasil yang benar adalah **gagal tersambung**.\n\n## Voucher uji 5 menit\n\nMenunggu 2 jam untuk menguji `limit-uptime` terlalu lama. Buat batch kecil khusus uji:\n\n```bash\nnode voucher.mjs --jumlah 2 --durasi 5m --batch UJI5M\n```\n\nImport, login dengan satu kode, tunggu 5 menit. Tamu harus keluar sendiri, dan login ulang ditolak dengan pesan *has reached uptime limit*. Sesudah itu hapus batch uji dengan `UJI5M-hapus.rsc`.\n\n## Alat dari sisi router\n\n```text\n/ip/hotspot/host/print\n/ip/hotspot/active/print\n/queue/simple/print stats\n/ip/hotspot/user/print detail where comment~\"batch=UJI5M\"\n/interface/wifi/registration-table/print\n/ip/firewall/filter/print stats\n```\n\n- `host` berisi semua perangkat yang terlihat di jaringan tamu, `active` hanya yang sudah login.\n- Saat speedtest berjalan, kolom laju antrean `<hotspot-KODE>` tidak melewati 6 Mbps turun.\n- `registration-table` menunjukkan sinyal tiap klien. HP di meja terjauh sebaiknya di atas sekitar -67 dBm.\n- Hitungan aturan **\"FWD: tamu hanya boleh ke internet\"** bertambah setelah uji ping ke POS.\n\nUntuk membuktikan batas total menjaga POS, minta tiga HP tamu mengunduh berkas besar bersamaan, lalu jalankan speedtest di tablet POS. Kecepatannya harus tetap di atas jatah POS.\n\n## Kalau ada yang gagal\n\n- Halaman login tidak muncul sendiri: buka `http://wifi.kopisenja.lan` manual. Kalau itu pun gagal, cek DNS tamu di `/ip/dhcp-server/network`.\n- Kecepatan tamu tidak terbatas: cari aturan fasttrack di `/ip/firewall/filter`.\n- Tamu bisa ping tamu di AP lain: cek `horizon` di bridge port, di router dan AP teras.\n- Tamu bisa ping POS: cek urutan aturan forward.\n\nPerbaiki di berkas `.rsc` dulu, baru terapkan ke router, supaya isi Git selalu sama dengan isi router.",
+      "materials": [
+        {
+          "id": "hw-m-uji",
+          "kind": "kode",
+          "name": "uji.md",
+          "lang": "markdown",
+          "content": "# Daftar uji hotspot Kopi Senja\n\n| No | Dari | Uji | Harapan | Hasil |\n| --- | --- | --- | --- | --- |\n| 1 | HP tamu | sambung KopiSenja-Gratis | dapat 10.20.20.x, halaman login muncul sendiri | |\n| 2 | HP tamu | sebelum login: ping 1.1.1.1 | gagal | |\n| 3 | HP tamu | sebelum login: buka kopisenja.example | terbuka (walled garden) | |\n| 4 | HP tamu | login dengan kode voucher | berhasil, muncul di /ip/hotspot/active | |\n| 5 | HP tamu | speedtest | turun <= 6 Mbps, naik <= 3 Mbps | |\n| 6 | HP tamu 2 | login dengan kode yang sama | ditolak: no more sessions are allowed | |\n| 7 | HP tamu | ping HP tamu lain (satu AP dan beda AP) | timeout | |\n| 8 | HP tamu | ping 10.20.30.1 dan PC kasir | timeout | |\n| 9 | HP tamu | Wi-Fi dimatikan lalu dinyalakan | login otomatis (mac-cookie) | |\n| 10 | HP tamu | voucher uji 5m dipakai sampai habis | keluar, login ulang ditolak: reached uptime limit | |\n| 11 | Tablet POS | sambung KopiSenja-Kasir | dapat 10.20.30.x, internet jalan | |\n| 12 | Tablet POS | speedtest saat 3 HP tamu mengunduh | tetap >= 20 Mbps | |\n| 13 | Laptop pemilik | Winbox ke 10.20.30.1 | bisa | |\n| 14 | HP tamu | Winbox/SSH ke 10.20.20.1 | ditolak | |\n| 15 | Router | /ip/firewall/filter/print stats | aturan drop tamu bertambah | |\n"
+        },
+        {
+          "id": "hw-m-doc-active",
+          "kind": "tautan",
+          "name": "MikroTik: referensi /ip/hotspot/active",
+          "url": "https://manual.mikrotik.com/docs/cli-reference/ip/hotspot/active/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-uji-semua",
+          "text": "Semua baris uji.md sudah kujalankan dan hasilnya tertulis."
+        },
+        {
+          "id": "hw-uji-uptime",
+          "text": "Voucher uji 5 menit habis dan login ulang ditolak."
+        },
+        {
+          "id": "hw-uji-isolasi",
+          "text": "Tamu tidak bisa ping tamu lain (satu AP maupun beda AP) dan tidak bisa ke POS."
+        },
+        {
+          "id": "hw-uji-pos",
+          "text": "Speedtest POS tetap lancar saat tiga tamu mengunduh bersamaan."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "hw-pasang-dan-serah-terima",
+      "title": "Pasang di kafe dan serah terima",
+      "est_minutes": 60,
+      "body": "## Hari pemasangan\n\nPasang di luar jam buka, dan siapkan rencana mundur: router lama atau modem ISP dipasang kembali kalau gagal.\n\n1. Reset RTR-KAFE dan AP-TERAS dengan `no-defaults=yes`, import `01` sampai `03` di router dan `04` di AP, dengan Safe Mode.\n2. Ganti semua placeholder `GANTI-...` dengan sandi dari password manager.\n3. Unggah folder `hs-kopi`.\n4. Pasang AP di titik hasil survei, lalu **validasi**: berjalan ke tiap meja dengan aplikasi pemindai dan catat RSSI. Kalau dua AP terlalu saling mendengar di 2,4 GHz, turunkan `configuration.tx-power` salah satu radio, lalu ukur ulang. Ubah satu hal sekali ukur.\n5. Jalankan ulang `uji.md` dengan HP sungguhan.\n6. Simpan cadangan \"kondisi serah terima\" di luar router:\n\n```text\n/system/backup save name=serah-terima password=\"GANTI-SANDI-CADANGAN\"\n/export file=serah-terima\n```\n\n## Latih kasir 15 menit\n\nPakai `panduan-kasir.md`. Biarkan kasir sendiri yang memberi voucher ke HP-mu dan membantu \"tamu\" yang salah ketik. Panduan yang baik adalah panduan yang bisa dipakai tanpa kamu.\n\n## Serahkan kredensial dengan benar\n\n- Sandi `netadmin`, sandi Wi-Fi kasir, dan sandi cadangan disimpan di password manager pemilik, bukan di chat atau kertas di dinding.\n- Pemilik mengganti sandi `netadmin` setelah serah terima, dan kamu memakai akun sendiri kalau masih membantu.\n- Sandi tetap di halaman login (`kopisenja`) boleh diketahui umum. Yang rahasia adalah kode voucher.\n\n## Demo ke pemilik\n\nTunjukkan dalam 10 menit: tamu login dengan voucher, speedtest terbatas, tamu tidak melihat tablet POS, dan cara membuat serta mencetak batch voucher baru. Kalau proyekmu hanya di lab, rekam layar alur yang sama.",
+      "materials": [
+        {
+          "id": "hw-m-panduan",
+          "kind": "kode",
+          "name": "panduan-kasir.md",
+          "lang": "markdown",
+          "content": "# Panduan Wi-Fi untuk kasir Kopi Senja\n\n## Setiap transaksi\n1. Sobek satu voucher dari lembar, berikan bersama struk.\n2. Bilang: \"Sambung ke KopiSenja-Gratis, nanti muncul halaman login, ketik kodenya.\"\n3. Lembar voucher disimpan di laci kasir, sama seperti uang.\n\n## Kalau tamu bertanya\n| Keluhan | Yang kamu lakukan |\n| --- | --- |\n| Halaman login tidak muncul | Minta tamu buka wifi.kopisenja.lan di browser |\n| \"Kode salah\" | Cek huruf kecil semua dan tanpa spasi. Huruf i, l, o, angka 0 dan 1 tidak pernah dipakai |\n| \"No more sessions\" | Kode sedang dipakai di HP lain. Satu kode untuk satu HP |\n| \"Reached uptime limit\" | Waktu 2 jam sudah habis. Beri voucher baru kalau tamu membeli lagi |\n| Internet lambat | Normal saat ramai: tiap HP maksimal 6 Mbps |\n| Mau keluar / ganti HP | Buka wifi.kopisenja.lan/status lalu tekan tombol keluar |\n\n## Kalau semua Wi-Fi mati\n1. Lihat lampu modem ISP. Kalau lampu internet merah, hubungi ISP (nomor: ___).\n2. Matikan dan nyalakan RTR-KAFE (kotak hitam di bawah bar). Tunggu 2 menit.\n3. Masih mati? Hubungi pengurus jaringan: ___\n\n## Yang TIDAK boleh dilakukan\n- Memberi sandi KopiSenja-Kasir ke tamu atau staf.\n- Mencabut kabel di belakang router selain kabel listrik.\n\n## Tugas pemilik (seminggu sekali)\n- Buat batch voucher baru dan cetak (lihat README bagian Voucher).\n- Hapus batch lama dengan berkas -hapus.rsc.\n"
+        },
+        {
+          "id": "hw-m-doc-backup",
+          "kind": "tautan",
+          "name": "MikroTik: Backup",
+          "url": "https://manual.mikrotik.com/docs/getting-started/configuration-management/backup"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-dep-pasang",
+          "text": "Konfigurasi sudah terpasang di router dan AP tujuan (kafe atau lab final)."
+        },
+        {
+          "id": "hw-dep-validasi",
+          "text": "Aku sudah memvalidasi RSSI di tiap area duduk setelah AP terpasang."
+        },
+        {
+          "id": "hw-dep-kasir",
+          "text": "Kasir sudah mencoba memberi voucher dan membantu tamu tanpa bantuanku."
+        },
+        {
+          "id": "hw-dep-cadangan",
+          "text": "Cadangan kondisi serah terima tersimpan di luar router."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "hw-readme-dan-kirim",
+      "title": "README dan kirim hasil",
+      "est_minutes": 45,
+      "body": "## Dokumen untuk orang setelahmu\n\nTiga bulan lagi pemilik ingin menambah AP di lantai dua, dan kamu tidak ada. README adalah satu-satunya pegangan pengurus berikutnya.\n\nIsi minimal:\n\n1. **Ringkasan** dua zona dan perangkatnya.\n2. **Denah dan rencana kanal**: ekspor denahmu jadi gambar, sertakan RSSI hasil validasi.\n3. **Batas dan aturan** dalam bahasa sehari-hari.\n4. **Cara membuat, mencetak, dan menghapus batch voucher.**\n5. **Kredensial**: daftar akun dan tempat sandinya, **tanpa** sandi.\n6. **Cadangan dan riwayat perubahan.**\n\n## Susunan repositori\n\n```text\nhotspot-kafe/\n  README.md\n  .gitignore           <- voucher/ dan *.backup\n  survei.md  keputusan.md  rencana-ip.md  denah.png\n  kafe.json  rencana.mjs  rencana.test.mjs\n  voucher.mjs  voucher.test.mjs\n  rsc/01-dasar-vlan.rsc ... rsc/04-ap-teras.rsc\n  hs-kopi/             <- halaman login yang diubah\n  uji.md               <- kolom Hasil terisi\n  panduan-kasir.md\n```\n\nSebelum push, cari kata `password` dan `passphrase` di seluruh repositori. Yang boleh ada hanya placeholder `GANTI-...` dan sandi tetap halaman login. Pastikan `git status` tidak menampilkan folder `voucher/`.\n\n## Kirim hasilmu\n\nPush ke GitHub, lalu tempel tautan repositori di kolom pengumpulan di halaman ringkasan proyek ini. Kalau kamu merekam demo, sertakan tautannya di README.",
+      "materials": [
+        {
+          "id": "hw-m-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Wi-Fi Kopi Senja\n\nRouter RTR-KAFE (MikroTik hAP ax2, RouterOS v7) dan AP-TERAS (cAP ax) melayani dua jaringan:\nTAMU (VLAN 20, SSID KopiSenja-Gratis, login voucher lewat HotSpot) dan\nPOS (VLAN 30, SSID KopiSenja-Kasir + port ether3, untuk kasir dan pemilik).\n\n## Isi repositori\n| Berkas | Isi |\n| --- | --- |\n| survei.md, keputusan.md | kebutuhan dan aturan dari pemilik |\n| rencana-ip.md, denah.png | alamat, port, kanal, letak AP |\n| kafe.json, rencana.mjs | perencana kapasitas, kanal, dan EIRP |\n| rsc/01-04 | konfigurasi router dan AP (sandi = placeholder) |\n| hs-kopi/ | halaman login yang diubah |\n| voucher.mjs | pembuat voucher (.rsc + lembar cetak) |\n| uji.md | hasil uji |\n| panduan-kasir.md | panduan satu halaman untuk kasir |\n\n## Batas dan aturan\n- Tamu: 3 Mbps naik / 6 Mbps turun per perangkat, total tamu 40M/80M.\n- Voucher: 2 jam total waktu login, satu perangkat sekaligus, keluar otomatis setelah diam 15 menit.\n- Tamu tidak bisa ke jaringan POS maupun ke sesama tamu.\n\n## Voucher\n    node voucher.mjs --jumlah 18 --durasi 2h --batch 20261208A\nUnggah voucher/20261208A.rsc ke Files router, jalankan /import file-name=20261208A.rsc,\ncetak voucher/20261208A.html (A4, 18 voucher). Folder voucher/ tidak di-commit.\nHapus batch lama: /import file-name=20261201A-hapus.rsc\n\n## Kredensial (sandi TIDAK ditulis di sini)\n| Akun | Untuk | Disimpan di | Terakhir diganti |\n| --- | --- | --- | --- |\n| netadmin | Winbox RTR-KAFE dan AP-TERAS | password manager pemilik | ____ |\n| KopiSenja-Kasir | Wi-Fi POS | idem | ____ |\n| kode staf (batch STAF...) | hotspot staf | dicetak, disimpan pemilik | ____ |\n\n## Cadangan\n- Sebelum perubahan: /system/backup save name=sebelum-ubah password=...\n- Export tanpa sandi untuk Git: /export file=konfigurasi\n\n## Riwayat perubahan\n| Tanggal | Oleh | Perubahan |\n| --- | --- | --- |\n| ____ | ____ | Pemasangan awal |\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "hw-dok-readme",
+          "text": "README-ku berisi zona, denah, aturan, cara voucher, kredensial, dan cadangan."
+        },
+        {
+          "id": "hw-dok-sandi",
+          "text": "Tidak ada sandi asli maupun kode voucher di repositori."
+        },
+        {
+          "id": "hw-dok-uji",
+          "text": "uji.md dengan hasil terisi ikut di repositori."
+        },
+        {
+          "id": "hw-dok-kirim",
+          "text": "Tautan repositori sudah kukirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
