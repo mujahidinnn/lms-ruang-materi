@@ -2490,10 +2490,395 @@ class Sip(St):
         text(s, x + 0.9, y, w - 1.2, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
+def plus(s, cx, cy, d, color):  # "+" glyph from two bars
+    rect(s, cx - d / 2, cy - d * 0.08, d, d * 0.16, color); rect(s, cx - d * 0.08, cy - d / 2, d * 0.16, d, color)
+
+
+def padlock(s, x, y, d, color, hole):  # shackle arc over a body, d = body width
+    arc(s, x + d / 2, y + d * 0.55, d * 0.3, 0, 180, color, max(1.5, d * 9))
+    rrect(s, x, y + d * 0.5, d, d * 0.75, color, adj=0.15)
+    oval(s, x + d * 0.4, y + d * 0.72, d * 0.2, d * 0.2, hole)
+
+
+def code_lines(code):
+    lines = code.splitlines()
+    return lines, 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+
+
+# ---------- 47. WordPress: block editor, inserter "+", stacked blocks ----------
+class Blocks(St):
+    head = "Linux Libertine O"; body = "Carlito"; tsize = 31; size = 20
+    pad, gap = 0.2, 0.65
+
+    @property
+    def bg(self): return T.card
+
+    def inserter(self, s, cx, cy, d, fill=None):
+        oval(s, cx - d / 2, cy - d / 2, d, d, fill or T.accent)
+        plus(s, cx, cy, d * 0.5, WHITE)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        oval(s, 10.6, -1.6, 3.6, 3.6, None, line=T.light, lw=28)          # ring motif behind the editor
+        oval(s, 11.35, -0.85, 2.1, 2.1, None, line=T.light, lw=10)
+        rrect(s, 8.0, 0.8, 4.7, 5.9, WHITE, line=T.line, lw=1.5, adj=0.03)
+        rect(s, 8.03, 0.83, 4.64, 0.5, mix(WHITE, T.card, 0.6))
+        rrect(s, 8.2, 0.9, 0.36, 0.36, T.ink, adj=0.15); plus(s, 8.38, 1.08, 0.2, WHITE)
+        text(s, 9.9, 0.9, 1.4, 0.36, "Pratinjau", 11, color=T.grey, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.RIGHT)
+        rrect(s, 11.45, 0.9, 1.1, 0.36, T.accent, adj=0.2)
+        text(s, 11.45, 0.9, 1.1, 0.36, "Terbitkan", 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER)
+        rect(s, 8.4, 1.7, 3.2, 0.32, T.ink)                                   # heading block
+        for k in range(3): rect(s, 8.4, 2.25 + k * 0.22, 3.9 - (k == 2) * 1.4, 0.09, mix(WHITE, T.ink, 0.22))
+        rect(s, 8.4, 3.05, 3.9, 1.5, T.light, line=T.accent, lw=2)            # selected image block
+        oval(s, 11.4, 3.25, 0.4, 0.4, T.amber)
+        shape(s, M.ISOSCELES_TRIANGLE, 8.9, 3.6, 1.8, 0.95, T.accent)
+        shape(s, M.ISOSCELES_TRIANGLE, 10.1, 3.95, 1.3, 0.6, T.ink)
+        rect(s, 8.4, 4.85, 3.9, 0.02, T.accent); self.inserter(s, 10.35, 4.86, 0.42)
+        rect(s, 8.4, 5.25, 0.07, 0.9, T.accent)                               # quote block
+        for k in range(2): rect(s, 8.65, 5.4 + k * 0.3, 3.4 - k * 1.2, 0.1, mix(WHITE, T.ink, 0.35))
+        text(s, 8.65, 6.05, 3, 0.3, "— Ruang Materi", 11, color=T.grey, gap=0, italic=True)
+        text(s, 0.9, 0.9, 6.6, 0.4, "/ paragraf", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.8, 2.9, sl["title"], fit(sl["title"], 54, 44), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.5, 1.3, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, lb in enumerate(("Paragraf", "Gambar", "Kutipan")):
+            rrect(s, 0.9 + k * 1.75, 6.05, 1.6, 0.42, WHITE, line=T.line, adj=0.2)
+            text(s, 0.9 + k * 1.75, 6.05, 1.6, 0.42, lb, 12, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"¶ {n}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"])
+        rrect(s, 11.9, 0.55, 0.8, 0.8, T.ink, adj=0.15); plus(s, 12.3, 0.95, 0.38, WHITE)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"blok {n} / {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        rect(s, x, cy - 0.15, 0.3, 0.3, WHITE, line=T.ink, lw=1.25); rect(s, x, cy - 0.15, 0.3, 0.08, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, lw=1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.ink, lw=1.25)
+        rect(s, x, y, 1.0, 0.36, T.ink)
+        text(s, x, y, 1.0, 0.36, "Kode", 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.55, w - 0.6, h - 0.7, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light); rect(s, x, y, 0.1, h, T.accent)
+        self.inserter(s, x + 0.55, y + h / 2, 0.42)
+        text(s, x + 1.0, y, w - 1.25, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 48. Hosting & domain: domain bar + padlock, DNS table, server rack ----------
+class Rack(St):
+    head = "FreeSans"; body = "Carlito"; tsize = 30; size = 20
+    pad, gap = 0.2, 0.65
+    dark = True
+    LED = C("34D399")
+
+    @property
+    def bg(self): return T.ink
+    @property
+    def steel(self): return mix(T.ink, WHITE, 0.1)
+    @property
+    def edge(self): return mix(T.ink, WHITE, 0.25)
+
+    def unit(self, s, x, y, w, h, k):  # 1U server: bezel, vents, LEDs
+        rect(s, x, y, w, h, self.steel, line=self.edge, lw=1)
+        for m in range(6): rect(s, x + 0.25 + m * 0.18, y + h * 0.25, 0.08, h * 0.5, T.ink)
+        oval(s, x + w - 0.45, y + h / 2 - 0.06, 0.12, 0.12, self.LED)
+        oval(s, x + w - 0.27, y + h / 2 - 0.06, 0.12, 0.12, T.accent if k % 2 else self.edge)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        rrect(s, 8.0, 0.8, 4.7, 0.55, self.steel, line=self.edge, lw=1, adj=0.5)   # domain bar
+        padlock(s, 8.22, 0.89, 0.26, self.LED, self.steel)
+        text(s, 8.6, 0.8, 4, 0.55, "https://ruang-materi.id", 13, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        rows = (("TYPE", "NAME", "VALUE"), ("A", "@", "76.76.21.21"), ("CNAME", "www", "cname.host.net"), ("MX", "@", "10 mail.host.net"), ("TXT", "@", "v=spf1 include:…"))
+        for k, (a, b, c) in enumerate(rows):
+            y = 1.65 + k * 0.4
+            if k == 0: rect(s, 8.0, y, 4.7, 0.4, self.edge)
+            elif k % 2 == 0: rect(s, 8.0, y, 4.7, 0.4, self.steel)
+            col = T.accent if k else WHITE
+            for xx, ww, t, cl in ((8.1, 0.8, a, col), (8.95, 0.7, b, WHITE), (9.7, 3.0, c, SLATE if k else WHITE)):
+                text(s, xx, y, ww, 0.4, t, 11, k == 0 or xx < 8.5, cl, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        rect(s, 8.6, 3.95, 3.5, 2.85, mix(T.ink, BLACK, 0.4), line=self.edge, lw=2)   # rack
+        for k in range(5): self.unit(s, 8.75, 4.1 + k * 0.52, 3.2, 0.42, k)
+        text(s, 0.9, 0.9, 6.6, 0.4, "$ dig +short ruang-materi.id", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.8, 2.9, sl["title"], fit(sl["title"], 52, 42), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.5, 1.3, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        padlock(s, 0.9, 6.0, 0.34, self.LED, T.ink)
+        text(s, 1.4, 6.05, 6, 0.45, "SSL aktif  ·  TTL 3600  ·  uptime 99.9%", 13, True, self.LED, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"A  {n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"])
+        for k in range(3): self.unit(s, 11.5, 0.45 + k * 0.38, 1.2, 0.3, k)
+        rect(s, 0.6, 1.86, 12.1, 0.015, self.edge)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"TTL {n}/{N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        oval(s, x, cy - 0.11, 0.22, 0.22, None, line=self.LED if i % 2 == 0 else T.accent, lw=2)
+        oval(s, x + 0.06, cy - 0.05, 0.1, 0.1, self.LED if i % 2 == 0 else T.accent)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.05, w, h - 0.1, mix(T.ink, WHITE, 0.04), line=self.steel, lw=1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, mix(T.ink, BLACK, 0.45), line=self.edge, lw=1, adj=0.03)
+        for m, c in enumerate((C("F87171"), T.accent, self.LED)): oval(s, x + 0.25 + m * 0.25, y + 0.16, 0.14, 0.14, c)
+        text(s, x + 1.1, y + 0.08, w - 1.4, 0.3, "root@vps-01: ~", 10, color=SLATE, gap=0, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.55, w - 0.6, h - 0.7, lines, sz, color=C("E2E8F0"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, self.steel, line=T.accent, lw=1, adj=0.12)
+        padlock(s, x + 0.3, y + h / 2 - 0.25, 0.36, self.LED, self.steel)
+        text(s, x + 0.95, y, w - 1.2, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 49. SEO: search snippet, ranking bars, funnel ----------
+class Snippet(St):
+    head = "FreeSans"; body = "Carlito"; tsize = 29; size = 19
+    pad, gap = 0.15, 0.7
+    LINK = C("1A4FB4")
+
+    def glass(self, s, x, y, d, color):  # magnifier
+        oval(s, x, y, d * 0.7, d * 0.7, None, line=color, lw=max(1.5, d * 7))
+        pline(s, [(x + d * 0.6, y + d * 0.6), (x + d, y + d)], color, max(2, d * 9))
+
+    def ranks(self, s, x, y, w, h, k=5):  # descending bars, top one in accent
+        bw = w / k
+        for m in range(k):
+            bh = h * (1 - m * 0.17)
+            rect(s, x + m * bw, y + h - bh, bw * 0.7, bh, T.accent if m == 0 else mix(T.ink, WHITE, 0.25) if m < 3 else T.line)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, WHITE)
+        rrect(s, 8.0, 0.8, 4.7, 0.55, WHITE, line=T.line, lw=1.5, adj=0.5)
+        self.glass(s, 8.2, 0.92, 0.3, T.grey)
+        text(s, 8.65, 0.8, 3.9, 0.55, "belajar seo pemula", 13, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+        for k in range(2):
+            y = 1.65 + k * 1.15
+            text(s, 8.05, y, 4.6, 0.28, "ruang-materi.id › kelas › seo", 11, color=T.grey, gap=0, font=self.body)
+            text(s, 8.05, y + 0.28, 4.6, 0.38, ("SEO untuk Pemula: Panduan Lengkap", "Riset Kata Kunci Langkah demi Langkah")[k], 15, k == 0, self.LINK, gap=0, font=self.body)
+            for m in range(2): rect(s, 8.05, y + 0.75 + m * 0.17, 4.4 - m * 1.6, 0.07, T.line)
+        rect(s, 7.85, 1.55, 0.06, 1.0, T.accent)
+        self.ranks(s, 8.05, 4.15, 1.9, 2.3)
+        text(s, 8.05, 6.5, 1.9, 0.3, "posisi #1–#5", 10, color=T.grey, gap=0, font=MONO)
+        for k, (lb, ww) in enumerate((("Tayang", 2.5), ("Klik", 2.0), ("Daftar", 1.5), ("Beli", 1.0))):
+            y = 4.15 + k * 0.6
+            rect(s, 11.45 - ww / 2, y, ww, 0.5, (T.ink, mix(T.ink, WHITE, 0.3), T.accent, T.amber)[k])
+            text(s, 11.45 - ww / 2, y, ww, 0.5, lb, 12, True, WHITE if k < 3 else T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+        text(s, 0.9, 0.9, 6.6, 0.4, "#1  ·  CTR 31.7%", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.6, 2.9, sl["title"], fit(sl["title"], 50, 40), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.4, 1.3, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        rrect(s, 0.9, 6.05, 6.2, 0.45, T.card, line=T.line, adj=0.5)
+        self.glass(s, 1.1, 6.15, 0.25, T.accent)
+        text(s, 1.5, 6.05, 5.5, 0.45, "kata kunci → konten → peringkat → konversi", 12, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"#{n}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"])
+        self.ranks(s, 11.75, 0.45, 0.95, 0.9)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"halaman {n} dari {N}", 10, color=self.LINK, gap=0, align=PP_ALIGN.RIGHT, font=self.body)
+
+    def mark(self, s, x, cy, i):
+        oval(s, x, cy - 0.17, 0.34, 0.34, T.accent if i == 0 else T.ink)
+        text(s, x, cy - 0.17, 0.34, 0.34, str(i + 1), 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.line)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.card, line=T.line, lw=1)
+        rect(s, x, y, w, 0.4, T.light)
+        text(s, x + 0.3, y, w - 0.6, 0.4, "view-source:  <head>", 11, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light)
+        for k, ww in enumerate((0.5, 0.34, 0.18)): rect(s, x + 0.5 - ww / 2, y + h / 2 - 0.27 + k * 0.19, ww, 0.15, T.accent)
+        text(s, x + 1.0, y, w - 1.25, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 50. Toko online: product card, cart, receipt ----------
+class Storefront(St):
+    head = "C059"; body = "Carlito"; tsize = 29; size = 19
+    pad, gap = 0.2, 0.7
+
+    @property
+    def bg(self): return mix(WHITE, T.light, 0.5)
+
+    def cart(self, s, x, y, d, color, badge=None):
+        pline(s, [(x, y), (x + d * 0.18, y), (x + d * 0.32, y + d * 0.6), (x + d * 0.9, y + d * 0.6), (x + d, y + d * 0.2), (x + d * 0.24, y + d * 0.2)], color, max(1.5, d * 6))
+        for cx in (0.38, 0.8): oval(s, x + d * cx - d * 0.08, y + d * 0.72, d * 0.16, d * 0.16, color)
+        if badge is not None:
+            oval(s, x + d * 0.72, y - d * 0.3, d * 0.42, d * 0.42, T.accent)
+            text(s, x + d * 0.72, y - d * 0.3, d * 0.42, d * 0.42, str(badge), max(8, d * 16), True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+
+    def zigzag(self, s, x, y, w, fill, d=0.2):  # torn receipt edge: teeth hanging below y
+        for m in range(int(w / d)): shape(s, M.ISOSCELES_TRIANGLE, x + m * d, y, d, d * 0.6, fill, rot=180)
+
+    def tag(self, s, x, cy, d, fill):
+        shape(s, M.PENTAGON, x, cy - d * 0.35, d, d * 0.7, fill, rot=180)
+        oval(s, x + d * 0.15, cy - d * 0.07, d * 0.14, d * 0.14, WHITE)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.bg)
+        rrect(s, 7.9, 0.8, 2.6, 5.4, WHITE, line=T.line, lw=1.5, adj=0.05)      # product card
+        rect(s, 8.05, 0.95, 2.3, 2.3, T.light)
+        rrect(s, 8.75, 1.45, 0.9, 1.25, T.accent, adj=0.2); oval(s, 8.95, 1.3, 0.5, 0.35, None, line=T.ink, lw=3)  # shopping bag
+        self.tag(s, 9.75, 1.25, 0.55, T.ink)
+        text(s, 8.15, 3.4, 2.2, 0.6, "Tote Bag Kanvas", 14, True, T.ink, gap=0, font=self.body)
+        text(s, 8.15, 3.95, 2.2, 0.3, "★★★★☆  (128)", 11, color=T.mid, gap=0, font="DejaVu Sans")
+        text(s, 8.15, 4.35, 2.2, 0.4, "Rp149.000", 17, True, T.accent, gap=0, font=self.body)
+        rrect(s, 8.15, 5.1, 2.1, 0.75, T.ink, adj=0.2)
+        text(s, 8.15, 5.1, 2.1, 0.75, "+ Keranjang", 13, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+        rect(s, 10.75, 1.2, 2.0, 4.6, WHITE, line=T.line, lw=1)                 # receipt
+        self.zigzag(s, 10.75, 5.8, 2.0, WHITE)
+        text(s, 10.75, 1.35, 2.0, 0.3, "STRUK #0042", 11, True, T.ink, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        rows = (("Tote x1", "149.000"), ("Kaos x2", "198.000"), ("Ongkir", "15.000"), ("Kupon", "-20.000"))
+        for k, (a, b) in enumerate(rows):
+            text(s, 10.9, 1.85 + k * 0.38, 1.0, 0.3, a, 10, color=T.ink, gap=0, font=MONO)
+            text(s, 11.7, 1.85 + k * 0.38, 0.9, 0.3, b, 10, color=T.accent if b[0] == "-" else T.ink, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+        rect(s, 10.9, 3.5, 1.7, 0.02, T.ink)
+        text(s, 10.9, 3.6, 1.7, 0.3, "TOTAL", 11, True, T.ink, gap=0, font=MONO)
+        text(s, 10.9, 3.95, 1.7, 0.35, "342.000", 14, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+        for m in range(14): rect(s, 10.95 + m * 0.115, 4.6, 0.03 + (m % 3) * 0.025, 0.7, T.ink)   # barcode
+        self.cart(s, 0.9, 0.95, 0.5, T.accent, 3)
+        text(s, 1.65, 0.85, 6, 0.6, "keranjang  ·  checkout", 15, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.6, 2.8, sl["title"], fit(sl["title"], 48, 38), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.4, 1.3, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"SKU-{n:03d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"])
+        self.cart(s, 11.95, 0.85, 0.6, T.ink, n)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"item {n} / {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): self.tag(s, x, cy, 0.42, T.accent if i % 2 == 0 else T.ink)
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, lw=1, adj=0.15)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h - 0.12, WHITE, line=T.line, lw=1)
+        self.zigzag(s, x, y + h - 0.12, w, WHITE)
+        text(s, x + 0.3, y + 0.12, w - 0.6, 0.3, "STRUK  ·  kode", 10, True, T.grey, gap=0, font=MONO)
+        rect(s, x + 0.3, y + 0.45, w - 0.6, 0.015, T.line)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.85, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):  # coupon with a perforated tear line
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        text(s, x + 0.35, y, 1.1, h, "KUPON", 12, True, T.amber, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        for k in range(int((h - 0.1) / 0.14)): oval(s, x + 1.42, y + 0.1 + k * 0.14, 0.06, 0.06, self.bg)
+        text(s, x + 1.7, y, w - 2.0, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 51. Tema & plugin WordPress: code editor, hook arrows, puzzle piece ----------
+class Hook(St):
+    head = "Nimbus Sans"; body = "Nimbus Sans"; tsize = 28; size = 18
+    pad, gap = 0.1, 0.7
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+
+    def piece(self, s, x, y, d, fill):  # plugin puzzle piece, d = overall size
+        rect(s, x, y + d * 0.2, d * 0.8, d * 0.8, fill)
+        oval(s, x + d * 0.26, y, d * 0.28, d * 0.28, fill); oval(s, x + d * 0.68, y + d * 0.46, d * 0.28, d * 0.28, fill)
+
+    def arrow(self, s, pts, color, w=2):
+        pline(s, pts, color, w)
+        (ax, ay), (bx, by) = pts[-2], pts[-1]
+        rot = 90 if bx > ax else 270 if bx < ax else 180 if by > ay else 0
+        shape(s, M.ISOSCELES_TRIANGLE, bx - 0.08, by - 0.08, 0.16, 0.16, color, rot=rot)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        ed = mix(T.ink, BLACK, 0.35)
+        rrect(s, 7.6, 0.8, 5.2, 2.95, ed, line=T.deep, lw=1.5, adj=0.03)
+        rect(s, 7.6, 0.8, 1.9, 0.4, T.deep)
+        text(s, 7.75, 0.8, 1.8, 0.4, "functions.php", 10, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        src = ("<?php", "function rm_setup() {", "  register_post_type(", "    'kelas', $args );", "}", "add_action( 'init',", "  'rm_setup' );")
+        text(s, 7.7, 1.35, 0.35, 2.3, [str(k + 1) for k in range(len(src))], 13, color=T.mid, gap=3, font=MONO, align=PP_ALIGN.RIGHT)
+        text(s, 8.2, 1.35, 4.5, 2.3, list(src), 13, color=C("E5E7EB"), gap=3, font=MONO)
+        hooks = ("plugins_loaded", "init", "wp_head", "the_content")
+        for k, hk in enumerate(hooks):
+            y = 4.25 + k * 0.5
+            rrect(s, 10.3, y, 2.5, 0.38, T.accent if hk == "init" else T.deep, adj=0.5)
+            text(s, 10.3, y, 2.5, 0.38, hk, 11, True, T.ink if hk == "init" else WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+            if k: self.arrow(s, [(11.55, y - 0.12), (11.55, y - 0.02)], T.mid, 1.5)
+        self.arrow(s, [(9.9, 3.75), (9.9, 4.94), (10.22, 4.94)], T.accent, 2.5)  # add_action -> init
+        self.piece(s, 8.0, 4.6, 1.3, T.accent); self.piece(s, 8.35, 5.15, 0.55, T.ink)
+        self.piece(s, 0.9, 0.85, 0.5, T.accent)
+        text(s, 1.6, 0.8, 6, 0.6, "do_action( 'kelas' )", 15, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.4, 2.8, sl["title"], fit(sl["title"], 48, 38), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.2, 1.3, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+
+    def chrome(self, s, n, sl):
+        hk = re.sub(r"\W+", "_", kick(sl).lower()).strip("_")
+        text(s, 0.6, 0.4, 9, 0.35, f"{n:02d}  add_action( '{hk}' )", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"])
+        self.piece(s, 12.0, 0.5, 0.7, T.accent)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.deep)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"priority {n * 10}  ·  {n}/{N}", 10, color=T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): self.piece(s, x, cy - 0.17, 0.34, T.accent if i % 2 == 0 else T.amber)
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.deep)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, mix(T.ink, BLACK, 0.35), line=T.deep, lw=1.25, adj=0.03)
+        lines, sz = code_lines(code)
+        rect(s, x + 0.08, y + 0.08, 0.55, h - 0.16, mix(T.ink, BLACK, 0.15))
+        text(s, x + 0.1, y + 0.3, 0.4, h - 0.45, [str(k + 1) for k in range(len(lines))], sz, color=T.mid, gap=2, font=MONO, align=PP_ALIGN.RIGHT)
+        text(s, x + 0.8, y + 0.3, w - 1.05, h - 0.45, lines, sz, color=C("E5E7EB"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.deep, adj=0.12)
+        rrect(s, x + 0.25, y + h / 2 - 0.2, 1.0, 0.4, T.accent, adj=0.5)
+        text(s, x + 0.25, y + h / 2 - 0.2, 1.0, 0.4, "HOOK", 11, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, x + 1.5, y, w - 1.75, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
 STYLES = {"npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
-          "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip}
+          "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip,
+          "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook}
 st = STYLES[spec["theme"]]()
 
 
