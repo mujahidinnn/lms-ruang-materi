@@ -2874,11 +2874,199 @@ class Hook(St):
         text(s, x + 1.5, y, w - 1.75, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
+# ---------- 52. Layanan server jaringan: 1U rack with service labels, root shell, /etc config ----------
+class Daemon(St):
+    head = "Ubuntu"; body = "Ubuntu"; tsize = 30; size = 19
+    pad, gap = 0.15, 1.0
+    UMONO = "Ubuntu Mono"
+    SVC = (("DHCP", "67/udp", "3D5A80"), ("DNS", "53/udp", "B5523B"), ("WEB", "443/tcp", "4F7A32"), ("MAIL", "25/tcp", "8A6A14"))
+    OK = C("2F7D32")
+
+    @property
+    def bg(self): return T.card
+
+    def unit(self, s, x, y, w, h, k, big=True):  # 1U: service tag, port, vents, LEDs
+        lb, port, col = self.SVC[k % 4]
+        rect(s, x, y, w, h, C("3A3128"), line=C("5A4E40"), lw=1)
+        tw = 1.05 if big else 0.42
+        rect(s, x + 0.08, y + 0.07, tw, h - 0.14, C(col))
+        if big:
+            text(s, x + 0.08, y + 0.07, tw, h - 0.14, lb, 13, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.head)
+            text(s, x + 1.3, y, 1.3, h, port, 12, color=C("E8DFCF"), gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+            for m in range(5): rect(s, x + 2.5 + m * 0.14, y + h * 0.28, 0.06, h * 0.44, C("1E1812"))
+        oval(s, x + w - (0.42 if big else 0.2), y + h / 2 - 0.05, 0.1, 0.1, C("6EE07A"))
+        if big: oval(s, x + w - 0.24, y + h / 2 - 0.05, 0.1, 0.1, C("F2B33D") if k % 2 else C("6EE07A"))
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.bg)
+        rect(s, 8.3, 0.6, 4.3, 3.95, T.ink)                                   # rack cabinet
+        for xx in (8.42, 12.38): rect(s, xx, 0.7, 0.1, 3.75, C("4A3F33"))
+        text(s, 8.6, 0.7, 3.8, 0.3, "srv-01  ·  rack A", 11, color=C("CFC4B0"), gap=0, font=self.UMONO)
+        for k in range(4): self.unit(s, 8.6, 1.08 + k * 0.82, 3.7, 0.66, k)
+        x, y, w, h = 8.0, 4.95, 4.8, 1.6                                        # config file
+        shape(s, M.FOLDED_CORNER, x, y, w, h, WHITE, line=T.line, lw=1.25)
+        text(s, x + 0.2, y + 0.12, w - 0.6, 0.3, "/etc/dhcp/dhcpd.conf", 12, True, T.accent, gap=0, font=self.UMONO)
+        text(s, x + 0.2, y + 0.5, w - 0.5, 1.3, ["subnet 192.168.10.0 netmask 255.255.255.0 {", "  range 192.168.10.100 192.168.10.200;", "  option domain-name-servers 192.168.10.1;"], 11, color=T.ink, gap=2, font=self.UMONO)
+        text(s, 0.9, 0.8, 6.8, 0.4, "root@server:~# systemctl start layanan", 15, True, T.accent, font=self.UMONO, gap=0)
+        text(s, 0.9, 1.4, 6.8, 2.9, sl["title"], fit(sl["title"], 50, 40), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.4, 6.6, 1.3, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, (lb, _, _) in enumerate(self.SVC):
+            xx = 0.9 + k * 1.7
+            text(s, xx, 6.1, 0.6, 0.4, "[ OK ]", 11, True, self.OK, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+            text(s, xx + 0.62, 6.1, 1.05, 0.4, lb.lower() + "d", 12, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"root@server:~# {n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=self.UMONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        rect(s, 11.4, 0.36, 1.3, 1.36, T.ink)
+        for k in range(4): self.unit(s, 11.48, 0.43 + k * 0.32, 1.14, 0.26, k, big=False)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"pid {n}/{N}  active", 10, True, self.OK, gap=0, align=PP_ALIGN.RIGHT, font=self.UMONO)
+
+    def mark(self, s, x, cy, i):
+        text(s, x, cy - 0.2, 0.8, 0.4, "[ OK ]", 13, True, self.OK, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+
+    def rowbg(self, s, x, y, w, h, i):
+        rect(s, x, y + 0.05, w, h - 0.1, WHITE if i % 2 == 0 else mix(T.card, WHITE, 0.5), line=T.line, lw=0.75)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.45
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):  # nano-style editor on a config file, with line numbers
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        rect(s, x, y, w, 0.4, C("E8DFCF"))
+        text(s, x + 0.25, y, w - 0.5, 0.4, "root@server:~# nano /etc/…", 11, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+        lines, sz = code_lines(code)
+        rect(s, x, y + 0.4, 0.55, h - 0.4, C("221A12"))
+        text(s, x + 0.05, y + 0.55, 0.4, h - 0.65, [str(k + 1) for k in range(len(lines))], sz, color=C("8C7B66"), gap=2, font=self.UMONO, align=PP_ALIGN.RIGHT)
+        text(s, x + 0.75, y + 0.55, w - 0.95, h - 0.65, lines, sz, color=C("F3EEE3"), gap=2, font=self.UMONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light)
+        rect(s, x, y, 0.08, h, T.accent)
+        text(s, x + 0.25, y, 0.5, h, "#", 26, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+        text(s, x + 0.8, y, w - 1.05, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+def shield(s, x, y, w, h, fill, line=None, lw=2):  # flat-top shield ending in a point
+    pts = [(x, y + h * 0.12), (x + w / 2, y), (x + w, y + h * 0.12), (x + w, y + h * 0.5)]
+    pts += [(x + w / 2 + w / 2 * math.cos(math.radians(a)), y + h * 0.5 + h * 0.5 * math.sin(math.radians(a))) for a in range(10, 171, 20)]
+    pts += [(x, y + h * 0.5)]
+    fb = s.shapes.build_freeform(Inches(pts[0][0]), Inches(pts[0][1]))
+    fb.add_line_segments([(Inches(a), Inches(b)) for a, b in pts[1:]], close=True)
+    r = fb.convert_to_shape(); r.fill.solid(); r.fill.fore_color.rgb = fill; r.shadow.inherit = False
+    if line is None: r.line.fill.background()
+    else: r.line.color.rgb = line; r.line.width = Pt(lw)
+    return r
+
+
+# ---------- 53. Keamanan jaringan: layered firewall wall, shield, VPN tunnel, ACCEPT/DROP rules ----------
+class Firewall(St):
+    head = "URW Gothic"; body = "Noto Sans"; tsize = 30; size = 18
+    pad, gap = 0.2, 0.75
+    dark = True
+    DROP = C("FF4D4D")
+
+    @property
+    def bg(self): return T.ink
+    @property
+    def brick(self): return mix(T.ink, WHITE, 0.12)
+
+    def wall(self, s, x, y, w, rows, bh=0.3, bw=0.7, col=None):
+        for r in range(rows):
+            off = 0 if r % 2 == 0 else -bw / 2
+            xx = x + off
+            while xx < x + w:
+                a, b = max(xx, x), min(xx + bw, x + w)
+                if b - a > 0.05: rect(s, a + 0.02, y + r * bh + 0.02, b - a - 0.04, bh - 0.04, col or self.brick)
+                xx += bw
+
+    def rule(self, s, x, y, act, desc, sz=12):
+        ok = act == "ACCEPT"
+        rect(s, x, y, 1.0, 0.36, T.accent if ok else self.DROP)
+        text(s, x, y, 1.0, 0.36, act, sz - 1, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, x + 1.15, y, 5.5, 0.36, desc, sz, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+
+    def site(self, s, x, y, lb):
+        rect(s, x, y, 1.2, 1.0, self.brick, line=SLATE, lw=1)
+        for m in range(3): rect(s, x + 0.15, y + 0.15 + m * 0.18, 0.9, 0.1, T.ink)
+        text(s, x, y + 1.05, 1.2, 0.3, lb, 11, True, SLATE, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.wall(s, 8.0, 0.8, 4.8, 7)
+        for k, (d, c) in enumerate(((0.5, T.deep), (0.25, T.mid))):              # layered defence
+            shield(s, 9.5 - d, 0.6 - d * 0.5, 1.9 + 2 * d, 2.3 + 2 * d, T.ink, line=c, lw=3)
+        shield(s, 9.5, 0.6, 1.9, 2.3, T.accent)
+        padlock(s, 10.15, 1.15, 0.6, T.ink, T.accent)
+        self.site(s, 8.0, 4.2, "SITE-A")
+        self.site(s, 11.6, 4.2, "SITE-B")
+        rrect(s, 9.2, 4.45, 2.4, 0.5, None, line=T.accent, lw=3, adj=0.5)                   # VPN tunnel
+        pline(s, [(9.35, 4.7), (11.45, 4.7)], T.mid, 2)
+        oval(s, 10.15, 4.45, 0.5, 0.5, T.ink, line=T.accent, lw=2)
+        padlock(s, 10.28, 4.51, 0.24, T.accent, T.ink)
+        text(s, 9.0, 5.05, 2.8, 0.3, "IPsec · AES-256", 11, True, T.accent, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, 0.9, 0.8, 6.8, 0.4, "# iptables -P INPUT DROP", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.4, 6.8, 2.9, sl["title"], fit(sl["title"], 50, 40), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.35, 6.6, 1.1, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        for k, (a, d) in enumerate((("ACCEPT", "tcp dport 443  ESTABLISHED"), ("DROP", "tcp dport 23   telnet"), ("ACCEPT", "udp dport 500  ike/vpn"))):
+            self.rule(s, 0.9, 5.6 + k * 0.45, a, d)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"RULE {n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"], color=WHITE)
+        shield(s, 11.95, 0.35, 0.75, 0.92, T.accent)
+        padlock(s, 12.17, 0.53, 0.31, T.ink, T.accent)
+        self.wall(s, 0.6, 1.8, 12.1, 1, bh=0.1, bw=0.5)
+        return (0.6, 2.02, 12.1, 4.78)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"ACCEPT {n}/{N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        shield(s, x, cy - 0.21, 0.34, 0.42, T.accent)
+        padlock(s, x + 0.1, cy - 0.12, 0.14, T.ink, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i % 2 == 0: rect(s, x, y + 0.04, w, h - 0.08, mix(T.ink, WHITE, 0.05))
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.45
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(T.ink, BLACK, 0.5), line=self.brick, lw=1.25)
+        rect(s, x, y, w, 0.42, self.brick)
+        rect(s, x, y, 0.1, 0.42, self.DROP)
+        text(s, x + 0.3, y, w - 0.6, 0.42, "Chain INPUT (policy DROP)", 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=C("E4F5D0"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(T.ink, WHITE, 0.07), line=T.accent, lw=1.25)
+        rect(s, x + 0.2, y + h / 2 - 0.18, 1.0, 0.36, T.accent)
+        text(s, x + 0.2, y + h / 2 - 0.18, 1.0, 0.36, "POLICY", 11, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, x + 1.45, y, w - 1.7, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
 STYLES = {"npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
           "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip,
-          "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook}
+          "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook,
+          "layanan": Daemon, "netsec": Firewall}
 st = STYLES[spec["theme"]]()
 
 
