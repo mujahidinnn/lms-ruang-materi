@@ -1,0 +1,1873 @@
+{
+ "title": "Routing & Switching",
+ "description": "Cara switch dan router bekerja: tabel MAC, VLAN 802.1Q, inter-VLAN routing, STP, LACP, tabel routing, rute statik, OSPF, dan BGP sekilas, dengan contoh vendor-netral dan RouterOS 7.",
+ "summary": "Kelas ini melanjutkan jaringan komputer dan MikroTik dasar ke cara kerja jaringan yang lebih besar. Kamu mulai dari isi kepala sebuah switch: bagaimana tabel MAC dibangun, kapan frame di-flood, dan beda collision domain dengan broadcast domain. Setelah itu kamu memecah switch dengan VLAN dan tag IEEE 802.1Q, membedakan access port, trunk, dan native VLAN, lalu menghubungkan VLAN lewat router-on-a-stick, switch layer 3, dan bridge VLAN filtering di RouterOS 7.\n\nBagian switching ditutup dengan Spanning Tree: mengapa loop lapis 2 melumpuhkan jaringan, bagaimana root bridge dipilih dari bridge ID, peran dan status port, serta RSTP. Kamu juga menggabungkan beberapa kabel dengan link aggregation dan LACP, dan memahami mengapa beban dibagi per aliran.\n\nBagian routing membahas tabel routing secara umum: longest prefix match, administrative distance, dan metric. Kamu menyusun rute statik antar beberapa router, default route, ringkasan prefix, dan floating static route, lalu masuk ke routing dinamis: distance vector dan link state, RIP sekilas, OSPF dengan router ID, area 0, neighbor, cost, dan DR/BDR, serta BGP sebagai routing antar AS. Kelas ditutup dengan troubleshooting memakai tabel routing dan traceroute, dan proyek simulator tabel routing dalam JavaScript.",
+ "tips": [
+  "Saat menghitung domain, hitung link ke port switch untuk collision domain, dan antarmuka router atau VLAN untuk broadcast domain.",
+  "Tentukan root bridge dengan sengaja: turunkan prioritas switch inti ke 4096 dan cadangannya ke 8192.",
+  "Urutan keputusan router: prefix terpanjang untuk tiap paket, sedangkan AD lalu metric menentukan rute mana yang masuk tabel.",
+  "Bila memasang rute statik cadangan untuk rute OSPF, beri distance di atas 110.",
+  "Di RouterOS, aktifkan vlan-filtering paling akhir dan kerjakan dari port yang tidak ikut diubah.",
+  "Setiap kali ping gagal, periksa rute balik dari sisi seberang sebelum mengubah apa pun."
+ ],
+ "flashcards": [
+  {
+   "front": "Apa yang dicatat switch di tabel MAC?",
+   "back": "MAC sumber setiap frame beserta port masuknya."
+  },
+  {
+   "front": "Kapan switch melakukan flooding?",
+   "back": "Saat MAC tujuan belum dikenal atau frame broadcast: kirim ke semua port kecuali port masuk."
+  },
+  {
+   "front": "Collision domain pada switch",
+   "back": "Setiap port switch adalah satu collision domain."
+  },
+  {
+   "front": "Apa yang memecah broadcast domain?",
+   "back": "Router (per antarmuka) dan VLAN (per VLAN)."
+  },
+  {
+   "front": "Aging tabel MAC yang umum",
+   "back": "300 detik."
+  },
+  {
+   "front": "Ukuran tag 802.1Q",
+   "back": "4 byte: TPID 0x8100, PCP 3 bit, DEI 1 bit, VID 12 bit."
+  },
+  {
+   "front": "Rentang VLAN yang bisa dipakai",
+   "back": "1 sampai 4094. VID 0 dan 4095 dicadangkan."
+  },
+  {
+   "front": "Access port",
+   "back": "Milik satu VLAN, frame keluar tanpa tag."
+  },
+  {
+   "front": "Trunk port",
+   "back": "Membawa banyak VLAN dalam satu kabel, frame diberi tag."
+  },
+  {
+   "front": "Native VLAN",
+   "back": "VLAN yang lewat trunk tanpa tag. Harus sama di kedua ujung."
+  },
+  {
+   "front": "PVID",
+   "back": "VLAN yang diberikan pada frame tanpa tag saat masuk port."
+  },
+  {
+   "front": "Router-on-a-stick",
+   "back": "Satu port router ke trunk, satu antarmuka VLAN per VLAN sebagai gateway."
+  },
+  {
+   "front": "SVI",
+   "back": "Antarmuka virtual VLAN di switch layer 3 yang menjadi gateway VLAN."
+  },
+  {
+   "front": "Bridge ID",
+   "back": "Prioritas (bawaan 32768, kelipatan 4096) + MAC. Terkecil menjadi root bridge."
+  },
+  {
+   "front": "Root port",
+   "back": "Port switch non-root dengan total cost terkecil ke root bridge."
+  },
+  {
+   "front": "Status port RSTP",
+   "back": "Discarding, learning, forwarding."
+  },
+  {
+   "front": "Timer STP 802.1D",
+   "back": "Hello 2 detik, max age 20 detik, forward delay 15 detik."
+  },
+  {
+   "front": "LACP",
+   "back": "Protokol negosiasi link aggregation, IEEE 802.3ad, kini 802.1AX."
+  },
+  {
+   "front": "Mengapa satu unduhan tidak lebih cepat di LAG?",
+   "back": "Beban dibagi per aliran dengan hash, satu aliran memakai satu anggota."
+  },
+  {
+   "front": "Longest prefix match",
+   "back": "Dari rute yang cocok, pakai yang prefix-nya paling panjang."
+  },
+  {
+   "front": "Administrative distance bawaan",
+   "back": "Terhubung 0, statik 1, eBGP 20, OSPF 110, RIP 120, iBGP 200."
+  },
+  {
+   "front": "Floating static route",
+   "back": "Rute statik cadangan dengan AD lebih besar dari rute utama."
+  },
+  {
+   "front": "Distance vector vs link state",
+   "back": "DV: tabel ke tetangga (Bellman-Ford). LS: peta lengkap, hitung SPF (Dijkstra)."
+  },
+  {
+   "front": "Batas hop RIP",
+   "back": "Maksimum 15. Hop 16 berarti tidak terjangkau."
+  },
+  {
+   "front": "Rumus cost OSPF",
+   "back": "Reference bandwidth / bandwidth antarmuka, dibulatkan ke bawah, minimal 1."
+  },
+  {
+   "front": "Pemilihan DR OSPF",
+   "back": "Prioritas tertinggi, lalu router ID tertinggi. Prioritas 0 tidak ikut. Tidak preemptive."
+  },
+  {
+   "front": "Hello dan dead OSPF di Ethernet",
+   "back": "Hello 10 detik, dead 40 detik, Hello ke 224.0.0.5."
+  },
+  {
+   "front": "BGP",
+   "back": "Routing antar AS, path vector, TCP port 179, tetangga ditulis manual."
+  },
+  {
+   "front": "Tanda routing loop di traceroute",
+   "back": "Dua alamat yang sama muncul bergantian berulang."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Switch baru dinyalakan. PC-A di port 1 mengirim frame ke PC-B di port 3. Port mana saja yang menerima frame itu?",
+   "code": "",
+   "options": [
+    "Hanya port 3",
+    "Port 2, 3, dan port lain kecuali port 1",
+    "Hanya port 1",
+    "Tidak ada, frame dibuang"
+   ],
+   "answer": 1,
+   "explanation": "Tabel masih kosong, jadi tujuan belum dikenal dan frame di-flood ke semua port kecuali port masuk."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa lama aging bawaan tabel MAC yang umum dan disarankan IEEE 802.1D?",
+   "code": "",
+   "options": [
+    "30 detik",
+    "60 detik",
+    "300 detik",
+    "3600 detik"
+   ],
+   "answer": 2,
+   "explanation": "Nilai umum aging adalah 300 detik (5 menit)."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai TPID yang menandai frame bertag 802.1Q adalah...",
+   "code": "",
+   "options": [
+    "0x0800",
+    "0x0806",
+    "0x86DD",
+    "0x8100"
+   ],
+   "answer": 3,
+   "explanation": "0x8100 adalah TPID 802.1Q. 0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Rentang VLAN yang bisa dipakai pada 802.1Q adalah 1 sampai 4094.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "VID 12 bit memberi 0 sampai 4095, dengan 0 dan 4095 dicadangkan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di RouterOS 7, parameter pada port bridge yang menentukan VLAN untuk frame tanpa tag yang masuk adalah...",
+   "code": "",
+   "options": [
+    "vlan-id",
+    "pvid",
+    "native",
+    "tag"
+   ],
+   "answer": 1,
+   "explanation": "pvid (Port VLAN ID) memberi VLAN pada frame tanpa tag yang masuk ke port bridge."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Empat switch memakai prioritas bawaan. Bagaimana root bridge ditentukan?",
+   "code": "",
+   "options": [
+    "Switch dengan MAC terkecil",
+    "Switch dengan port terbanyak",
+    "Switch yang menyala paling awal",
+    "Switch dengan MAC terbesar"
+   ],
+   "answer": 0,
+   "explanation": "Prioritas seri, jadi MAC terkecil yang menang. Karena itu root sebaiknya diatur sengaja."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port RSTP yang menjadi jalur cadangan menuju root dan siap menggantikan root port disebut...",
+   "code": "",
+   "options": [
+    "Designated port",
+    "Edge port",
+    "Alternate port",
+    "Backup port"
+   ],
+   "answer": 2,
+   "explanation": "Alternate port adalah cadangan root port. Backup port adalah cadangan designated port di segmen yang sama."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Link aggregation membuat STP memblok salah satu kabel anggota.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Bagi STP, grup agregasi adalah satu link logis sehingga tidak ada anggota yang diblok."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tujuan 192.168.10.130. Rute: 192.168.10.0/24, 192.168.10.0/25, 192.168.10.128/26, 0.0.0.0/0. Mana yang dipakai?",
+   "code": "",
+   "options": [
+    "192.168.10.0/24",
+    "192.168.10.0/25",
+    "0.0.0.0/0 karena selalu cocok",
+    "192.168.10.128/26"
+   ],
+   "answer": 3,
+   "explanation": "130 berada di blok 128-191 (/26) dan tidak di 0-127 (/25). Yang terpanjang adalah /26."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa AD bawaan rute OSPF?",
+   "code": "",
+   "options": [
+    "90",
+    "110",
+    "120",
+    "20"
+   ],
+   "answer": 1,
+   "explanation": "OSPF 110. EIGRP internal 90, RIP 120, eBGP 20."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang membuat rute statik menjadi floating static route?",
+   "code": "",
+   "options": [
+    "Gateway-nya sebuah antarmuka",
+    "Prefix-nya 0.0.0.0/0",
+    "AD-nya lebih besar dari rute utama ke prefix yang sama",
+    "Ia dipelajari dari tetangga lewat protokol dinamis"
+   ],
+   "answer": 2,
+   "explanation": "Floating route mengambang di belakang rute utama karena AD-nya lebih besar, lalu aktif saat rute utama hilang."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Protokol distance vector membuat setiap router menyimpan peta lengkap jaringan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Distance vector hanya tahu arah dan jarak dari tetangga. Peta lengkap (LSDB) adalah ciri link state."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dengan reference bandwidth 10 Gb/s, berapa cost OSPF antarmuka 1 Gb/s?",
+   "code": "",
+   "options": [
+    "10",
+    "1",
+    "100",
+    "1000"
+   ],
+   "answer": 0,
+   "explanation": "10000 / 1000 = 10."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Alamat multicast yang dipakai Hello OSPF untuk semua router OSPF adalah...",
+   "code": "",
+   "options": [
+    "224.0.0.9",
+    "224.0.0.6",
+    "224.0.0.10",
+    "224.0.0.5"
+   ],
+   "answer": 3,
+   "explanation": "224.0.0.5 untuk semua router OSPF, 224.0.0.6 untuk DR dan BDR, 224.0.0.9 untuk RIPv2."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Sesi BGP antar router di autonomous system yang sama disebut...",
+   "code": "",
+   "options": [
+    "eBGP",
+    "iBGP",
+    "OSPF area 0",
+    "IGP statik"
+   ],
+   "answer": 1,
+   "explanation": "iBGP di dalam AS yang sama, eBGP antar AS berbeda."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada lapis berapa switch biasa mengambil keputusan meneruskan frame?",
+   "code": "",
+   "options": [
+    "Lapis 1 (fisik)",
+    "Lapis 3 (network)",
+    "Lapis 2",
+    "Lapis 4 (transport)"
+   ],
+   "answer": 2,
+   "explanation": "Switch biasa bekerja di lapis 2 dengan MAC address."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tindakan switch bila MAC tujuan tercatat di port yang sama dengan port masuk adalah...",
+   "code": "",
+   "options": [
+    "Flooding",
+    "Menyaring (membuang) frame",
+    "Meneruskan ke semua port",
+    "Mengirim ICMP Unreachable ke pengirim"
+   ],
+   "answer": 1,
+   "explanation": "Tujuan sudah berada di segmen asal, jadi frame disaring."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Router 3 antarmuka, tiap antarmuka ke switch berbeda, tanpa VLAN. Berapa broadcast domain?",
+   "code": "",
+   "options": [
+    "1",
+    "6",
+    "Tergantung jumlah PC",
+    "3"
+   ],
+   "answer": 3,
+   "explanation": "Setiap antarmuka router adalah satu broadcast domain."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Pada hub, semua port berada dalam satu collision domain.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Hub mengulang sinyal ke semua port, sehingga semuanya berbagi media."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Serangan yang memenuhi tabel MAC agar switch mem-flood frame disebut...",
+   "code": "",
+   "options": [
+    "MAC flooding",
+    "VLAN hopping",
+    "Route poisoning",
+    "Split horizon"
+   ],
+   "answer": 0,
+   "explanation": "MAC flooding membanjiri tabel MAC sehingga switch terpaksa flooding seperti hub."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Manfaat utama VLAN adalah...",
+   "code": "",
+   "options": [
+    "Menambah kecepatan port",
+    "Menghapus kebutuhan router",
+    "Memecah broadcast domain di satu switch",
+    "Mengganti alamat MAC"
+   ],
+   "answer": 2,
+   "explanation": "VLAN memecah satu switch menjadi beberapa broadcast domain."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Bagian tag 802.1Q yang berisi prioritas 3 bit adalah...",
+   "code": "",
+   "options": [
+    "PCP",
+    "DEI",
+    "VID",
+    "TPID"
+   ],
+   "answer": 0,
+   "explanation": "PCP (Priority Code Point) 3 bit untuk QoS."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa panjang maksimum frame Ethernet bertag 802.1Q (tanpa jumbo)?",
+   "code": "",
+   "options": [
+    "1500 byte",
+    "1518 byte, sama dengan frame biasa",
+    "1522 byte",
+    "9000 byte"
+   ],
+   "answer": 2,
+   "explanation": "Tag menambah 4 byte pada batas 1518, menjadi 1522 byte."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Native VLAN di kedua ujung trunk boleh berbeda tanpa akibat apa pun.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Native VLAN yang berbeda membuat lalu lintas tanpa tag berpindah VLAN, bocor tanpa lewat router."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port switch yang tersambung ke sebuah PC biasanya diatur sebagai...",
+   "code": "",
+   "options": [
+    "Trunk port",
+    "Access port",
+    "Port bonding",
+    "Root port"
+   ],
+   "answer": 1,
+   "explanation": "PC tidak memahami tag, jadi memakai access port."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di RouterOS 7, perintah untuk membuat antarmuka VLAN 10 di atas ether2 adalah...",
+   "code": "",
+   "options": [
+    "/interface bridge vlan add vlan-ids=10 interface=ether2",
+    "/ip vlan add id=10 port=ether2",
+    "/interface vlan add name=vlan10 vlan-id=10 interface=ether2",
+    "/interface ethernet set ether2 vlan=10"
+   ],
+   "answer": 2,
+   "explanation": "Antarmuka VLAN dibuat dengan /interface vlan add, parameter vlan-id dan interface."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kekurangan utama router-on-a-stick adalah...",
+   "code": "",
+   "options": [
+    "Butuh satu kabel per VLAN",
+    "Semua lalu lintas antar-VLAN berbagi satu link",
+    "Tidak mendukung 802.1Q",
+    "Tidak bisa memakai DHCP"
+   ],
+   "answer": 1,
+   "explanation": "Paket naik dan turun di kabel trunk yang sama, sehingga link itu bisa menjadi leher botol."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Pada konfigurasi bridge VLAN filtering ini, ether3 berperan sebagai...",
+   "code": "/interface bridge port add bridge=bridge1 interface=ether3 pvid=10\n/interface bridge vlan add bridge=bridge1 vlan-ids=10 \\\n    tagged=bridge1,ether2 untagged=ether3",
+   "options": [
+    "Trunk VLAN 10",
+    "Access port VLAN 10",
+    "Port yang diblok",
+    "Native VLAN semua port"
+   ],
+   "answer": 1,
+   "explanation": "ether3 punya pvid 10 dan untagged di VLAN 10, jadi berperan sebagai access port VLAN 10."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa bridge1 dimasukkan ke daftar tagged pada tabel VLAN bridge RouterOS?",
+   "code": "",
+   "options": [
+    "Agar CPU router bisa menerima VLAN itu untuk antarmuka VLAN di bridge",
+    "Agar STP mati",
+    "Agar bridge menjadi root bridge",
+    "Agar port ether2 menjadi access"
+   ],
+   "answer": 0,
+   "explanation": "Antarmuka VLAN yang dibuat di atas bridge butuh frame VLAN itu sampai ke CPU dalam keadaan bertag."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Perangkat di VLAN berbeda bisa saling ping tanpa perangkat lapis 3.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "VLAN berbeda adalah subnet dan broadcast domain berbeda, jadi butuh router atau switch layer 3."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang terjadi pada tabel MAC ketika terjadi loop lapis 2?",
+   "code": "",
+   "options": [
+    "Tabel MAC terhapus permanen",
+    "Tabel menjadi lebih stabil",
+    "Tabel tidak dipakai lagi",
+    "MAC yang sama berpindah-pindah port (MAC flapping)"
+   ],
+   "answer": 3,
+   "explanation": "Frame yang berputar membuat MAC sumber terlihat dari port berbeda bergantian."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Bridge ID STP terdiri dari...",
+   "code": "",
+   "options": [
+    "Alamat IP dan MAC",
+    "Prioritas dan MAC address",
+    "Nomor port dan cost",
+    "VLAN ID dan alamat IP manajemen switch"
+   ],
+   "answer": 1,
+   "explanation": "Bridge ID = prioritas 2 byte + MAC 6 byte."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Prioritas bridge bawaan STP adalah...",
+   "code": "",
+   "options": [
+    "4096",
+    "0",
+    "32768",
+    "65535 (nilai maksimum)"
+   ],
+   "answer": 2,
+   "explanation": "Nilai bawaannya 32768."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port mana yang semuanya berperan designated?",
+   "code": "",
+   "options": [
+    "Semua port root bridge",
+    "Semua port edge",
+    "Semua port alternate",
+    "Semua port yang sedang diblok STP"
+   ],
+   "answer": 0,
+   "explanation": "Root bridge berjarak 0 ke dirinya, jadi semua port-nya designated."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dengan cost 802.1t, berapa cost link 1 Gb/s?",
+   "code": "",
+   "options": [
+    "4",
+    "19",
+    "2.000 seperti link 10 Gb/s",
+    "20.000"
+   ],
+   "answer": 3,
+   "explanation": "Cost panjang 802.1t untuk 1 Gb/s adalah 20.000. Nilai 4 adalah cost 802.1D lama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada STP 802.1D, berapa lama forward delay bawaan?",
+   "code": "",
+   "options": [
+    "2 detik",
+    "15 detik",
+    "20 detik",
+    "50 detik untuk setiap status"
+   ],
+   "answer": 1,
+   "explanation": "Hello 2 detik, max age 20 detik, forward delay 15 detik."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Edge port RSTP yang tersambung ke PC langsung masuk status forwarding.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Edge port tidak perlu menunggu karena tidak menuju switch lain. Bila menerima BPDU, ia kembali menjadi port biasa."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa arti priority=0x1000 pada perintah ini?",
+   "code": "/interface bridge set bridge1 protocol-mode=rstp priority=0x1000",
+   "options": [
+    "Prioritas 1000 desimal",
+    "Prioritas 4096, lebih kecil dari bawaan sehingga berpeluang menjadi root",
+    "Prioritas 65535, tidak akan menjadi root",
+    "Cost port menjadi 4096"
+   ],
+   "answer": 1,
+   "explanation": "0x1000 adalah 4096. Nilai lebih kecil dari 0x8000 (32768) membuat bridge ini lebih berpeluang menjadi root."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Syarat anggota link aggregation adalah...",
+   "code": "",
+   "options": [
+    "Kecepatan dan duplex sama",
+    "Merek kabel berbeda",
+    "Satu anggota harus 100 Mb/s",
+    "Setiap anggota beda VLAN"
+   ],
+   "answer": 0,
+   "explanation": "Anggota harus sama kecepatan, duplex, dan pengaturan VLAN-nya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa link aggregation membagi beban per aliran, bukan per frame?",
+   "code": "",
+   "options": [
+    "Agar frame satu aliran tetap berurutan",
+    "Karena kabel hanya bisa membawa satu aliran",
+    "Agar STP tetap aktif",
+    "Karena LACP tidak mendukung broadcast"
+   ],
+   "answer": 0,
+   "explanation": "Bila frame satu aliran tersebar, bisa tiba tidak berurutan dan TCP melambat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai transmit-hash-policy bawaan pada bonding RouterOS adalah...",
+   "code": "",
+   "options": [
+    "layer-3-and-4",
+    "layer-2-and-3",
+    "encap-3-and-4",
+    "layer-2"
+   ],
+   "answer": 3,
+   "explanation": "Bawaannya layer-2. Nilai lain dipilih sesuai pola lalu lintas."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Rute 0.0.0.0/0 dipakai ketika...",
+   "code": "",
+   "options": [
+    "Selalu dipakai lebih dulu",
+    "Tidak ada rute lain yang lebih spesifik cocok",
+    "Hanya untuk broadcast",
+    "Hanya bila AD-nya 0 dan metric-nya terkecil"
+   ],
+   "answer": 1,
+   "explanation": "Default route panjangnya 0, jadi kalah dari rute lain yang cocok."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tujuan 10.1.2.77 dan rute 10.1.2.64/27 serta 10.1.2.0/24. Mana yang dipakai?",
+   "code": "",
+   "options": [
+    "10.1.2.0/24",
+    "Keduanya bergantian",
+    "10.1.2.64/27",
+    "Tidak ada"
+   ],
+   "answer": 2,
+   "explanation": "/27 berblok 32: 64 sampai 95. Alamat 77 ada di dalamnya dan /27 lebih panjang dari /24."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "AD bawaan eBGP dan iBGP berturut-turut adalah...",
+   "code": "",
+   "options": [
+    "200 dan 20",
+    "20 dan 200",
+    "110 dan 120",
+    "1 dan 0"
+   ],
+   "answer": 1,
+   "explanation": "eBGP 20, iBGP 200."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Administrative distance dibawa dari satu router ke router lain di dalam update routing.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "AD hanya berlaku lokal di router untuk memilih antar sumber."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Metric yang dipakai RIP adalah...",
+   "code": "",
+   "options": [
+    "Cost dari bandwidth",
+    "Jumlah hop",
+    "Delay dan bandwidth",
+    "AS_PATH"
+   ],
+   "answer": 1,
+   "explanation": "RIP memakai jumlah hop."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Empat jaringan 192.168.4.0/24 sampai 192.168.7.0/24 diringkas menjadi...",
+   "code": "",
+   "options": [
+    "192.168.4.0/22",
+    "192.168.0.0/22",
+    "192.168.4.0/23",
+    "192.168.4.0/21"
+   ],
+   "answer": 0,
+   "explanation": "Oktet ketiga 4 sampai 7 berbeda di dua bit terakhir dan dimulai di kelipatan 4, jadi /22 dari 192.168.4.0."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa ping dari R1 ke LAN jauh bisa gagal walau PC di LAN-mu berhasil?",
+   "code": "",
+   "options": [
+    "R1 tidak punya MAC",
+    "Ping dari router selalu diblok",
+    "Alamat sumber ping adalah alamat link R1 yang tidak punya rute balik",
+    "LAN memakai VLAN"
+   ],
+   "answer": 2,
+   "explanation": "Router memakai alamat antarmuka keluar sebagai sumber, dan router seberang mungkin tidak punya rute ke link itu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Masalah pada distance vector ketika dua router saling menaikkan metric rute yang sudah mati disebut...",
+   "code": "",
+   "options": [
+    "Split horizon dan poison reverse",
+    "Count to infinity",
+    "Broadcast storm",
+    "MAC flapping"
+   ],
+   "answer": 1,
+   "explanation": "Count to infinity terjadi karena router percaya iklan tetangga yang sebenarnya berasal dari dirinya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Selang update berkala RIP adalah...",
+   "code": "",
+   "options": [
+    "10 detik",
+    "40 detik setelah perubahan",
+    "30 detik",
+    "2 detik"
+   ],
+   "answer": 2,
+   "explanation": "RIP mengirim seluruh tabel tiap 30 detik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "OSPF berjalan di atas...",
+   "code": "",
+   "options": [
+    "TCP port 179",
+    "UDP port 520",
+    "IP langsung, protokol nomor 89",
+    "UDP port 89"
+   ],
+   "answer": 2,
+   "explanation": "OSPF tidak memakai TCP atau UDP, melainkan IP protokol 89."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Status neighbor OSPF yang menunjukkan LSDB sudah sama adalah...",
+   "code": "",
+   "options": [
+    "2-Way",
+    "Init",
+    "Exchange",
+    "Full"
+   ],
+   "answer": 3,
+   "explanation": "Full berarti adjacency terbentuk dan database sudah sinkron."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Pada RouterOS 7, apa fungsi baris kedua?",
+   "code": "/routing ospf instance add name=ospf1 version=2 router-id=1.1.1.1\n/routing ospf area add name=backbone area-id=0.0.0.0 instance=ospf1",
+   "options": [
+    "Membuat area backbone (area 0) untuk instance ospf1",
+    "Mengganti router ID menjadi 0.0.0.0",
+    "Menghapus instance ospf1",
+    "Mengaktifkan RIP"
+   ],
+   "answer": 0,
+   "explanation": "Baris kedua membuat area dengan area-id 0.0.0.0, yaitu backbone, milik instance ospf1."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dengan reference 10 Gb/s, jalur dari R1 lewat dua link 1 Gb/s ke LAN 1 Gb/s bercost total...",
+   "code": "",
+   "options": [
+    "3",
+    "20",
+    "30",
+    "110"
+   ],
+   "answer": 2,
+   "explanation": "Tiap antarmuka 1 Gb/s bercost 10, ada tiga antarmuka keluar: 10 + 10 + 10 = 30."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Prioritas antarmuka OSPF bawaan di RouterOS adalah...",
+   "code": "",
+   "options": [
+    "1",
+    "0",
+    "255 (tertinggi)",
+    "128"
+   ],
+   "answer": 3,
+   "explanation": "RouterOS memakai prioritas bawaan 128, sedangkan Cisco 1."
+  }
+ ],
+ "prerequisites": [
+  "jaringan-komputer",
+  "mikrotik-routeros-dasar"
+ ],
+ "chapters": [
+  {
+   "slug": "cara-kerja-switch",
+   "title": "Cara Kerja Switch dan Domain Jaringan",
+   "est_minutes": 30,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan bagaimana switch membangun dan memakai tabel MAC address.\n- Membedakan meneruskan, menyaring, dan flooding pada sebuah frame.\n- Membedakan collision domain dan broadcast domain.\n- Menghitung jumlah collision domain dan broadcast domain pada topologi sederhana.\n\n## Tentang Kelas Ini\n\nDi kelas jaringan komputer kamu sudah berkenalan dengan switch dan router, dan di kelas MikroTik dasar kamu sudah membuat bridge, rute statik, dan rute cadangan dengan `distance`. Kelas ini melanjutkan dari sana dengan pertanyaan \"mengapa\" dan \"bagaimana di jaringan yang lebih besar\": bagaimana switch sebenarnya mengambil keputusan, bagaimana satu switch dipecah menjadi beberapa LAN dengan VLAN, bagaimana loop dicegah, dan bagaimana router menemukan jalur secara otomatis dengan OSPF.\n\nContoh konfigurasi ditulis dua gaya. Gaya **vendor-netral** mirip perintah Cisco IOS, karena gaya itu dipakai di banyak buku, soal sertifikasi, dan Packet Tracer. Gaya **RouterOS 7** dipakai karena perangkat MikroTik banyak dipakai di sekolah dan ISP lokal. Konsepnya sama, hanya cara menulisnya yang berbeda.\n\n## Switch Bekerja di Lapis 2\n\nSwitch menerima **frame** Ethernet dan meneruskannya berdasarkan **MAC address tujuan** di header frame. Switch biasa tidak membaca alamat IP untuk mengambil keputusan. Itulah sebabnya switch disebut perangkat lapis 2 (data link).\n\nSetiap port switch punya jalur sendiri. Komputer di port 2 bisa mengirim ke port 3 sementara komputer di port 4 mengirim ke port 5 pada saat yang sama, dan karena port modern bekerja **full-duplex**, sebuah port bisa mengirim dan menerima bersamaan. Ini perbedaan besar dibanding **hub**, yang sekadar mengulang sinyal listrik ke semua port sehingga hanya satu perangkat yang boleh berbicara dalam satu waktu.\n\n![Bridge menyatukan port, router memisahkan jaringan](gambar:bridge-vs-router)\n\n## Tabel MAC Address\n\nSwitch tidak diberi tahu siapa ada di port mana. Ia **belajar** sendiri dengan mengamati frame yang lewat. Tabel yang dibangunnya disebut tabel MAC address (di Cisco disebut CAM table, di RouterOS terlihat di menu host bridge). Ada empat tindakan yang perlu kamu hafalkan:\n\n1. **Belajar (learn)**: setiap frame masuk, switch mencatat **MAC sumber** beserta **port masuknya**. Bila MAC itu sudah tercatat di port lain, catatannya diperbarui ke port yang baru.\n2. **Meneruskan (forward)**: bila MAC tujuan ada di tabel, frame hanya dikirim ke port tersebut.\n3. **Menyaring (filter)**: bila MAC tujuan tercatat di port yang sama dengan port masuk, frame dibuang karena tujuannya sudah menerima frame itu di segmen asalnya.\n4. **Flooding**: bila MAC tujuan belum dikenal, atau tujuannya broadcast `FF:FF:FF:FF:FF:FF`, frame dikirim ke **semua port kecuali port masuk**.\n\nPerhatikan bahwa switch belajar dari MAC **sumber**, bukan tujuan. Inilah urutan kejadian ketika PC-A (port 1) mengirim ke PC-B (port 3) pada switch yang baru dinyalakan:\n\n| Langkah | Kejadian | Isi tabel |\n| --- | --- | --- |\n| 1 | PC-A mengirim frame ke PC-B. Switch mencatat A di port 1. B belum dikenal, jadi frame di-flood ke port 2, 3, 4. | A → 1 |\n| 2 | PC-B membalas ke PC-A. Switch mencatat B di port 3. A sudah dikenal, jadi balasan hanya dikirim ke port 1. | A → 1, B → 3 |\n| 3 | Frame berikutnya dari A ke B langsung diteruskan ke port 3 saja. | tetap |\n\nProses ARP yang kamu pelajari di kelas sebelumnya cocok dengan pola ini: permintaan ARP adalah broadcast sehingga di-flood, sedangkan balasan ARP adalah unicast dan sudah bisa diteruskan langsung.\n\n### Aging\n\nEntri tabel tidak disimpan selamanya. Bila sebuah MAC tidak terlihat lagi selama waktu tertentu, entrinya dihapus. Nilai bawaan yang umum (dan disarankan IEEE 802.1D) adalah **300 detik**. Aging menjaga tabel tetap segar ketika perangkat dicabut atau dipindah ke port lain. Tabel juga punya kapasitas terbatas. Bila penuh, MAC baru tidak bisa dicatat dan frame untuknya terpaksa di-flood, sesuatu yang dimanfaatkan serangan MAC flooding.\n\n```text\nMAC ADDRESS         PORT    AGE\n00:1A:2B:00:00:01   ether2  12s\n00:1A:2B:00:00:02   ether3  40s\n00:1A:2B:00:00:03   ether4  3s\n```\n\n## Collision Domain dan Broadcast Domain\n\nDua istilah ini sering tertukar, padahal maknanya jauh berbeda.\n\n**Collision domain** adalah wilayah tempat dua perangkat yang mengirim bersamaan bisa saling bertabrakan sinyalnya. Pada hub, semua port berbagi satu media, jadi seluruh hub adalah satu collision domain. Pada switch, setiap port adalah collision domain tersendiri. Dengan full-duplex, tabrakan bahkan tidak terjadi sama sekali, tetapi dalam hitungan soal tiap link ke port switch tetap dihitung sebagai satu collision domain.\n\n**Broadcast domain** adalah wilayah yang menerima broadcast yang sama. Switch biasa meneruskan broadcast ke semua port, jadi semua port switch (dan switch lain yang tersambung dengannya) berada di satu broadcast domain. Yang memecah broadcast domain adalah **router** (broadcast berhenti di antarmuka router) dan **VLAN**, yang akan kamu pelajari di bab berikutnya.\n\n| Perangkat | Memecah collision domain? | Memecah broadcast domain? |\n| --- | --- | --- |\n| Hub | Tidak | Tidak |\n| Switch (tanpa VLAN) | Ya, per port | Tidak |\n| Switch dengan VLAN | Ya, per port | Ya, per VLAN |\n| Router | Ya, per antarmuka | Ya, per antarmuka |\n\nMengapa broadcast domain penting? Setiap broadcast harus diproses oleh **semua** host di domain itu. Satu LAN dengan seribu host berarti setiap ARP request, DHCP discover, dan pengumuman layanan sampai ke seribu perangkat. Jaringan menjadi berisik, dan satu perangkat yang rusak bisa mengganggu semuanya. Memecah broadcast domain menjadi beberapa bagian yang lebih kecil membuat jaringan lebih tenang dan lebih mudah diamankan.\n\n## Contoh Menghitung Domain\n\nTopologi: sebuah router punya dua antarmuka. Antarmuka pertama tersambung ke Switch A, antarmuka kedua ke Switch B. Switch A melayani 5 PC. Switch B melayani 3 PC dan satu hub, dan hub itu melayani 4 PC.\n\nHitung **collision domain** dengan menghitung link yang berakhir di port switch atau router:\n\n- Router ke Switch A: 1\n- Router ke Switch B: 1\n- 5 PC di Switch A: 5\n- 3 PC di Switch B: 3\n- Switch B ke hub: 1, dan 4 PC di hub ikut berbagi domain yang sama, jadi tidak menambah\n\nTotalnya 1 + 1 + 5 + 3 + 1 = **11 collision domain**.\n\nHitung **broadcast domain** dengan menghitung antarmuka router yang dipakai (karena belum ada VLAN): **2 broadcast domain**. Seluruh perangkat di sisi Switch A satu broadcast domain, seluruh perangkat di sisi Switch B (termasuk yang di belakang hub) satu broadcast domain lagi.\n\nKalau kamu bingung, ingat aturan singkatnya: collision domain dihitung per link switch, broadcast domain dihitung per antarmuka router atau per VLAN.\n\n## Rangkuman\n\n- Switch meneruskan frame berdasarkan MAC tujuan dan belajar dari MAC sumber.\n- Empat tindakan switch: belajar, meneruskan, menyaring, dan flooding untuk tujuan yang belum dikenal atau broadcast.\n- Entri tabel MAC dihapus setelah lama tidak terlihat, umumnya 300 detik.\n- Hub adalah satu collision domain, sedangkan tiap port switch adalah collision domain tersendiri.\n- Broadcast domain hanya dipecah oleh router dan VLAN, bukan oleh switch biasa.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dari bagian frame mana switch mencatat MAC address ke tabelnya?",
+     "code": "",
+     "options": [
+      "MAC tujuan frame",
+      "MAC sumber frame",
+      "Alamat IP sumber paket",
+      "Alamat IP gateway host"
+     ],
+     "answer": 1,
+     "explanation": "Switch belajar dari MAC sumber: ia tahu pengirim berada di port tempat frame masuk. MAC tujuan dipakai untuk memutuskan ke mana frame diteruskan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Switch menerima unicast dengan MAC tujuan yang belum ada di tabelnya. Apa yang dilakukan?",
+     "code": "",
+     "options": [
+      "Membuang frame itu",
+      "Mengirim hanya ke port 1",
+      "Mengirim ke semua port kecuali port masuk",
+      "Mengirim balik ke port masuk"
+     ],
+     "answer": 2,
+     "explanation": "Tujuan yang belum dikenal di-flood ke semua port kecuali port asal, sama seperti broadcast."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Switch 24 port tanpa VLAN memakai 10 port, masing-masing ke satu PC. Berapa collision domain dan broadcast domain?",
+     "code": "",
+     "options": [
+      "10 collision, 1 broadcast",
+      "1 collision, 10 broadcast",
+      "10 collision, 10 broadcast",
+      "1 collision, 1 broadcast"
+     ],
+     "answer": 0,
+     "explanation": "Tiap port switch yang terpakai adalah satu collision domain (10). Tanpa VLAN dan router, semuanya satu broadcast domain."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Hub memecah broadcast domain menjadi beberapa bagian.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Hub bahkan tidak memecah collision domain. Broadcast domain hanya dipecah router dan VLAN."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Switch belajar MAC address",
+     "prompt": "Tulis fungsi `prosesFrame(tabel, portMasuk, macSumber, macTujuan, jumlahPort)` yang meniru keputusan switch untuk satu frame.\n\n- `tabel` adalah objek `{ MAC: nomorPort }` (MAC huruf besar). Ubah tabel ini langsung.\n- **Belajar**: catat `macSumber` di `portMasuk` (timpa bila sudah ada).\n- Bila `macTujuan` adalah `\"FF:FF:FF:FF:FF:FF\"` atau belum ada di tabel: kembalikan array semua port `1..jumlahPort` kecuali `portMasuk` (**flooding**), urut naik.\n- Bila `macTujuan` tercatat di `portMasuk`: kembalikan `[]` (**disaring**).\n- Selain itu: kembalikan `[portTujuan]` (**diteruskan**).\n\nContoh: tabel kosong, `prosesFrame(t, 1, \"AA\", \"BB\", 4)` menghasilkan `[2, 3, 4]` dan `t.AA === 1`.",
+     "starter": {
+      "code": "function prosesFrame(tabel, portMasuk, macSumber, macTujuan, jumlahPort) {\n  // tulis kode di sini\n  return [];\n}\n"
+     },
+     "solution": {
+      "code": "function prosesFrame(tabel, portMasuk, macSumber, macTujuan, jumlahPort) {\n  tabel[macSumber] = portMasuk;\n  const port = tabel[macTujuan];\n  if (macTujuan === \"FF:FF:FF:FF:FF:FF\" || port === undefined) {\n    const semua = [];\n    for (let p = 1; p <= jumlahPort; p++) if (p !== portMasuk) semua.push(p);\n    return semua;\n  }\n  if (port === portMasuk) return [];\n  return [port];\n}\n"
+     },
+     "setup": "const A = \"00:1A:2B:00:00:0A\";\nconst B = \"00:1A:2B:00:00:0B\";\nconst C = \"00:1A:2B:00:00:0C\";\nconst BC = \"FF:FF:FF:FF:FF:FF\";",
+     "tests": [
+      {
+       "name": "tujuan belum dikenal di-flood ke port lain",
+       "check": "(() => { const t = {}; return prosesFrame(t, 1, A, B, 4).join() === \"2,3,4\"; })()"
+      },
+      {
+       "name": "MAC sumber dicatat di port masuk",
+       "check": "(() => { const t = {}; prosesFrame(t, 3, A, B, 4); return t[A] === 3; })()"
+      },
+      {
+       "name": "balasan ke MAC yang sudah dikenal hanya ke satu port",
+       "check": "(() => { const t = {}; prosesFrame(t, 1, A, B, 4); return prosesFrame(t, 3, B, A, 4).join() === \"1\" && t[B] === 3; })()"
+      },
+      {
+       "name": "broadcast selalu di-flood",
+       "check": "(() => { const t = {}; t[B] = 2; return prosesFrame(t, 4, A, BC, 4).join() === \"1,2,3\"; })()"
+      },
+      {
+       "name": "tujuan di port yang sama disaring",
+       "check": "(() => { const t = {}; t[B] = 2; return prosesFrame(t, 2, C, B, 4).length === 0; })()"
+      },
+      {
+       "name": "MAC yang pindah port diperbarui",
+       "check": "(() => { const t = {}; t[A] = 1; prosesFrame(t, 4, A, BC, 4); return t[A] === 4; })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "vlan-dan-8021q",
+   "title": "VLAN dan IEEE 802.1Q",
+   "est_minutes": 30,
+   "slide_from": 6,
+   "slide_to": 9,
+   "body": "## Tujuan\n\n- Menjelaskan alasan memakai VLAN dan hubungannya dengan subnet.\n- Membaca susunan tag IEEE 802.1Q: TPID, PCP, DEI, dan VID.\n- Membedakan access port dan trunk port, serta kapan frame diberi atau dilepas tag-nya.\n- Menjelaskan native VLAN, PVID, dan risiko native VLAN yang tidak cocok.\n\n## Mengapa VLAN?\n\nBayangkan sebuah sekolah dengan satu switch 24 port di ruang server. Ada komputer guru, laboratorium siswa, kamera CCTV, dan WiFi tamu. Tanpa VLAN, semuanya berada di satu broadcast domain dan satu subnet. Siswa bisa melihat printer ruang guru, broadcast dari laptop tamu sampai ke kamera, dan aturan firewall sulit dibuat karena semua perangkat saling terhubung langsung.\n\n**VLAN (Virtual LAN)** memecah satu switch fisik menjadi beberapa LAN logis. Port 1 sampai 8 bisa menjadi VLAN 10 (guru), port 9 sampai 16 VLAN 20 (lab), dan seterusnya. Akibatnya:\n\n- Broadcast di VLAN 10 tidak pernah sampai ke VLAN 20. Setiap VLAN adalah broadcast domain tersendiri.\n- Perangkat di VLAN berbeda tidak bisa berbicara langsung di lapis 2. Mereka harus lewat router, dan di router itulah kamu bisa memasang filter.\n- Perangkat bisa dikelompokkan berdasarkan fungsi, bukan lokasi kabel. Dua ruangan di lantai berbeda bisa berada di VLAN yang sama.\n\nAturan praktis yang hampir selalu dipakai: **satu VLAN, satu subnet**. Misalnya VLAN 10 memakai `192.168.10.0/24` dan VLAN 20 memakai `192.168.20.0/24`. Menyamakan angka VLAN dengan oktet ketiga seperti ini bukan kewajiban, tetapi memudahkan pembacaan.\n\n## Tag IEEE 802.1Q\n\nBila satu kabel membawa frame dari beberapa VLAN, switch penerima harus tahu frame mana milik VLAN mana. Standar **IEEE 802.1Q** menyelesaikannya dengan menyisipkan **tag 4 byte** di dalam frame Ethernet, tepat setelah MAC sumber.\n\n```text\n| MAC tujuan | MAC sumber | 802.1Q | Type | Data | FCS |\n    6 byte      6 byte     4 byte   2      ...    4\n\n802.1Q = TPID 0x8100 (16 bit)\n       + PCP (3) + DEI (1) + VID (12)\n```\n\nIsi tag:\n\n| Bagian | Ukuran | Fungsi |\n| --- | --- | --- |\n| TPID | 16 bit | Nilai `0x8100`, penanda bahwa frame ini bertag 802.1Q |\n| PCP | 3 bit | Priority Code Point, prioritas 0 sampai 7 untuk QoS (misalnya suara VoIP) |\n| DEI | 1 bit | Drop Eligible Indicator, frame yang boleh dibuang lebih dulu saat padat |\n| VID | 12 bit | Nomor VLAN |\n\nDua belas bit memberi 4096 kemungkinan nilai (0 sampai 4095). Nilai **0** dan **4095** dicadangkan, jadi VLAN yang bisa dipakai adalah **1 sampai 4094**. Karena tag menambah 4 byte, frame Ethernet bertag bisa mencapai 1522 byte, lebih panjang dari batas 1518 byte frame biasa. Setelah tag disisipkan, FCS di akhir frame juga dihitung ulang.\n\nPenting: tag ini hanya hidup di kabel antar perangkat jaringan yang paham VLAN. PC biasa tidak mengirim dan tidak mengharapkan tag.\n\n## Access Port dan Trunk Port\n\nSetiap port switch yang memakai VLAN berada di salah satu dari dua peran ini:\n\n**Access port** adalah anggota **satu VLAN**. Frame yang keluar dari port ini **tidak bertag**, karena perangkat di ujungnya (PC, printer, kamera) tidak tahu apa-apa soal VLAN. Frame tanpa tag yang masuk ke access port dianggap milik VLAN port itu.\n\n**Trunk port** membawa **banyak VLAN** dalam satu kabel. Frame yang keluar diberi tag sesuai VLAN-nya. Trunk dipakai antar switch, dan dari switch ke router atau ke server virtualisasi yang paham VLAN.\n\nContoh perjalanan sebuah frame dari PC guru (VLAN 10, Switch 1 port 3) ke PC guru lain di Switch 2:\n\n1. PC mengirim frame tanpa tag ke port access 3. Switch 1 menandainya sebagai VLAN 10 secara internal.\n2. Tujuannya ada di belakang trunk, jadi frame keluar lewat trunk **dengan tag VID 10**.\n3. Switch 2 membaca tag, tahu ini VLAN 10, lalu mengirim frame ke port access VLAN 10 dan **melepas tag-nya**.\n4. PC tujuan menerima frame Ethernet biasa.\n\nTrunk juga bisa dibatasi: hanya VLAN yang diizinkan (allowed VLAN) yang boleh lewat. Membatasi trunk ke VLAN yang benar-benar dibutuhkan adalah kebiasaan keamanan yang baik.\n\n## Native VLAN dan PVID\n\nBagaimana jika frame **tanpa tag** masuk ke port trunk? Switch memasukkannya ke **native VLAN** trunk itu. Sebaliknya, frame milik native VLAN dikirim keluar trunk **tanpa tag**. Di banyak switch, native VLAN bawaannya adalah VLAN 1.\n\nKonsep yang lebih umum, dan istilah yang dipakai RouterOS, adalah **PVID (Port VLAN ID)**: nomor VLAN yang diberikan kepada frame tanpa tag saat masuk ke sebuah port. Pada access port, PVID sama dengan VLAN port tersebut. Pada trunk, PVID berperan sebagai native VLAN.\n\nDua hal yang perlu kamu ingat:\n\n- **Native VLAN di kedua ujung trunk harus sama.** Bila Switch 1 memakai native VLAN 1 dan Switch 2 memakai native VLAN 99, frame tanpa tag dari VLAN 1 di Switch 1 akan diterima sebagai VLAN 99 di Switch 2. Lalu lintas bocor dari satu VLAN ke VLAN lain tanpa melewati router. Switch Cisco biasanya memberi peringatan native VLAN mismatch lewat CDP, tetapi tidak semua perangkat melakukannya.\n- **Jangan biarkan native VLAN berisi pengguna.** Praktik umum adalah memindahkan native VLAN ke nomor yang tidak dipakai perangkat mana pun, dan tidak memasukkan PC ke VLAN 1. Ini mempersempit peluang serangan VLAN hopping lewat double tagging.\n\n## Ringkasan Aturan Tag\n\n| Port | Frame masuk tanpa tag | Frame masuk bertag | Frame keluar |\n| --- | --- | --- | --- |\n| Access VLAN 10 | Masuk VLAN 10 | Umumnya dibuang | Tanpa tag |\n| Trunk, native 99, izin 10,20 | Masuk VLAN 99 | Diterima bila VID 10 atau 20 | VLAN 10/20 bertag, VLAN 99 tanpa tag |\n\nPerilaku untuk frame bertag di access port bisa berbeda antar vendor dan pengaturan. Di RouterOS, pengaturan `frame-types` dan `ingress-filtering` pada port bridge menentukan frame mana yang diterima. Prinsip amannya: access port hanya menerima frame tanpa tag, trunk hanya menerima VLAN yang diizinkan.\n\n## Rangkuman\n\n- VLAN memecah satu switch menjadi beberapa broadcast domain, biasanya satu subnet per VLAN.\n- Tag 802.1Q berukuran 4 byte: TPID `0x8100`, PCP 3 bit, DEI 1 bit, VID 12 bit.\n- VLAN yang bisa dipakai adalah 1 sampai 4094, sebab 0 dan 4095 dicadangkan.\n- Access port milik satu VLAN dan mengirim tanpa tag. Trunk membawa banyak VLAN dengan tag.\n- Native VLAN lewat trunk tanpa tag dan harus sama di kedua ujung. PVID adalah VLAN untuk frame tanpa tag yang masuk.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa ukuran tag IEEE 802.1Q yang disisipkan ke frame Ethernet?",
+     "code": "",
+     "options": [
+      "2 byte",
+      "4 byte",
+      "6 byte",
+      "12 byte"
+     ],
+     "answer": 1,
+     "explanation": "Tag 802.1Q berukuran 4 byte: TPID 16 bit, PCP 3 bit, DEI 1 bit, VID 12 bit."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa bit yang dipakai untuk nomor VLAN (VID) di tag 802.1Q?",
+     "code": "",
+     "options": [
+      "8 bit",
+      "16 bit, sama dengan TPID",
+      "12 bit",
+      "3 bit"
+     ],
+     "answer": 2,
+     "explanation": "VID 12 bit memberi nilai 0 sampai 4095. Nilai 0 dan 4095 dicadangkan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Frame tanpa tag masuk ke port trunk yang native VLAN-nya 99. Frame itu masuk VLAN berapa?",
+     "code": "",
+     "options": [
+      "VLAN 1",
+      "VLAN 0",
+      "VLAN 4095",
+      "VLAN 99"
+     ],
+     "answer": 3,
+     "explanation": "Frame tanpa tag di trunk dimasukkan ke native VLAN, di sini VLAN 99."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Frame yang keluar dari access port menuju PC biasanya membawa tag 802.1Q.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Access port mengirim frame tanpa tag karena PC biasa tidak memahami VLAN."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Tag dan untag frame VLAN",
+     "prompt": "Port switch digambarkan sebagai objek:\n\n- Access: `{ mode: \"access\", vlan: 10 }`\n- Trunk: `{ mode: \"trunk\", native: 99, izin: [10, 20] }`\n\nTulis dua fungsi:\n\n1. `masuk(port, tag)`: `tag` berupa angka VID atau `null` (frame tanpa tag). Kembalikan nomor VLAN frame di dalam switch, atau `null` bila frame dibuang.\n   - Access: tanpa tag masuk ke `port.vlan`; frame bertag dibuang.\n   - Trunk: tanpa tag masuk ke `native`; frame bertag diterima hanya bila VID ada di `izin`.\n2. `keluar(port, vlan)`: kembalikan `{ kirim, tag }`.\n   - Access: kirim tanpa tag (`tag: null`) bila `vlan === port.vlan`, selain itu `{ kirim: false, tag: null }`.\n   - Trunk: VLAN native dikirim tanpa tag, VLAN di `izin` dikirim dengan `tag` = nomor VLAN, selain itu tidak dikirim.",
+     "starter": {
+      "code": "function masuk(port, tag) {\n  // tulis kode di sini\n  return null;\n}\n\nfunction keluar(port, vlan) {\n  // tulis kode di sini\n  return { kirim: false, tag: null };\n}\n"
+     },
+     "solution": {
+      "code": "function masuk(port, tag) {\n  if (port.mode === \"access\") return tag === null ? port.vlan : null;\n  if (tag === null) return port.native;\n  return port.izin.includes(tag) ? tag : null;\n}\n\nfunction keluar(port, vlan) {\n  if (port.mode === \"access\") return vlan === port.vlan ? { kirim: true, tag: null } : { kirim: false, tag: null };\n  if (vlan === port.native) return { kirim: true, tag: null };\n  if (port.izin.includes(vlan)) return { kirim: true, tag: vlan };\n  return { kirim: false, tag: null };\n}\n"
+     },
+     "setup": "const akses10 = { mode: \"access\", vlan: 10 };\nconst trunk = { mode: \"trunk\", native: 99, izin: [10, 20] };",
+     "tests": [
+      {
+       "name": "frame tanpa tag di access masuk VLAN port",
+       "check": "masuk(akses10, null) === 10"
+      },
+      {
+       "name": "frame bertag di access dibuang",
+       "check": "masuk(akses10, 20) === null"
+      },
+      {
+       "name": "frame tanpa tag di trunk masuk native VLAN",
+       "check": "masuk(trunk, null) === 99"
+      },
+      {
+       "name": "trunk hanya menerima VID yang diizinkan",
+       "check": "masuk(trunk, 20) === 20 && masuk(trunk, 30) === null"
+      },
+      {
+       "name": "access mengirim tanpa tag hanya untuk VLAN-nya",
+       "check": "(() => { const a = keluar(akses10, 10), b = keluar(akses10, 20); return a.kirim === true && a.tag === null && b.kirim === false; })()"
+      },
+      {
+       "name": "trunk memberi tag kecuali native",
+       "check": "(() => { const a = keluar(trunk, 10), n = keluar(trunk, 99), x = keluar(trunk, 30); return a.kirim && a.tag === 10 && n.kirim && n.tag === null && !x.kirim; })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "inter-vlan-routing",
+   "title": "Inter-VLAN Routing",
+   "est_minutes": 35,
+   "slide_from": 10,
+   "slide_to": 13,
+   "body": "## Tujuan\n\n- Menjelaskan mengapa perangkat di VLAN berbeda membutuhkan router.\n- Membandingkan tiga cara inter-VLAN routing: router dengan port terpisah, router-on-a-stick, dan switch layer 3.\n- Menulis konfigurasi antarmuka VLAN di RouterOS 7 dan konfigurasi SVI gaya vendor-netral.\n- Menyusun bridge VLAN filtering di RouterOS 7 dengan urutan yang aman.\n\n## Mengapa Perlu Router?\n\nDi bab sebelumnya kamu memisahkan guru (VLAN 10) dan lab (VLAN 20). Sekarang guru ingin mencetak ke printer yang ada di VLAN 20. Karena dua VLAN adalah dua broadcast domain dan dua subnet, PC guru tidak bisa menemukan printer lewat ARP. PC guru akan melihat bahwa alamat printer berada di subnet lain, lalu mengirim paket ke **default gateway**-nya. Jadi setiap VLAN butuh gateway: satu alamat IP di perangkat lapis 3 yang terhubung ke VLAN itu.\n\nProses meneruskan paket antar VLAN ini disebut **inter-VLAN routing**. Ada tiga cara umum melakukannya.\n\n| Cara | Kelebihan | Kekurangan |\n| --- | --- | --- |\n| Router dengan satu port fisik per VLAN | Sederhana, mudah dipahami | Boros port; 10 VLAN butuh 10 port dan 10 kabel |\n| Router-on-a-stick | Cukup satu kabel trunk | Semua lalu lintas antar-VLAN lewat satu link, bisa jadi leher botol |\n| Switch layer 3 | Cepat, routing di chip switch | Butuh switch yang mendukung routing |\n\n## Router-on-a-Stick\n\nPada router-on-a-stick, satu port router tersambung ke **port trunk** switch. Di atas port fisik itu dibuat satu **antarmuka virtual per VLAN**. Di Cisco namanya subinterface (`GigabitEthernet0/0.10`), di RouterOS namanya antarmuka VLAN. Masing-masing antarmuka diberi alamat gateway untuk VLAN-nya.\n\nKonfigurasi RouterOS 7, dengan `ether2` tersambung ke trunk switch:\n\n```text\n/interface vlan add name=vlan10 vlan-id=10 interface=ether2\n/interface vlan add name=vlan20 vlan-id=20 interface=ether2\n/ip address add address=192.168.10.1/24 interface=vlan10\n/ip address add address=192.168.20.1/24 interface=vlan20\n```\n\nSetelah alamat dipasang, router otomatis punya dua rute terhubung (`192.168.10.0/24` dan `192.168.20.0/24`), dan perangkat di kedua VLAN bisa saling menjangkau selama gateway di PC sudah benar. Server DHCP pun dipasang per antarmuka VLAN, bukan di `ether2`.\n\nGaya vendor-netral (mirip Cisco IOS) untuk hal yang sama:\n\n```text\ninterface GigabitEthernet0/0.10\n encapsulation dot1Q 10\n ip address 192.168.10.1 255.255.255.0\ninterface GigabitEthernet0/0.20\n encapsulation dot1Q 20\n ip address 192.168.20.1 255.255.255.0\n```\n\nIkuti perjalanan paket dari PC guru (`192.168.10.5`) ke printer (`192.168.20.9`):\n\n1. PC guru mengirim frame tanpa tag ke port access VLAN 10, tujuannya MAC gateway `192.168.10.1`.\n2. Switch meneruskan frame ke trunk dengan tag VID 10.\n3. Router menerima di `vlan10`, melihat IP tujuan, dan menemukan rute terhubung `192.168.20.0/24` di `vlan20`.\n4. Router mengirim kembali lewat kabel yang sama dengan tag VID 20.\n5. Switch melepas tag dan mengirim ke port printer.\n\nPaket naik ke router lalu turun lagi di kabel yang sama. Bila trunk-nya 1 Gb/s, seluruh lalu lintas antar-VLAN berbagi kapasitas itu ke dua arah. Untuk sekolah atau kantor kecil, biasanya cukup.\n\n## Switch Layer 3\n\nSwitch layer 3 adalah switch yang juga bisa melakukan routing, biasanya di chip khusus sehingga sangat cepat. Gateway setiap VLAN dibuat sebagai **SVI (Switched Virtual Interface)**, yaitu antarmuka virtual yang mewakili seluruh VLAN di dalam switch:\n\n```text\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0\n```\n\nPerintah `ip routing` menyalakan fungsi routing (pada banyak switch Cisco, routing mati secara bawaan). Lalu lintas antar-VLAN tidak perlu keluar ke router terpisah. Router tepi biasanya tetap ada untuk koneksi ke Internet, dengan switch layer 3 memegang default route ke arahnya.\n\nPada desain jaringan kampus yang besar, switch layer 3 biasanya ditempatkan di lapisan distribusi atau inti, sedangkan switch akses di setiap ruangan cukup switch lapis 2.\n\n## Bridge VLAN Filtering di RouterOS 7\n\nDi kelas MikroTik dasar kamu membuat bridge tanpa VLAN. Untuk membuat router MikroTik berperilaku seperti switch dengan VLAN, cara yang disarankan sejak RouterOS 6.41 (dan berlaku di v7) adalah **bridge VLAN filtering**. Tiga bagian yang perlu diatur:\n\n- **`pvid`** pada port bridge: VLAN untuk frame tanpa tag yang masuk. Port access diberi `pvid` sesuai VLAN-nya.\n- **Tabel `/interface bridge vlan`**: untuk tiap VLAN, port mana yang **tagged** (trunk) dan mana yang **untagged** (access).\n- **`vlan-filtering=yes`** pada bridge, yang membuat semua aturan di atas berlaku.\n\nContoh: `ether2` trunk ke switch lain, `ether3` access VLAN 10, `ether4` access VLAN 20, dan router sendiri menjadi gateway kedua VLAN:\n\n```text\n/interface bridge add name=bridge1\n/interface bridge port add bridge=bridge1 interface=ether2\n/interface bridge port add bridge=bridge1 interface=ether3 pvid=10\n/interface bridge port add bridge=bridge1 interface=ether4 pvid=20\n/interface bridge vlan add bridge=bridge1 vlan-ids=10 tagged=bridge1,ether2 untagged=ether3\n/interface bridge vlan add bridge=bridge1 vlan-ids=20 tagged=bridge1,ether2 untagged=ether4\n/interface vlan add name=vlan10 vlan-id=10 interface=bridge1\n/interface vlan add name=vlan20 vlan-id=20 interface=bridge1\n/ip address add address=192.168.10.1/24 interface=vlan10\n/ip address add address=192.168.20.1/24 interface=vlan20\n/interface bridge set bridge1 vlan-filtering=yes\n```\n\nMengapa `bridge1` masuk daftar `tagged`? Karena antarmuka `vlan10` dan `vlan20` dibuat **di atas bridge**, sehingga CPU router menerima frame VLAN dari bridge dalam keadaan bertag. Tanpa itu, router tidak bisa menjadi gateway untuk VLAN tersebut. Bila router hanya bertindak sebagai switch tanpa alamat IP di VLAN, `bridge1` tidak perlu dimasukkan.\n\nDua kebiasaan penting:\n\n- **Aktifkan `vlan-filtering` paling akhir.** Begitu filtering menyala, port yang tidak cocok aturannya berhenti meneruskan lalu lintas. Bila kamu sedang mengakses router lewat port yang belum diatur, koneksimu putus.\n- Untuk keamanan, port access bisa diberi `frame-types=admit-only-untagged-and-priority-tagged` dan trunk `frame-types=admit-only-vlan-tagged`, ditambah `ingress-filtering=yes`, sehingga frame yang tidak sesuai perannya dibuang.\n\nSimulator latihan kelas ini belum mendukung perintah VLAN. Jadi bagian ini dipraktikkan lewat latihan JavaScript di bab lain dan di perangkat sungguhan atau CHR (RouterOS di mesin virtual).\n\n## Rangkuman\n\n- Perangkat di VLAN berbeda ada di subnet berbeda, jadi butuh gateway dan router.\n- Router-on-a-stick memakai satu trunk dan satu antarmuka VLAN per VLAN di router.\n- Switch layer 3 merutekan antar-VLAN memakai SVI, tanpa router terpisah.\n- Di RouterOS 7, antarmuka VLAN dibuat dengan `/interface vlan add name=... vlan-id=... interface=...`.\n- Bridge VLAN filtering memakai `pvid`, tabel `/interface bridge vlan`, dan `vlan-filtering=yes` yang diaktifkan terakhir.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada router-on-a-stick, port switch yang tersambung ke router harus dijadikan...",
+     "code": "",
+     "options": [
+      "Access port VLAN 1",
+      "Trunk port",
+      "Port yang diblok STP",
+      "Port mirror untuk pemantauan"
+     ],
+     "answer": 1,
+     "explanation": "Satu kabel ke router harus membawa banyak VLAN, jadi port switch-nya trunk."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa peran alamat 192.168.30.1 bagi host di VLAN 30?",
+     "code": "/interface vlan add name=vlan30 vlan-id=30 interface=ether2\n/ip address add address=192.168.30.1/24 interface=vlan30",
+     "options": [
+      "Alamat broadcast VLAN 30",
+      "Alamat network VLAN 30",
+      "Default gateway host di VLAN 30",
+      "Server DNS wajib untuk VLAN 30"
+     ],
+     "answer": 2,
+     "explanation": "Alamat di antarmuka VLAN router menjadi gateway VLAN tersebut. Network-nya 192.168.30.0 dan broadcast-nya 192.168.30.255."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa vlan-filtering pada bridge RouterOS sebaiknya diaktifkan paling akhir?",
+     "code": "",
+     "options": [
+      "Agar akses ke router tidak putus sebelum aturan VLAN lengkap",
+      "Karena RouterOS menolak semua tabel VLAN baru setelah filtering aktif",
+      "Agar protokol spanning tree otomatis dimatikan oleh router",
+      "Karena pvid pada port hanya bisa diatur saat filtering menyala"
+     ],
+     "answer": 0,
+     "explanation": "Begitu filtering menyala, port yang belum diatur berhenti meneruskan lalu lintas, termasuk port yang sedang kamu pakai untuk mengelola router."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Switch layer 3 bisa merutekan antar-VLAN memakai SVI tanpa router terpisah.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "SVI adalah antarmuka virtual per VLAN di switch layer 3 yang menjadi gateway VLAN itu."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "spanning-tree",
+   "title": "Spanning Tree Protocol",
+   "est_minutes": 40,
+   "slide_from": 14,
+   "slide_to": 18,
+   "body": "## Tujuan\n\n- Menjelaskan mengapa loop lapis 2 berbahaya dan apa itu broadcast storm.\n- Menentukan root bridge dari bridge ID (prioritas dan MAC address).\n- Menentukan root port, designated port, dan port yang diblok memakai path cost.\n- Membedakan status dan peran port STP 802.1D dan RSTP 802.1w.\n\n## Masalah Loop di Lapis 2\n\nJaringan yang baik punya **jalur cadangan**. Bila kabel antara Switch 1 dan Switch 2 putus, lalu lintas sebaiknya masih bisa lewat Switch 3. Masalahnya, jalur cadangan antar switch membentuk **lingkaran (loop)**, dan Ethernet tidak tahan terhadap loop.\n\nPaket IP punya TTL yang berkurang di setiap router, sehingga paket yang tersesat suatu saat mati. Frame Ethernet **tidak punya TTL**. Ketika sebuah broadcast masuk ke loop, setiap switch mem-flood-nya ke semua port lain, termasuk ke arah switch berikutnya di lingkaran, dan frame itu kembali lagi. Akibatnya:\n\n- **Broadcast storm**: jumlah broadcast berlipat sampai link penuh dan CPU switch serta host kewalahan. Jaringan bisa lumpuh dalam hitungan detik.\n- **Tabel MAC tidak stabil**: MAC yang sama terlihat datang dari dua port bergantian, jadi entrinya terus berpindah (MAC flapping).\n- **Frame ganda**: host menerima salinan frame yang sama berkali-kali.\n\n**Spanning Tree Protocol (STP)**, awalnya IEEE 802.1D, menyelesaikan masalah ini dengan **memblok sebagian port** sehingga topologi fisik yang melingkar menjadi topologi logis berbentuk pohon tanpa lingkaran. Bila link aktif putus, port yang diblok dibuka kembali.\n\n## Pemilihan Root Bridge\n\nSTP memulai dengan memilih satu switch sebagai pusat pohon, yaitu **root bridge**. Setiap switch mengirim pesan **BPDU** (Bridge Protocol Data Unit) yang berisi **bridge ID**-nya. Bridge ID terdiri dari:\n\n- **Prioritas** (2 byte). Nilai bawaannya **32768**. Pada switch modern, prioritas diubah dalam **kelipatan 4096** (0, 4096, 8192, ... 61440), karena 12 bit terbawahnya dipakai untuk nomor VLAN (extended system ID). Itu sebabnya switch Cisco menampilkan prioritas 32769 untuk VLAN 1.\n- **MAC address** switch (6 byte).\n\nAturannya: **bridge ID terkecil menjadi root bridge**. Prioritas dibandingkan lebih dulu. Bila prioritasnya sama, **MAC address terkecil** yang menang.\n\n```text\nSW1  32768 + 00:1A:00:00:00:05\nSW2  32768 + 00:1A:00:00:00:02   <- root\nSW3  32768 + 00:1A:00:00:00:09\n\nSW3 diset 4096 -> SW3 jadi root\n```\n\nKarena semua switch memakai prioritas bawaan, root bridge ditentukan MAC terkecil, dan itu sering switch paling tua dan paling lambat di gedung. Karena itu administrator **menentukan root bridge secara sengaja** dengan menurunkan prioritas switch inti, misalnya ke 4096, dan memberi switch cadangannya 8192.\n\n## Root Port dan Designated Port\n\nSetelah root bridge dipilih, setiap port mendapat peran berdasarkan **path cost**, yaitu jumlah cost link dari switch itu ke root. Cost bergantung kecepatan link:\n\n| Kecepatan | Cost 802.1D lama | Cost 802.1t (panjang) |\n| --- | --- | --- |\n| 10 Mb/s | 100 | 2.000.000 |\n| 100 Mb/s | 19 | 200.000 |\n| 1 Gb/s | 4 | 20.000 |\n| 10 Gb/s | 2 | 2.000 |\n\nLangkahnya:\n\n1. **Root port**: setiap switch selain root memilih **satu** port dengan total cost terkecil menuju root.\n2. **Designated port**: setiap segmen (link) punya **satu** port yang meneruskan ke arah menjauhi root, yaitu port dari switch yang paling dekat ke root di segmen itu. Semua port root bridge adalah designated port.\n3. Port yang bukan root port dan bukan designated port **diblok**.\n\nBila ada nilai seri, pemecahnya berurutan: total cost terkecil, lalu bridge ID pengirim terkecil, lalu port ID terkecil.\n\n### Contoh\n\nTiga switch di atas tersambung segitiga dengan link 1 Gb/s (cost 4). SW2 adalah root.\n\n- SW1: lewat link langsung ke SW2 cost-nya 4, lewat SW3 cost-nya 8. Root port SW1 adalah port ke SW2.\n- SW3: sama, root port-nya port ke SW2.\n- Port SW2 ke SW1 dan ke SW3 adalah designated, karena SW2 root.\n- Segmen SW1-SW3: keduanya berjarak cost 4 ke root, jadi seri. Pemecahnya bridge ID: SW1 (MAC `...05`) lebih kecil dari SW3 (MAC `...09`), maka port SW1 menjadi designated dan **port SW3 ke SW1 diblok**.\n\nHasilnya, loop segitiga terputus di satu titik, dan semua switch tetap terjangkau.\n\n![Root port, designated port, dan tabel cost STP](slide:16)\n\n## Status Port dan Timer STP 802.1D\n\nSTP klasik punya lima status port:\n\n| Status | Meneruskan data? | Belajar MAC? |\n| --- | --- | --- |\n| Blocking | Tidak | Tidak, hanya mendengar BPDU |\n| Listening | Tidak | Tidak |\n| Learning | Tidak | Ya |\n| Forwarding | Ya | Ya |\n| Disabled | Tidak | Tidak (port dimatikan) |\n\nTiga timer mengatur kecepatannya: **hello 2 detik** (selang pengiriman BPDU), **max age 20 detik** (berapa lama informasi BPDU dianggap berlaku), dan **forward delay 15 detik** (lama tiap status listening dan learning). Port yang baru menyala butuh sekitar 30 detik (listening 15 + learning 15) untuk mulai meneruskan, dan hingga sekitar 50 detik bila perubahan topologi harus menunggu max age dulu. Inilah alasan PC yang dicolok ke switch lama kadang tidak mendapat alamat DHCP di awal.\n\n## RSTP (IEEE 802.1w)\n\n**Rapid Spanning Tree (RSTP)** mempercepat konvergensi dari puluhan detik menjadi hitungan detik atau kurang. Perubahannya:\n\n- Status disederhanakan menjadi tiga: **discarding**, **learning**, **forwarding**.\n- Peran port: **root**, **designated**, **alternate** (jalur cadangan menuju root, siap mengganti root port hampir seketika), dan **backup** (cadangan designated port pada segmen yang sama).\n- **Edge port**: port yang tersambung ke perangkat akhir seperti PC langsung masuk forwarding tanpa menunggu. Bila port itu menerima BPDU, ia kembali diperlakukan sebagai port biasa.\n- Switch bersepakat langsung dengan tetangganya (proposal dan agreement) alih-alih menunggu timer.\n\nRSTP kompatibel dengan STP lama; pada link ke switch STP lama, port kembali ke perilaku lambat. Varian lain yang perlu kamu kenal namanya: **MSTP (802.1s)** yang menjalankan beberapa pohon untuk kelompok VLAN berbeda.\n\nPada RouterOS, bridge memakai RSTP secara bawaan. Untuk menjadikan router itu root dan menandai port ke PC sebagai edge:\n\n```text\n/interface bridge set bridge1 protocol-mode=rstp priority=0x1000\n/interface bridge port set [find interface=ether5] edge=yes\n```\n\n`0x1000` adalah 4096 dalam heksadesimal. RouterOS menulis prioritas bridge dalam heksadesimal, dan nilai bawaannya `0x8000` (32768).\n\n## Rangkuman\n\n- Loop lapis 2 menimbulkan broadcast storm, MAC flapping, dan frame ganda karena frame Ethernet tidak punya TTL.\n- Root bridge adalah switch dengan bridge ID terkecil: prioritas dulu (bawaan 32768, kelipatan 4096), lalu MAC.\n- Setiap switch non-root punya satu root port, setiap segmen punya satu designated port, sisanya diblok.\n- STP 802.1D punya lima status dan butuh 30 sampai 50 detik untuk konvergen.\n- RSTP memakai status discarding, learning, forwarding, peran alternate dan backup, serta edge port untuk konvergensi cepat.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "SW-A prioritas 32768 MAC ...:01, SW-B prioritas 28672 MAC ...:99, SW-C prioritas 32768 MAC ...:00. Mana yang menjadi root bridge?",
+     "code": "",
+     "options": [
+      "SW-A",
+      "SW-B",
+      "SW-C",
+      "Tidak ada karena seri"
+     ],
+     "answer": 1,
+     "explanation": "Prioritas dibandingkan lebih dulu. 28672 lebih kecil dari 32768, jadi SW-B menang walau MAC-nya terbesar."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa loop di lapis 2 bisa membuat broadcast berputar tanpa henti?",
+     "code": "",
+     "options": [
+      "Frame Ethernet tidak punya TTL",
+      "Switch tidak punya tabel MAC",
+      "Broadcast selalu dikirim lewat TCP",
+      "Router meneruskan semua broadcast"
+     ],
+     "answer": 0,
+     "explanation": "Paket IP punya TTL yang menghentikannya, sedangkan frame Ethernet tidak punya, sehingga terus di-flood di dalam loop."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Status port RSTP yang menggantikan blocking dan listening pada STP 802.1D adalah...",
+     "code": "",
+     "options": [
+      "Learning",
+      "Forwarding",
+      "Discarding",
+      "Disabled"
+     ],
+     "answer": 2,
+     "explanation": "RSTP hanya punya discarding, learning, dan forwarding. Discarding menggantikan blocking, listening, dan disabled."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dengan cost 802.1D lama, berapa total cost jalur yang melewati dua link 100 Mb/s menuju root?",
+     "code": "",
+     "options": [
+      "19",
+      "38",
+      "8",
+      "200"
+     ],
+     "answer": 1,
+     "explanation": "Link 100 Mb/s bercost 19, jadi dua link bercost 19 + 19 = 38."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Prioritas bridge pada switch modern diubah dalam kelipatan 4096.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "12 bit terbawah dipakai untuk extended system ID (nomor VLAN), jadi prioritas bergerak dalam kelipatan 4096."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Pemilihan root bridge",
+     "prompt": "Tulis dua fungsi:\n\n1. `prioritasSah(p)`: `true` bila `p` bilangan bulat 0 sampai 61440 dan kelipatan 4096.\n2. `pilihRoot(daftar)`: `daftar` berisi objek `{ nama, prioritas, mac }`. Kembalikan `nama` switch dengan bridge ID terkecil: bandingkan `prioritas` dulu, lalu MAC address. MAC boleh ditulis huruf besar atau kecil, jadi bandingkan nilainya, bukan teksnya.\n\nContoh: `pilihRoot([{ nama: \"SW1\", prioritas: 32768, mac: \"00:1A:00:00:00:05\" }, { nama: \"SW2\", prioritas: 32768, mac: \"00:1a:00:00:00:02\" }])` menghasilkan `\"SW2\"`.\n\nPetunjuk: `parseInt(mac.replace(/:/g, \"\"), 16)` mengubah MAC menjadi angka.",
+     "starter": {
+      "code": "function prioritasSah(p) {\n  // tulis kode di sini\n}\n\nfunction pilihRoot(daftar) {\n  // tulis kode di sini\n}\n"
+     },
+     "solution": {
+      "code": "function prioritasSah(p) {\n  return Number.isInteger(p) && p >= 0 && p <= 61440 && p % 4096 === 0;\n}\n\nfunction pilihRoot(daftar) {\n  const angka = (mac) => parseInt(mac.replace(/:/g, \"\"), 16);\n  let terbaik = daftar[0];\n  for (const s of daftar) {\n    if (s.prioritas < terbaik.prioritas || (s.prioritas === terbaik.prioritas && angka(s.mac) < angka(terbaik.mac))) terbaik = s;\n  }\n  return terbaik.nama;\n}\n"
+     },
+     "setup": "const tiga = [\n  { nama: \"SW1\", prioritas: 32768, mac: \"00:1A:00:00:00:05\" },\n  { nama: \"SW2\", prioritas: 32768, mac: \"00:1A:00:00:00:02\" },\n  { nama: \"SW3\", prioritas: 32768, mac: \"00:1A:00:00:00:09\" },\n];",
+     "tests": [
+      {
+       "name": "prioritas sama, MAC terkecil menang",
+       "check": "pilihRoot(tiga) === \"SW2\""
+      },
+      {
+       "name": "prioritas lebih kecil mengalahkan MAC",
+       "check": "pilihRoot([...tiga.slice(0, 2), { nama: \"SW3\", prioritas: 4096, mac: \"00:1A:00:00:00:09\" }]) === \"SW3\""
+      },
+      {
+       "name": "MAC dibandingkan tanpa peduli huruf besar kecil",
+       "check": "pilihRoot([{ nama: \"X\", prioritas: 32768, mac: \"00:1B:00:00:00:00\" }, { nama: \"Y\", prioritas: 32768, mac: \"00:1a:ff:ff:ff:ff\" }]) === \"Y\""
+      },
+      {
+       "name": "prioritas kelipatan 4096 sah",
+       "check": "prioritasSah(0) && prioritasSah(4096) && prioritasSah(32768) && prioritasSah(61440)"
+      },
+      {
+       "name": "prioritas bukan kelipatan 4096 atau di luar batas tidak sah",
+       "check": "!prioritasSah(1000) && !prioritasSah(65536) && !prioritasSah(-4096) && !prioritasSah(4096.5)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "link-aggregation",
+   "title": "Link Aggregation dan LACP",
+   "est_minutes": 25,
+   "slide_from": 19,
+   "slide_to": 20,
+   "body": "## Tujuan\n\n- Menjelaskan fungsi link aggregation: menambah kapasitas dan cadangan.\n- Membedakan agregasi statik dan agregasi dengan LACP.\n- Menjelaskan mengapa pembagian beban dilakukan per aliran memakai hash.\n- Membuat bonding 802.3ad di RouterOS 7.\n\n## Satu Kabel Tidak Cukup\n\nDua switch tersambung dengan satu kabel 1 Gb/s. Lalu lintas antar gedung mulai padat, dan kamu tidak punya switch 10 Gb/s. Menambah kabel kedua terdengar mudah, tetapi ingat bab Spanning Tree: dua kabel paralel antara dua switch adalah loop, jadi STP akan memblok salah satunya. Kabel kedua hanya menjadi cadangan pasif.\n\n**Link aggregation** menyelesaikannya dengan menggabungkan beberapa link fisik menjadi **satu link logis**. Bagi STP, gabungan itu satu link, jadi tidak ada yang diblok. Namanya berbeda antar vendor: Cisco menyebutnya **EtherChannel** atau port-channel, Linux dan RouterOS menyebutnya **bonding**, dan istilah umumnya **LAG** (Link Aggregation Group).\n\nManfaatnya dua:\n\n- **Kapasitas total naik.** Dua link 1 Gb/s memberi kapasitas gabungan 2 Gb/s.\n- **Cadangan.** Bila satu kabel putus, lalu lintas pindah ke anggota yang tersisa tanpa menunggu STP.\n\n## Statik atau LACP\n\nAda dua cara membentuk agregasi.\n\n**Statik**: kedua ujung dipaksa menggabungkan port tanpa saling bertanya. Ini berjalan, tetapi berbahaya. Bila salah satu ujung salah konfigurasi, misalnya kabel tertukar ke port yang bukan anggota, kedua sisi tidak tahu, dan frame bisa terkirim ke tempat yang salah atau membentuk loop.\n\n**LACP (Link Aggregation Control Protocol)** adalah protokol yang didefinisikan awalnya di **IEEE 802.3ad** dan sekarang dipindahkan ke standar **IEEE 802.1AX**. Kedua ujung bertukar pesan LACPDU untuk memastikan bahwa port-port itu memang tersambung ke perangkat yang sama dan setuju digabungkan. Port yang tidak cocok tidak dimasukkan ke grup. LACP juga mendeteksi anggota yang mati.\n\nPada banyak perangkat, port LACP bisa berada di mode **active** (memulai negosiasi) atau **passive** (hanya menjawab). Minimal satu ujung harus active; dua ujung passive tidak akan pernah membentuk grup.\n\nSyarat anggota grup:\n\n- **Kecepatan dan duplex sama** di semua anggota.\n- Pengaturan VLAN sama (semua access VLAN yang sama, atau semua trunk dengan VLAN izin yang sama).\n- Pada agregasi biasa, semua anggota tersambung ke **perangkat yang sama** di ujung lain. Menyambungkan ke dua switch berbeda membutuhkan fitur khusus seperti MLAG atau switch stacking.\n\n## Pembagian Beban per Aliran\n\nIni bagian yang paling sering disalahpahami. Dua link 1 Gb/s **tidak** membuat satu unduhan berjalan 2 Gb/s.\n\nMengapa? Bila frame dari satu percakapan dibagi bergantian ke dua kabel, frame bisa tiba tidak berurutan. TCP menganggap urutan acak sebagai tanda masalah dan memperlambat diri. Karena itu, perangkat memilih anggota **per aliran**, bukan per frame. Untuk setiap frame, perangkat menghitung **hash** dari beberapa kolom header, lalu memakai hasilnya untuk memilih satu anggota. Frame dari aliran yang sama selalu menghasilkan hash yang sama, jadi selalu lewat kabel yang sama dan urutannya terjaga.\n\nKolom yang dipakai untuk hash bisa dipilih:\n\n| Kebijakan | Kolom | Cocok untuk |\n| --- | --- | --- |\n| Lapis 2 | MAC sumber dan tujuan | Lalu lintas lapis 2 dengan banyak host |\n| Lapis 2 dan 3 | MAC dan IP | Umum dipakai antar switch dan router |\n| Lapis 3 dan 4 | IP dan port TCP/UDP | Sedikit host dengan banyak koneksi, misalnya server |\n\nContoh sederhana kebijakan lapis 2: ambil byte terakhir MAC sumber dan MAC tujuan, XOR-kan, lalu ambil sisa bagi jumlah anggota. MAC sumber berakhiran `0x0A` dan tujuan `0x03`: `0x0A XOR 0x03 = 0x09` (9), sisa bagi 2 adalah 1, jadi lewat anggota kedua (indeks 1). Implementasi sungguhan berbeda-beda antar perangkat, tetapi idenya sama.\n\nAkibat yang harus kamu pahami: bila semua lalu lintas berasal dari satu router ke satu server, kebijakan lapis 2 akan selalu memilih kabel yang sama karena MAC-nya tidak pernah berubah. Satu kabel penuh, kabel lain menganggur. Untuk kasus itu, kebijakan lapis 3 dan 4 lebih merata karena port TCP setiap koneksi berbeda.\n\n## Bonding di RouterOS 7\n\nDi RouterOS, link aggregation dibuat sebagai antarmuka **bonding**. Anggotanya ditulis di parameter `slaves`, dan mode LACP bernama `802.3ad`:\n\n```text\n/interface bonding add name=bond1 slaves=ether1,ether2 \\\n    mode=802.3ad transmit-hash-policy=layer-2-and-3\n/ip address add address=10.0.0.1/30 interface=bond1\n```\n\nBeberapa nilai yang perlu kamu tahu:\n\n- `transmit-hash-policy` bisa `layer-2` (bawaan), `layer-2-and-3`, `layer-3-and-4`, serta `encap-2-and-3` dan `encap-3-and-4` untuk lalu lintas yang dibungkus terowongan.\n- `lacp-rate` mengatur seberapa sering LACPDU dikirim: `30secs` (bawaan) atau `1sec` untuk deteksi kegagalan lebih cepat.\n- Setelah bonding dibuat, alamat IP, VLAN, atau keanggotaan bridge dipasang di `bond1`, **bukan** di `ether1` atau `ether2`, sama seperti prinsip bridge yang kamu pelajari di kelas MikroTik dasar.\n\nGaya vendor-netral (Cisco) untuk ujung switch-nya:\n\n```text\ninterface range GigabitEthernet0/1 - 2\n channel-group 1 mode active\ninterface Port-channel1\n switchport mode trunk\n```\n\n`mode active` berarti port ini aktif memulai LACP. Memasang active di ujung switch adalah pilihan aman, sebab grup tetap terbentuk selama ujung lainnya juga menjalankan LACP, entah active atau passive.\n\n## Kesalahan yang Sering Terjadi\n\n- **Hanya satu ujung yang dikonfigurasi.** Ujung lain melihat dua port terpisah ke perangkat yang sama, STP memblok salah satunya, atau lebih buruk, terjadi loop pada konfigurasi statik.\n- **Kecepatan anggota berbeda.** Satu port 100 Mb/s karena kabelnya rusak membuat port itu tidak bisa bergabung atau menurunkan kinerja grup.\n- **Mengharapkan satu unduhan lebih cepat.** Tes kecepatan satu koneksi hanya memakai satu anggota.\n\n## Rangkuman\n\n- Link aggregation menggabungkan beberapa link menjadi satu link logis, sehingga kapasitas naik dan STP tidak memblok.\n- LACP (802.3ad, kini 802.1AX) merundingkan anggota grup, lebih aman daripada agregasi statik.\n- Anggota harus sama kecepatan, duplex, dan pengaturan VLAN-nya, serta tersambung ke perangkat yang sama.\n- Beban dibagi per aliran memakai hash, jadi satu aliran tidak lebih cepat dari satu link.\n- RouterOS 7: `/interface bonding add slaves=... mode=802.3ad transmit-hash-policy=...`, alamat dipasang di antarmuka bonding.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Standar yang sekarang memuat LACP adalah...",
+     "code": "",
+     "options": [
+      "IEEE 802.1Q",
+      "IEEE 802.1w",
+      "IEEE 802.3af",
+      "IEEE 802.1AX"
+     ],
+     "answer": 3,
+     "explanation": "LACP awalnya di IEEE 802.3ad, lalu dipindahkan ke IEEE 802.1AX. 802.1Q adalah VLAN, 802.1w RSTP, 802.3af PoE."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dua link 1 Gb/s digabung dengan LACP. Satu unduhan lewat satu koneksi TCP berjalan maksimal sekitar...",
+     "code": "",
+     "options": [
+      "1 Gb/s, karena satu aliran lewat satu anggota",
+      "2 Gb/s, karena frame dibagi bergantian ke kedua anggota",
+      "500 Mb/s, karena kapasitas dibagi dua",
+      "4 Gb/s, karena dua arah full-duplex dijumlahkan"
+     ],
+     "answer": 0,
+     "explanation": "Pembagian beban dilakukan per aliran memakai hash agar urutan frame terjaga, jadi satu aliran hanya memakai satu anggota."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa kesalahan konfigurasi ini?",
+     "code": "/interface bonding add name=bond1 slaves=ether3,ether4 mode=802.3ad\n/ip address add address=10.9.9.1/30 interface=ether3",
+     "options": [
+      "Mode 802.3ad tidak ada di RouterOS",
+      "Alamat IP seharusnya dipasang di bond1",
+      "Bonding hanya boleh memakai ether1 dan ether2",
+      "Prefix /30 tidak bisa dipakai pada bonding"
+     ],
+     "answer": 1,
+     "explanation": "Setelah port menjadi anggota bonding, alamat IP dipasang di antarmuka bonding, bukan di anggotanya."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Pada LACP, bila kedua ujung disetel passive, grup tetap terbentuk.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Port passive hanya menjawab. Minimal satu ujung harus active agar negosiasi dimulai."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Hash pembagian beban bonding",
+     "prompt": "Tiru kebijakan hash lapis 2 yang sederhana.\n\n1. `pilihAnggota(macSumber, macTujuan, jumlahAnggota)`: ambil **byte terakhir** kedua MAC (dua digit heksadesimal terakhir), XOR-kan, lalu kembalikan sisa bagi `jumlahAnggota`. Hasilnya indeks anggota mulai 0.\n2. `hitungBeban(aliran, jumlahAnggota)`: `aliran` adalah array `{ src, dst }`. Kembalikan array sepanjang `jumlahAnggota` berisi jumlah aliran yang jatuh ke tiap anggota.\n\nContoh: byte terakhir `0A` dan `03`, `0x0A ^ 0x03 = 9`, dengan 2 anggota hasilnya `1`.",
+     "starter": {
+      "code": "function pilihAnggota(macSumber, macTujuan, jumlahAnggota) {\n  // tulis kode di sini\n}\n\nfunction hitungBeban(aliran, jumlahAnggota) {\n  // tulis kode di sini\n}\n"
+     },
+     "solution": {
+      "code": "function pilihAnggota(macSumber, macTujuan, jumlahAnggota) {\n  const akhir = (mac) => parseInt(mac.slice(-2), 16);\n  return (akhir(macSumber) ^ akhir(macTujuan)) % jumlahAnggota;\n}\n\nfunction hitungBeban(aliran, jumlahAnggota) {\n  const hasil = new Array(jumlahAnggota).fill(0);\n  for (const a of aliran) hasil[pilihAnggota(a.src, a.dst, jumlahAnggota)]++;\n  return hasil;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "0A XOR 03 dengan 2 anggota adalah 1",
+       "check": "pilihAnggota(\"00:00:00:00:00:0A\", \"00:00:00:00:00:03\", 2) === 1"
+      },
+      {
+       "name": "hasil sama untuk aliran yang sama",
+       "check": "pilihAnggota(\"AA:BB:CC:DD:EE:10\", \"AA:BB:CC:DD:EE:21\", 4) === pilihAnggota(\"AA:BB:CC:DD:EE:10\", \"AA:BB:CC:DD:EE:21\", 4)"
+      },
+      {
+       "name": "10 XOR 21 dengan 4 anggota adalah 1",
+       "check": "pilihAnggota(\"AA:BB:CC:DD:EE:10\", \"AA:BB:CC:DD:EE:21\", 4) === 1"
+      },
+      {
+       "name": "huruf kecil juga dibaca benar",
+       "check": "pilihAnggota(\"00:00:00:00:00:ff\", \"00:00:00:00:00:0f\", 3) === 0"
+      },
+      {
+       "name": "satu pasangan MAC membebani satu anggota saja",
+       "check": "hitungBeban([{ src: \"00:00:00:00:00:01\", dst: \"00:00:00:00:00:02\" }, { src: \"00:00:00:00:00:01\", dst: \"00:00:00:00:00:02\" }], 2).join() === \"0,2\""
+      },
+      {
+       "name": "beban terbagi untuk pasangan berbeda",
+       "check": "hitungBeban([{ src: \"00:00:00:00:00:01\", dst: \"00:00:00:00:00:02\" }, { src: \"00:00:00:00:00:01\", dst: \"00:00:00:00:00:03\" }], 2).join() === \"1,1\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "tabel-routing",
+   "title": "Tabel Routing dan Pemilihan Rute",
+   "est_minutes": 35,
+   "slide_from": 21,
+   "slide_to": 24,
+   "body": "## Tujuan\n\n- Menyebutkan isi sebuah entri tabel routing.\n- Menerapkan longest prefix match dengan hitungan biner.\n- Menjelaskan peran administrative distance dan nilainya untuk tiap sumber rute.\n- Membedakan administrative distance dan metric, serta urutan keputusan router.\n\n## Isi Tabel Routing\n\nDi kelas MikroTik dasar kamu sudah membaca `/ip route print` dan mengenal flag rute. Sekarang kita lihat tabel routing dari sudut pandang yang lebih umum, berlaku di vendor mana pun. Setiap entri memuat:\n\n- **Tujuan (prefix)**: jaringan yang dicakup, misalnya `10.2.0.0/16`.\n- **Next hop** (alamat router berikutnya) atau **antarmuka keluar**.\n- **Sumber rute**: terhubung langsung, statik, atau protokol dinamis seperti OSPF.\n- **Administrative distance (AD)**: tingkat kepercayaan terhadap sumber rute.\n- **Metric**: ukuran \"jarak\" menurut protokol yang mempelajarinya.\n\n```text\n[admin@R1] > /ip route print\n   DST-ADDRESS      GATEWAY       DISTANCE\nAs 0.0.0.0/0        203.0.113.1   1\nDAo 10.2.0.0/16     10.0.12.2     110\nDAc 10.0.12.0/30    ether1        0\n```\n\nHuruf `o` pada flag v7 menandai rute yang dipelajari dari OSPF. Router hanya melihat **alamat IP tujuan** sebuah paket untuk memilih rute. Alamat sumber tidak berpengaruh pada routing biasa (kecuali kamu memakai policy routing, yang di luar cakupan kelas ini).\n\n## Longest Prefix Match\n\nSatu alamat tujuan bisa cocok dengan beberapa rute sekaligus. Router memilih rute yang **prefix-nya paling panjang**, karena rute itu paling spesifik. Aturan ini disebut **longest prefix match**.\n\nSebuah rute `jaringan/n` cocok dengan alamat X bila **n bit pertama** X sama dengan n bit pertama jaringan. Cara mengujinya: AND-kan X dengan mask /n, lalu bandingkan hasilnya dengan alamat jaringan.\n\nContoh pertama, tujuan `10.1.2.77`:\n\n```text\n10.0.0.0/8      cocok, panjang 8\n10.1.0.0/16     cocok, panjang 16\n10.1.2.0/24     cocok, panjang 24  <- dipakai\n10.1.3.0/24     tidak cocok\n```\n\nContoh kedua yang memerlukan biner. Tujuan `172.16.45.200`, dengan tabel:\n\n| Rute | Cocok? | Alasan |\n| --- | --- | --- |\n| `0.0.0.0/0` | Ya | Mask 0 cocok dengan semua alamat |\n| `172.16.0.0/16` | Ya | Dua oktet pertama sama |\n| `172.16.32.0/19` | Ya | Oktet ketiga 45 = `00101101`, tiga bit pertamanya `001` sama dengan 32 = `00100000`. Rentangnya 172.16.32.0 sampai 172.16.63.255 |\n| `172.16.45.0/25` | Tidak | Oktet keempat 200 = `11001000`, bit pertamanya 1, sedangkan blok ini berisi 0 sampai 127 |\n| `172.16.45.128/25` | Ya | Blok 128 sampai 255 |\n\nYang cocok punya panjang 0, 16, 19, dan 25. Router memakai **`172.16.45.128/25`**.\n\nDua hal penting:\n\n1. Longest prefix match dikerjakan **sebelum** melihat AD dan metric. Rute `/25` dari RIP tetap menang atas rute `/16` statik, sebab keduanya bukan untuk prefix yang sama.\n2. `0.0.0.0/0` (default route) panjangnya 0, jadi hanya dipakai bila tidak ada rute lain yang cocok. Bila tidak ada rute yang cocok sama sekali dan tidak ada default route, paket **dibuang**, dan router biasanya mengirim ICMP Destination Unreachable ke pengirim.\n\n## Administrative Distance\n\nBagaimana bila dua sumber menawarkan **prefix yang persis sama**? Misalnya kamu menulis rute statik ke `10.2.0.0/16`, dan OSPF juga mempelajari `10.2.0.0/16`. Hanya satu yang boleh masuk tabel aktif. Router memilih sumber dengan **administrative distance terkecil**, karena angka kecil berarti lebih dipercaya. Di RouterOS, nilai ini disebut `distance`.\n\n| Sumber rute | AD umum |\n| --- | --- |\n| Terhubung langsung | 0 |\n| Statik | 1 |\n| eBGP | 20 |\n| OSPF | 110 |\n| RIP | 120 |\n| iBGP | 200 |\n\nAngka di atas adalah nilai bawaan Cisco, dan RouterOS memakai angka yang sama untuk sumber-sumber ini. Vendor lain bisa berbeda, jadi selalu cek dokumentasi perangkat. Cisco juga punya nilai untuk EIGRP (90 untuk rute internal) dan IS-IS (115).\n\nMengapa statik lebih dipercaya daripada OSPF? Karena rute statik ditulis sendiri oleh administrator, sehingga dianggap keputusan yang disengaja. Mengapa eBGP (20) lebih kecil dari iBGP (200)? Rute eBGP datang langsung dari AS tetangga, sedangkan iBGP diteruskan dari dalam AS sendiri dan di banyak desain dianggap cadangan bagi IGP.\n\nAD **tidak dibawa** ke router lain. Ia hanya berlaku di router lokal untuk memilih antar sumber. Kamu juga bisa mengubahnya per rute, dan itulah dasar floating static route di bab berikutnya.\n\n## Metric\n\nBila **satu protokol** menemukan beberapa jalur ke prefix yang sama, protokol itu memilih memakai **metric**-nya sendiri:\n\n- **RIP**: jumlah hop (berapa router dilewati).\n- **OSPF**: cost, dihitung dari bandwidth antarmuka.\n- **EIGRP**: gabungan bandwidth dan delay.\n- **BGP**: tidak satu angka, melainkan serangkaian atribut jalur seperti panjang AS_PATH.\n\nMetric antar protokol **tidak bisa dibandingkan**. Hop RIP bernilai 3 tidak \"lebih kecil\" daripada cost OSPF 20; keduanya satuan yang berbeda. Itulah sebabnya AD diperlukan sebagai wasit antar protokol.\n\nBila dua jalur punya metric sama persis, banyak router memasang keduanya dan membagi lalu lintas di antaranya. Ini disebut **ECMP** (Equal-Cost Multi-Path).\n\n## Urutan Keputusan\n\nRangkum seluruh bab ini menjadi satu urutan:\n\n1. Untuk tiap prefix yang ditawarkan beberapa sumber, pilih **AD terkecil** untuk masuk tabel aktif.\n2. Bila satu protokol punya beberapa jalur ke prefix itu, pilih **metric terkecil** (atau pakai ECMP bila sama).\n3. Saat paket datang, cari semua rute aktif yang cocok dan pakai **prefix terpanjang**.\n\nLangkah 1 dan 2 terjadi saat tabel dibangun. Langkah 3 terjadi untuk setiap paket. Di bab latihan, kamu akan menulis fungsi longest prefix match sendiri.\n\n## Rangkuman\n\n- Entri tabel routing berisi prefix, next hop atau antarmuka, sumber, AD, dan metric.\n- Longest prefix match: dari semua rute yang cocok, pakai yang prefix-nya paling panjang.\n- AD memilih antar sumber untuk prefix yang sama: terhubung 0, statik 1, eBGP 20, OSPF 110, RIP 120, iBGP 200.\n- Metric memilih antar jalur dalam satu protokol dan tidak bisa dibandingkan antar protokol.\n- Tanpa rute yang cocok dan tanpa default route, paket dibuang.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tujuan 10.20.30.40. Tabel berisi 10.0.0.0/8, 10.20.0.0/16, 10.20.30.0/24, dan 0.0.0.0/0. Rute mana yang dipakai?",
+     "code": "",
+     "options": [
+      "10.0.0.0/8",
+      "10.20.0.0/16",
+      "0.0.0.0/0",
+      "10.20.30.0/24"
+     ],
+     "answer": 3,
+     "explanation": "Keempatnya cocok, dan yang prefix-nya paling panjang adalah /24."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Rute statik ke 10.5.0.0/16 dan rute OSPF ke 10.5.0.0/16 sama-sama ada. Dengan nilai bawaan, mana yang aktif?",
+     "code": "",
+     "options": [
+      "Rute statik, karena AD 1 lebih kecil dari 110",
+      "Rute OSPF, karena protokol dinamis selalu lebih diutamakan router",
+      "Keduanya dipakai bergantian per paket",
+      "Rute dengan metric terbesar"
+     ],
+     "answer": 0,
+     "explanation": "Untuk prefix yang sama, AD terkecil menang. Statik 1, OSPF 110."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Rentang alamat yang dicakup 172.16.32.0/19 adalah...",
+     "code": "",
+     "options": [
+      "172.16.32.0 - 172.16.63.255",
+      "172.16.32.0 - 172.16.32.255",
+      "172.16.0.0 - 172.16.31.255",
+      "172.16.32.0 - 172.16.47.255"
+     ],
+     "answer": 0,
+     "explanation": "/19 menyisakan 5 bit host di oktet ketiga, jadi bloknya 32 alamat oktet ketiga: 32 sampai 63."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Metric RIP dan cost OSPF bisa dibandingkan langsung untuk memilih rute terbaik.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Metric antar protokol berbeda satuan. Antar protokol dipakai administrative distance."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Longest prefix match",
+     "prompt": "Tulis dua fungsi. Fungsi bantu `ipKeAngka(ip)` sudah tersedia.\n\n1. `cocok(ip, prefix)`: `true` bila alamat `ip` termasuk jaringan `prefix` (misalnya `\"10.1.0.0/16\"`). Prefix `/0` cocok dengan semua alamat.\n2. `cariRute(tabel, ip)`: `tabel` adalah array `{ prefix, gateway }`. Kembalikan objek rute yang cocok dengan prefix **terpanjang**, atau `null` bila tidak ada yang cocok.\n\nPetunjuk: mask = `n === 0 ? 0 : (0xFFFFFFFF << (32 - n)) >>> 0`, dan akhiri operasi bit dengan `>>> 0`.",
+     "starter": {
+      "code": "function cocok(ip, prefix) {\n  // tulis kode di sini\n  return false;\n}\n\nfunction cariRute(tabel, ip) {\n  // tulis kode di sini\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function cocok(ip, prefix) {\n  const [net, p] = prefix.split(\"/\");\n  const n = Number(p);\n  const mask = n === 0 ? 0 : (0xFFFFFFFF << (32 - n)) >>> 0;\n  return ((ipKeAngka(ip) & mask) >>> 0) === ((ipKeAngka(net) & mask) >>> 0);\n}\n\nfunction cariRute(tabel, ip) {\n  let terbaik = null;\n  let panjang = -1;\n  for (const r of tabel) {\n    const n = Number(r.prefix.split(\"/\")[1]);\n    if (cocok(ip, r.prefix) && n > panjang) {\n      terbaik = r;\n      panjang = n;\n    }\n  }\n  return terbaik;\n}\n"
+     },
+     "setup": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\nconst tabel = [\n  { prefix: \"0.0.0.0/0\", gateway: \"203.0.113.1\" },\n  { prefix: \"172.16.0.0/16\", gateway: \"10.0.0.1\" },\n  { prefix: \"172.16.32.0/19\", gateway: \"10.0.0.2\" },\n  { prefix: \"172.16.45.0/25\", gateway: \"10.0.0.3\" },\n  { prefix: \"172.16.45.128/25\", gateway: \"10.0.0.4\" },\n];",
+     "tests": [
+      {
+       "name": "cocok dengan prefix /16",
+       "check": "cocok(\"172.16.200.1\", \"172.16.0.0/16\") === true && cocok(\"172.17.0.1\", \"172.16.0.0/16\") === false"
+      },
+      {
+       "name": "/0 cocok dengan semua alamat",
+       "check": "cocok(\"8.8.8.8\", \"0.0.0.0/0\") === true"
+      },
+      {
+       "name": "172.16.45.200 memakai 172.16.45.128/25",
+       "check": "cariRute(tabel, \"172.16.45.200\").gateway === \"10.0.0.4\""
+      },
+      {
+       "name": "172.16.50.1 memakai 172.16.32.0/19",
+       "check": "cariRute(tabel, \"172.16.50.1\").gateway === \"10.0.0.2\""
+      },
+      {
+       "name": "alamat di luar 172.16 memakai default route",
+       "check": "cariRute(tabel, \"8.8.8.8\").gateway === \"203.0.113.1\""
+      },
+      {
+       "name": "tanpa default route dan tanpa yang cocok hasilnya null",
+       "check": "cariRute(tabel.slice(1), \"8.8.8.8\") === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "routing-statik-lanjutan",
+   "title": "Routing Statik, Default Route, dan Floating Route",
+   "est_minutes": 35,
+   "slide_from": 25,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Menyusun rute statik untuk jaringan dengan tiga router, termasuk rute balik.\n- Memakai default route pada router cabang dan meringkas beberapa prefix menjadi satu rute.\n- Membuat floating static route sebagai cadangan rute statik maupun rute dinamis.\n- Mengenali kapan routing statik tidak lagi praktis.\n\n## Dari Satu Router ke Banyak Router\n\nDi kelas MikroTik dasar kamu sudah menambah rute statik dan rute cadangan dengan `distance` pada satu router. Di bab ini kita naikkan skalanya: beberapa router yang masing-masing hanya tahu jaringan yang terhubung langsung dengannya.\n\nTopologi berantai: LAN-A di belakang R1, LAN-C di belakang R3, dan R2 di tengah.\n\n```text\nLAN-A 192.168.1.0/24\n   |\n  R1 ==10.0.12.0/30== R2 ==10.0.23.0/30== R3\n                                            |\n                                 LAN-C 192.168.3.0/24\n```\n\nAlamat link: R1 `10.0.12.1`, R2 `10.0.12.2` dan `10.0.23.1`, R3 `10.0.23.2`. Sebelum ada rute statik, setiap router hanya punya rute terhubung. R1 tidak tahu LAN-C ada, dan R3 tidak tahu LAN-A ada.\n\nRute yang dibutuhkan agar LAN-A dan LAN-C saling menjangkau:\n\n| Router | Tujuan | Next hop |\n| --- | --- | --- |\n| R1 | 192.168.3.0/24 | 10.0.12.2 |\n| R2 | 192.168.1.0/24 | 10.0.12.1 |\n| R2 | 192.168.3.0/24 | 10.0.23.2 |\n| R3 | 192.168.1.0/24 | 10.0.23.1 |\n\nEmpat rute untuk tiga router. Perhatikan bahwa R2 membutuhkan rute ke **dua arah**, dan R3 membutuhkan **rute balik** ke LAN-A. Tanpa rute balik di R3, ping dari LAN-A sampai ke LAN-C, tetapi balasannya tidak tahu jalan pulang. Gejalanya di PC hanya \"Request timed out\", sehingga mudah dikira paket tidak pernah sampai.\n\nAda satu jebakan lagi: bila kamu ping dari R1 sendiri ke LAN-C tanpa menentukan alamat sumber, paket bersumber `10.0.12.1`. R3 tidak punya rute ke `10.0.12.0/30`, jadi balasannya hilang. Solusinya menambah rute ke link itu juga, atau menguji dari host di LAN.\n\n### Next hop dan antarmuka keluar\n\nUntuk rute statik biasa, next hop harus berada di **subnet yang terhubung langsung**. R1 tidak bisa memakai next hop `10.0.23.2`, sebab R1 tidak punya alamat di `10.0.23.0/30` dan tidak tahu cara mencapainya. (Ada juga rute rekursif, yaitu next hop yang dicari lewat rute lain, tetapi itu di luar cakupan bab ini.) Pada link titik-ke-titik, kamu juga bisa menulis antarmuka keluar sebagai gateway. Pada segmen Ethernet dengan banyak perangkat, tulis alamat next hop agar router tahu kepada siapa paket diserahkan.\n\n## Default Route dan Ringkasan\n\nBayangkan R3 adalah router cabang yang hanya punya satu jalur keluar, yaitu ke R2. Daripada menulis rute untuk setiap jaringan di kantor pusat, R3 cukup punya **satu default route**:\n\n```text\n/ip route add dst-address=0.0.0.0/0 gateway=10.0.23.1\n```\n\nJaringan dengan satu pintu keluar seperti ini disebut **stub network**, dan default route adalah cara paling sederhana untuk mengaturnya.\n\nSebaliknya, R1 di kantor pusat mungkin harus menjangkau empat LAN cabang: `192.168.0.0/24`, `192.168.1.0/24`, `192.168.2.0/24`, dan `192.168.3.0/24`, semuanya lewat R2. Daripada empat rute, keempatnya bisa **diringkas (summarize)** menjadi satu:\n\n```text\nOktet ketiga dalam biner:\n0 = 000000 00\n1 = 000000 01\n2 = 000000 10\n3 = 000000 11\n    ^^^^^^ enam bit sama -> 16 + 6 = /22\nRingkasan: 192.168.0.0/22\n```\n\nEnam bit pertama oktet ketiga sama pada keempatnya, ditambah 16 bit dari dua oktet pertama, menjadi prefix /22. Syaratnya, blok-blok itu harus **berurutan dan sejajar** dengan batas ringkasan. Rentang `192.168.1.0` sampai `192.168.4.0` tidak bisa diringkas menjadi satu /22, karena /22 selalu dimulai pada kelipatan 4 di oktet ketiga (0, 4, 8, ...). Ringkasan yang terlalu lebar juga berbahaya, karena bisa ikut menangkap jaringan yang sebenarnya ada di tempat lain.\n\n## Floating Static Route\n\nRute cadangan dengan distance lebih besar sudah kamu kenal. Istilah resminya **floating static route**: rute statik yang \"mengambang\" di belakang rute utama karena AD-nya lebih besar. Ia tidak dipakai selama rute utama ada di tabel aktif, dan otomatis naik bila rute utama hilang.\n\nMisalnya R1 punya link kedua ke R3 lewat `10.0.13.0/30` sebagai jalur cadangan ke `10.2.0.0/16`:\n\n```text\n/ip route add dst-address=10.2.0.0/16 gateway=10.0.12.2\n/ip route add dst-address=10.2.0.0/16 gateway=10.0.13.2 distance=5\n```\n\nYang membuat konsep ini makin berguna adalah kombinasinya dengan routing dinamis. Bila `10.2.0.0/16` dipelajari lewat OSPF (AD 110) dan kamu ingin rute statik hanya menjadi cadangan saat OSPF gagal, AD rute statik itu harus **lebih besar dari 110**, misalnya 120 atau 200. Bila kamu lupa dan membiarkan distance 1, rute statik justru mengalahkan OSPF dan jalur dinamis tidak pernah dipakai.\n\n```text\n/ip route add dst-address=10.2.0.0/16 gateway=10.0.13.2 distance=200\n```\n\nIngat batasan dari kelas sebelumnya: rute statik hanya dinonaktifkan bila router tahu next hop-nya tidak terjangkau. Bila link fisik tetap menyala tetapi router di seberang mati, rute utama yang statik tetap terlihat aktif. Pemeriksaan gateway (`check-gateway`) atau protokol dinamis menyelesaikan masalah itu.\n\n## Kapan Statik Tidak Lagi Cukup\n\nRouting statik cocok untuk jaringan kecil yang jarang berubah, router cabang dengan satu jalur keluar, dan rute khusus yang harus tetap seperti yang kamu tulis. Kelebihannya: tidak memakai CPU dan bandwidth untuk bertukar informasi, dan perilakunya mudah ditebak.\n\nMasalah muncul ketika jaringan tumbuh. Dengan n router berantai, setiap router baru membuat kamu menyunting banyak router lain. Hitung saja: pada topologi di atas, menambah LAN baru di belakang R3 berarti menambah rute di R1 dan R2. Satu salah ketik di satu router menciptakan lubang yang sulit dicari. Statik juga tidak tahu bila ada link putus di tempat lain, sehingga lalu lintas terus dikirim ke jalur mati. Untuk itulah ada routing dinamis, topik bab berikutnya.\n\n## Latihan di Simulator\n\nRouter R1 sudah punya alamat di `ether1` (`10.0.12.1/30`, ke R2) dan `ether3` (`10.0.13.1/30`, jalur cadangan). Tambahkan rute utama, floating route, dan satu rute ringkasan sesuai petunjuk latihan, lalu periksa dengan `/ip route print`.\n\n## Rangkuman\n\n- Setiap router butuh rute ke jaringan yang tidak terhubung langsung, dan router seberang butuh rute balik.\n- Next hop rute statik biasa harus berada di subnet yang terhubung langsung dengan router.\n- Router stub cukup memakai default route. Prefix yang berurutan dan sejajar bisa diringkas, misalnya empat /24 menjadi satu /22.\n- Floating static route adalah rute statik dengan AD lebih besar dari rute utama, dan harus di atas 110 bila menjadi cadangan OSPF.\n- Routing statik tidak tahu kegagalan di tempat lain dan sulit dirawat saat jaringan membesar.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "R1 punya rute ke LAN-C, tetapi R3 (router LAN-C) tidak punya rute ke LAN-A. Apa gejalanya saat PC di LAN-A ping ke LAN-C?",
+     "code": "",
+     "options": [
+      "Ping berhasil karena satu arah sudah cukup",
+      "R1 menolak mengirim paket ke R2",
+      "Paket sampai tetapi balasan tidak kembali, ping timeout",
+      "Switch memblok port karena STP"
+     ],
+     "answer": 2,
+     "explanation": "Routing harus dua arah. Tanpa rute balik di R3, balasan tidak tahu jalan pulang."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Jaringan 10.8.0.0/24, 10.8.1.0/24, 10.8.2.0/24, dan 10.8.3.0/24 diringkas menjadi...",
+     "code": "",
+     "options": [
+      "10.8.0.0/16 (seluruh 10.8)",
+      "10.8.0.0/22",
+      "10.8.0.0/23",
+      "10.8.0.0/21"
+     ],
+     "answer": 1,
+     "explanation": "Empat /24 berurutan mulai dari kelipatan 4 diringkas menjadi /22. /23 hanya mencakup dua, /21 mencakup delapan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Rute utama ke 10.2.0.0/16 berasal dari OSPF. Distance mana yang tepat untuk rute statik cadangannya?",
+     "code": "",
+     "options": [
+      "1",
+      "20",
+      "110, sama dengan OSPF",
+      "200"
+     ],
+     "answer": 3,
+     "explanation": "Floating route harus punya AD lebih besar dari 110 agar hanya dipakai saat rute OSPF hilang."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Router stub yang hanya punya satu jalur keluar cukup memakai satu default route.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Semua tujuan yang tidak terhubung langsung pasti lewat jalur yang sama, jadi 0.0.0.0/0 sudah cukup."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "mikrotik",
+     "title": "Rute utama, floating, dan ringkasan",
+     "prompt": "Router R1 sudah punya alamat `10.0.12.1/30` di `ether1` (ke R2) dan `10.0.13.1/30` di `ether3` (jalur cadangan ke R3). Tulis perintah `/ip route add` untuk:\n\n- Rute utama ke `192.168.3.0/24` lewat `10.0.12.2` (distance bawaan).\n- Floating static route ke `192.168.3.0/24` lewat `10.0.13.2` dengan `distance=5`.\n- Satu rute ringkasan untuk empat LAN cabang `172.16.0.0/24` sampai `172.16.3.0/24` lewat `10.0.12.2`.\n\nPeriksa dengan `/ip route print`: rute cadangan tampil tanpa flag `A`. Lalu klik **Periksa**.",
+     "starter": {
+      "code": "# Rute utama ke 192.168.3.0/24 lewat 10.0.12.2\n# Floating route ke 192.168.3.0/24 lewat 10.0.13.2, distance 5\n# Ringkasan empat LAN cabang 172.16.0.0/24 - 172.16.3.0/24 lewat 10.0.12.2\n"
+     },
+     "solution": {
+      "code": "/ip route add dst-address=192.168.3.0/24 gateway=10.0.12.2\n/ip route add dst-address=192.168.3.0/24 gateway=10.0.13.2 distance=5\n/ip route add dst-address=172.16.0.0/22 gateway=10.0.12.2\n"
+     },
+     "setup": "var awal = { addresses: [{ address: \"10.0.12.1/30\", network: \"10.0.12.0\", interface: \"ether1\" }, { address: \"10.0.13.1/30\", network: \"10.0.13.0\", interface: \"ether3\" }] };",
+     "tests": [
+      {
+       "name": "rute utama ke 192.168.3.0/24 lewat 10.0.12.2 distance 1",
+       "check": "router.routes.some((r) => r.dstAddress === \"192.168.3.0/24\" && r.gateway === \"10.0.12.2\" && r.distance === 1)"
+      },
+      {
+       "name": "floating route lewat 10.0.13.2 distance 5",
+       "check": "router.routes.some((r) => r.dstAddress === \"192.168.3.0/24\" && r.gateway === \"10.0.13.2\" && r.distance === 5)"
+      },
+      {
+       "name": "ringkasan 172.16.0.0/22 lewat 10.0.12.2",
+       "check": "router.routes.some((r) => r.dstAddress === \"172.16.0.0/22\" && r.gateway === \"10.0.12.2\")"
+      },
+      {
+       "name": "tidak ada empat rute /24 terpisah ke cabang",
+       "check": "!router.routes.some((r) => r.dstAddress.startsWith(\"172.16.\") && r.dstAddress.endsWith(\"/24\"))"
+      },
+      {
+       "name": "tepat tiga rute statik",
+       "check": "router.routes.length === 3"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "routing-dinamis-dan-rip",
+   "title": "Routing Dinamis dan RIP",
+   "est_minutes": 30,
+   "slide_from": 28,
+   "slide_to": 30,
+   "body": "## Tujuan\n\n- Menjelaskan alasan memakai routing dinamis dan arti konvergensi.\n- Membedakan IGP dan EGP, serta distance vector dan link state.\n- Menjelaskan cara kerja RIP: hop count, batas 15 hop, update berkala, dan split horizon.\n- Mensimulasikan pembaruan tabel distance vector dengan JavaScript.\n\n## Mengapa Routing Dinamis?\n\nBab sebelumnya menutup dengan dua kelemahan routing statik: sulit dirawat dan tidak tahu kegagalan di tempat lain. **Routing dinamis** menyelesaikan keduanya dengan membiarkan router **saling bertukar informasi rute** secara otomatis. Saat LAN baru ditambahkan, cukup router terdekat yang diatur, lalu router lain mengetahuinya dari protokol. Saat link putus, router yang menyadarinya mengabari yang lain, dan semuanya menghitung ulang jalur.\n\nProses sampai semua router punya gambaran yang sama dan benar setelah perubahan disebut **konvergensi**. Waktu konvergensi adalah ukuran penting: selama belum konvergen, sebagian paket bisa tersesat atau berputar.\n\nProtokol routing dibagi berdasarkan wilayah kerjanya:\n\n- **IGP (Interior Gateway Protocol)** bekerja **di dalam satu organisasi** atau satu autonomous system. Contoh: RIP, OSPF, IS-IS, EIGRP.\n- **EGP (Exterior Gateway Protocol)** bekerja **antar organisasi**. Saat ini praktis hanya satu yang dipakai: **BGP**, yang dibahas di bab terakhir.\n\nIGP juga dibedakan menurut cara berpikirnya: **distance vector** atau **link state**.\n\n## Distance Vector: Percaya Kata Tetangga\n\nRouter distance vector mengirim **tabel rutenya** (atau ringkasannya) ke **tetangga langsung**. Isinya kira-kira: \"aku bisa mencapai jaringan X dengan jarak sekian\". Tetangga menambahkan jarak ke router pengirim, lalu membandingkan dengan yang sudah ia punya. Bila lebih baik, ia memakainya dan meneruskan kabar itu ke tetangga-tetangganya.\n\nRouter tidak pernah melihat peta jaringan secara utuh. Ia hanya tahu **arah** (vector, yaitu tetangga mana) dan **jarak** (distance). Karena itu distance vector sering dijuluki \"routing by rumor\": router percaya saja kata tetangganya. Dasar matematikanya adalah algoritma **Bellman-Ford**.\n\nContoh: R1 terhubung ke LAN `192.168.1.0/24` (hop 0). R1 mengiklankan \"192.168.1.0/24, 0 hop\" ke R2. R2 menyimpan \"192.168.1.0/24 lewat R1, 1 hop\" dan mengiklankan \"1 hop\" ke R3. R3 menyimpan \"lewat R2, 2 hop\".\n\n### Masalah count to infinity\n\nMisalkan LAN di R1 mati. R1 menghapus rutenya. Tetapi sebelum R1 sempat mengabari, R2 mengiklankan ke R1 \"aku bisa ke 192.168.1.0/24 dengan 1 hop\". R1 percaya dan menyimpan \"lewat R2, 2 hop\". R2 lalu mendengar R1 berkata 2 hop, dan menaikkan miliknya menjadi 3. Angkanya terus naik bergantian, dan paket untuk LAN itu berputar di antara R1 dan R2. Inilah **count to infinity**.\n\nPenangkalnya:\n\n- **Batas maksimum**: RIP menganggap 16 hop sebagai tak terhingga, sehingga hitungan berhenti di sana.\n- **Split horizon**: jangan mengiklankan sebuah rute kembali ke tetangga tempat rute itu dipelajari. R2 tidak akan mengiklankan rute LAN R1 kembali ke R1.\n- **Route poisoning**: router yang kehilangan rute justru mengiklankannya dengan metric tak terhingga (16), sehingga tetangga segera tahu rute itu mati. **Poison reverse** mengiklankan rute bermetric 16 kembali ke asalnya sebagai penegasan.\n- **Hold-down timer**: selama beberapa waktu setelah rute dinyatakan mati, kabar yang lebih buruk tentang rute itu diabaikan agar informasi lama tidak menghidupkannya lagi.\n\n## Link State: Setiap Router Punya Peta\n\nRouter link state bekerja berbeda. Setiap router mengumumkan **keadaan link-nya sendiri** (tetangga siapa, cost berapa) dalam pesan yang di OSPF disebut **LSA** (Link State Advertisement). Pesan itu disebarkan (flooding) ke **semua router di area**, bukan hanya ke tetangga. Hasilnya, setiap router menyimpan basis data yang sama, **LSDB**, yang pada dasarnya adalah peta lengkap jaringan.\n\nDari peta itu, setiap router menghitung sendiri jalur terpendek ke setiap tujuan memakai algoritma **SPF** (Shortest Path First) karya Dijkstra, dengan dirinya sebagai akar.\n\n| | Distance vector | Link state |\n| --- | --- | --- |\n| Yang dikirim | Tabel rute ke tetangga | Keadaan link sendiri ke seluruh area |\n| Pandangan router | Hanya arah dan jarak | Peta lengkap area |\n| Algoritma | Bellman-Ford | Dijkstra (SPF) |\n| Konvergensi | Lambat, rawan loop sementara | Cepat |\n| Kebutuhan CPU dan RAM | Kecil | Lebih besar |\n| Contoh | RIP | OSPF, IS-IS |\n\nProtokol link state tidak mengirim update berkala seluruh tabel. Ia mengirim hello kecil untuk menjaga hubungan dengan tetangga, dan LSA hanya saat ada perubahan (ditambah penyegaran berkala yang jarang).\n\n## RIP Sekilas\n\n**RIP (Routing Information Protocol)** adalah IGP distance vector tertua yang masih sering muncul di materi sekolah dan ujian. Sifat-sifatnya:\n\n- **Metric: jumlah hop.** Jalur lewat 2 router selalu dianggap lebih baik daripada lewat 3 router, walaupun jalur 2 router itu memakai link 10 Mb/s dan jalur 3 router memakai link 1 Gb/s. Ini kelemahan besar RIP.\n- **Maksimum 15 hop.** Hop 16 berarti tidak terjangkau. Jadi RIP hanya cocok untuk jaringan kecil.\n- **Update berkala tiap 30 detik**, berisi seluruh tabel, lewat UDP port 520.\n- **RIPv1** bersifat classful (tidak membawa subnet mask) dan memakai broadcast. **RIPv2** membawa subnet mask (classless, mendukung VLSM), mendukung autentikasi, dan memakai multicast **224.0.0.9**. Untuk IPv6 ada **RIPng**.\n- AD bawaan RIP adalah **120**.\n\nGaya vendor-netral untuk menyalakan RIPv2:\n\n```text\nrouter rip\n version 2\n network 10.0.0.0\n network 192.168.1.0\n no auto-summary\n```\n\nDi RouterOS 7, RIP juga tersedia di menu `/routing rip`, tetapi dalam praktik nyata, jaringan modern hampir selalu memilih OSPF sebagai IGP. RIP tetap berguna untuk memahami cara kerja distance vector dan masalah yang ia timbulkan.\n\n## Latihan\n\nDi latihan bab ini kamu menulis fungsi yang meniru satu langkah RIP: menerima iklan dari tetangga, menambah satu hop, membatasi di 16, dan memperbarui tabel. Aturan yang perlu diingat: rute baru dipakai bila lebih pendek, dan kabar dari tetangga yang **sudah menjadi next hop** selalu dipercaya walaupun lebih buruk, sebab dialah sumber rute itu.\n\n## Rangkuman\n\n- Routing dinamis membuat router saling bertukar rute dan menyesuaikan diri saat topologi berubah. Konvergensi adalah saat semua router kembali sepakat.\n- IGP bekerja di dalam satu organisasi, BGP bekerja antar organisasi.\n- Distance vector mengirim tabel ke tetangga dan rawan count to infinity. Penangkalnya batas hop, split horizon, route poisoning, dan hold-down.\n- Link state menyebarkan keadaan link ke seluruh area, lalu setiap router menghitung SPF dari peta yang sama.\n- RIP memakai hop count dengan batas 15, update tiap 30 detik, AD 120, dan RIPv2 memakai multicast 224.0.0.9.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa hop yang dianggap tidak terjangkau (tak terhingga) pada RIP?",
+     "code": "",
+     "options": [
+      "15",
+      "16",
+      "255",
+      "30"
+     ],
+     "answer": 1,
+     "explanation": "RIP maksimal 15 hop. Metric 16 berarti tidak terjangkau."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Algoritma yang dipakai protokol link state untuk menghitung jalur terpendek adalah...",
+     "code": "",
+     "options": [
+      "Dijkstra (SPF)",
+      "Bellman-Ford",
+      "Spanning Tree",
+      "Round robin berbobot"
+     ],
+     "answer": 0,
+     "explanation": "Link state memakai SPF karya Dijkstra. Bellman-Ford dipakai distance vector."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Aturan 'jangan mengiklankan rute kembali ke tetangga asal rute itu' disebut...",
+     "code": "",
+     "options": [
+      "Route poisoning",
+      "Hold-down",
+      "Split horizon",
+      "Longest prefix match"
+     ],
+     "answer": 2,
+     "explanation": "Split horizon mencegah rute dipantulkan kembali ke asalnya, salah satu penangkal count to infinity."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "RIPv2 membawa subnet mask di dalam update-nya.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "RIPv2 bersifat classless sehingga mendukung VLSM. RIPv1 tidak membawa mask."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Satu langkah update RIP",
+     "prompt": "Tulis `perbaruiTabel(tabel, tetangga, iklan)` yang meniru router RIP menerima update.\n\n- `tabel`: objek `{ prefix: { hop, via } }`. Rute terhubung ditulis `{ hop: 0, via: \"terhubung\" }`.\n- `tetangga`: nama router pengirim, misalnya `\"R2\"`.\n- `iklan`: objek `{ prefix: hop }` dari tetangga.\n\nUntuk setiap prefix di `iklan`, hitung `hopBaru = min(hop + 1, 16)`. Lalu:\n\n- Prefix belum ada di tabel: tambahkan `{ hop: hopBaru, via: tetangga }`, **kecuali** `hopBaru` 16 (tak terjangkau).\n- Prefix sudah ada dan `via` sama dengan `tetangga`: **selalu** perbarui hop-nya (walau lebih buruk), karena dialah sumber rute itu.\n- Prefix ada lewat router lain: ganti hanya bila `hopBaru` lebih kecil.\n\nUbah `tabel` langsung dan kembalikan `tabel`.",
+     "starter": {
+      "code": "function perbaruiTabel(tabel, tetangga, iklan) {\n  // tulis kode di sini\n  return tabel;\n}\n"
+     },
+     "solution": {
+      "code": "function perbaruiTabel(tabel, tetangga, iklan) {\n  for (const prefix of Object.keys(iklan)) {\n    const hopBaru = Math.min(iklan[prefix] + 1, 16);\n    const lama = tabel[prefix];\n    if (!lama) {\n      if (hopBaru < 16) tabel[prefix] = { hop: hopBaru, via: tetangga };\n    } else if (lama.via === tetangga || hopBaru < lama.hop) {\n      tabel[prefix] = { hop: hopBaru, via: tetangga };\n    }\n  }\n  return tabel;\n}\n"
+     },
+     "setup": "const awal = () => ({ \"192.168.1.0/24\": { hop: 0, via: \"terhubung\" }, \"10.9.0.0/16\": { hop: 3, via: \"R3\" } });",
+     "tests": [
+      {
+       "name": "prefix baru ditambah dengan hop + 1",
+       "check": "perbaruiTabel(awal(), \"R2\", { \"10.2.0.0/16\": 1 })[\"10.2.0.0/16\"].hop === 2"
+      },
+      {
+       "name": "jalur lebih pendek lewat tetangga lain menggantikan",
+       "check": "(() => { const t = perbaruiTabel(awal(), \"R2\", { \"10.9.0.0/16\": 1 }); return t[\"10.9.0.0/16\"].hop === 2 && t[\"10.9.0.0/16\"].via === \"R2\"; })()"
+      },
+      {
+       "name": "jalur lebih panjang lewat tetangga lain diabaikan",
+       "check": "perbaruiTabel(awal(), \"R2\", { \"10.9.0.0/16\": 5 })[\"10.9.0.0/16\"].via === \"R3\""
+      },
+      {
+       "name": "kabar dari next hop sendiri selalu dipercaya",
+       "check": "perbaruiTabel(awal(), \"R3\", { \"10.9.0.0/16\": 7 })[\"10.9.0.0/16\"].hop === 8"
+      },
+      {
+       "name": "hop dibatasi 16 dan prefix baru 16 tidak ditambah",
+       "check": "(() => { const t = perbaruiTabel(awal(), \"R3\", { \"10.9.0.0/16\": 15, \"10.7.0.0/16\": 15 }); return t[\"10.9.0.0/16\"].hop === 16 && !(\"10.7.0.0/16\" in t); })()"
+      },
+      {
+       "name": "rute terhubung tidak tergeser",
+       "check": "perbaruiTabel(awal(), \"R2\", { \"192.168.1.0/24\": 0 })[\"192.168.1.0/24\"].via === \"terhubung\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "ospf",
+   "title": "OSPF",
+   "est_minutes": 45,
+   "slide_from": 31,
+   "slide_to": 35,
+   "body": "## Tujuan\n\n- Menjelaskan router ID, area 0, dan syarat terbentuknya neighbor OSPF.\n- Menghitung cost OSPF dari reference bandwidth dan menjumlahkan cost sebuah jalur.\n- Menjelaskan pemilihan DR dan BDR pada segmen broadcast.\n- Menulis konfigurasi OSPF di RouterOS 7 dan memeriksa hasilnya.\n\n## Mengenal OSPF\n\n**OSPF (Open Shortest Path First)** adalah IGP link state yang paling banyak dipakai di jaringan perusahaan, kampus, dan ISP. Versi untuk IPv4 adalah **OSPFv2** (RFC 2328), dan untuk IPv6 adalah **OSPFv3**. OSPF berjalan langsung di atas IP dengan **nomor protokol 89**, tidak memakai TCP atau UDP. AD bawaannya **110**.\n\n### Router ID\n\nSetiap router OSPF punya **router ID**: angka 32 bit yang ditulis seperti alamat IPv4, misalnya `1.1.1.1`. Router ID harus **unik** di seluruh domain OSPF, karena dipakai untuk mengenali siapa pembuat setiap LSA. Dua router dengan router ID sama membuat peta jaringan kacau.\n\nBila tidak diatur, router memilih sendiri dari alamat IP yang ia punya. Pada Cisco urutannya: router ID yang ditulis manual, lalu alamat loopback tertinggi, lalu alamat antarmuka aktif tertinggi. RouterOS juga mengambil salah satu alamat IP router bila router ID tidak diatur. Masalahnya, router ID otomatis bisa berubah saat alamat diubah. Karena itu **atur router ID secara manual**, misalnya sama dengan alamat loopback router.\n\n### Area\n\nOSPF membagi jaringan besar menjadi **area** agar peta yang harus disimpan setiap router tetap kecil. Semua router dalam satu area memiliki **LSDB yang identik**. Aturan utamanya:\n\n- **Area 0 (backbone)** wajib ada, ditulis `0` atau `0.0.0.0`.\n- Area lain harus **terhubung ke area 0**. Router yang berada di area 0 dan area lain sekaligus disebut **ABR** (Area Border Router). Router yang membawa rute dari luar OSPF (misalnya rute statik atau BGP) disebut **ASBR**.\n- Untuk jaringan sekolah atau kantor kecil, **cukup satu area, yaitu area 0**.\n\n## Neighbor dan Adjacency\n\nRouter OSPF menemukan tetangganya dengan paket **Hello** yang dikirim ke alamat multicast **224.0.0.5** (semua router OSPF). Pada antarmuka Ethernet, Hello dikirim tiap **10 detik**, dan tetangga dianggap mati bila tidak terdengar selama **dead interval 40 detik**.\n\nDua router hanya menjadi tetangga bila nilai-nilai berikut **cocok**:\n\n- Area ID antarmuka yang bersambungan.\n- Subnet dan subnet mask pada link itu.\n- Hello interval dan dead interval.\n- Autentikasi (bila dipakai).\n- Tipe area (misalnya stub atau bukan).\n\nMTU yang berbeda tidak mencegah Hello, tetapi membuat pertukaran database macet. Router ID yang sama juga mencegah hubungan.\n\nSetelah Hello saling terdengar, hubungan bergerak melewati beberapa status:\n\n| Status | Arti |\n| --- | --- |\n| Down | Belum ada Hello dari tetangga |\n| Init | Hello tetangga diterima, tetapi namaku belum ada di dalamnya |\n| 2-Way | Saling melihat. Pemilihan DR/BDR terjadi di sini |\n| ExStart | Menentukan siapa memimpin pertukaran database |\n| Exchange | Bertukar ringkasan isi LSDB |\n| Loading | Meminta LSA yang belum dimiliki |\n| Full | LSDB sudah sama. Adjacency terbentuk |\n\nTetangga yang macet di **ExStart atau Exchange** hampir selalu karena **MTU berbeda**. Pada segmen broadcast dengan banyak router, wajar bila dua router yang sama-sama bukan DR atau BDR berhenti di **2-Way**; mereka tidak perlu Full satu sama lain.\n\n## Cost OSPF\n\nOSPF memilih jalur berdasarkan **cost**, bukan jumlah hop. Rumus yang dipakai Cisco:\n\n```text\ncost = reference bandwidth / bandwidth antarmuka\ndibulatkan ke bawah, minimal 1\n```\n\nReference bandwidth bawaan Cisco adalah **100 Mb/s**. Akibatnya:\n\n| Antarmuka | Ref 100 Mb/s | Ref 10 Gb/s |\n| --- | --- | --- |\n| 10 Mb/s | 10 | 1000 |\n| 100 Mb/s | 1 | 100 |\n| 1 Gb/s | 1 | 10 |\n| 10 Gb/s | 1 | 1 |\n\nDengan reference bawaan, link 100 Mb/s, 1 Gb/s, dan 10 Gb/s **sama-sama bercost 1**, sehingga OSPF tidak bisa membedakannya. Karena itu reference bandwidth biasanya dinaikkan, misalnya ke 10 Gb/s dengan `auto-cost reference-bandwidth 10000` (satuannya Mb/s). Nilai ini **harus sama di semua router**, kalau tidak cost yang dihitung tiap router tidak sebanding.\n\n**Cost sebuah jalur** adalah jumlah cost **antarmuka keluar** di sepanjang jalan, termasuk antarmuka tempat jaringan tujuan berada. Contoh dengan reference 10 Gb/s, dari R1 ke LAN di belakang R4 (LAN tersambung ke R4 lewat 1 Gb/s, cost 10):\n\n- Jalur A, langsung R1 ke R4 lewat link 100 Mb/s: 100 + 10 = **110**.\n- Jalur B, R1 ke R3 lalu R3 ke R4, keduanya 1 Gb/s: 10 + 10 + 10 = **30**.\n\nOSPF memilih jalur B walau melewati lebih banyak router. RIP justru memilih jalur A karena hop-nya lebih sedikit.\n\nDi RouterOS 7, cost diatur langsung per antarmuka lewat parameter `cost` pada interface-template. Supaya hasilnya bisa ditebak, tulis cost secara eksplisit sesuai kecepatan link.\n\n## DR dan BDR\n\nPada segmen **broadcast** (misalnya beberapa router di satu switch), bila setiap router membentuk adjacency penuh dengan semua router lain, jumlah hubungan membengkak: 5 router berarti 5 × 4 / 2 = 10 adjacency. OSPF menunjuk satu **DR** (Designated Router) sebagai pusat pertukaran, dan **BDR** (Backup DR) sebagai cadangannya. Router lain (DROther) hanya membentuk Full dengan DR dan BDR, dan mengirim pembaruan ke alamat **224.0.0.6** (khusus DR dan BDR).\n\nAturan pemilihan:\n\n1. **Prioritas antarmuka tertinggi** menang. Bawaan Cisco adalah 1, bawaan RouterOS adalah 128.\n2. Bila prioritas sama, **router ID tertinggi** menang.\n3. Router dengan **prioritas 0 tidak pernah** menjadi DR atau BDR.\n4. Pemilihan **tidak preemptive**: router baru dengan prioritas lebih tinggi tidak menggeser DR yang sudah ada. Ia baru bisa menjadi DR bila DR dan BDR yang lama hilang, atau proses OSPF diulang.\n\nPada link **point-to-point** (tipe `ptp`), tidak ada pemilihan DR dan BDR karena hanya ada dua router.\n\n## OSPF di RouterOS 7\n\nRouterOS 7 menyusun OSPF dari tiga bagian: **instance** (proses OSPF beserta router ID), **area**, dan **interface-template** (antarmuka atau jaringan mana yang ikut OSPF):\n\n```text\n/routing ospf instance add name=ospf1 version=2 router-id=1.1.1.1\n/routing ospf area add name=backbone area-id=0.0.0.0 instance=ospf1\n/routing ospf interface-template add area=backbone networks=10.0.12.0/30 cost=10\n/routing ospf interface-template add area=backbone networks=192.168.1.0/24 passive\n```\n\nTemplate kedua memakai `passive`: LAN ikut diiklankan, tetapi tidak ada Hello yang dikirim ke arah PC. Ini mengurangi lalu lintas dan mencegah perangkat liar di LAN menjadi tetangga OSPF. Template juga bisa mencocokkan antarmuka dengan `interfaces=ether1`, dan tipe link titik-ke-titik bisa diatur dengan `type=ptp`.\n\nPemeriksaan:\n\n```text\n/routing ospf neighbor print\n/ip route print where dst-address=10.2.0.0/16\n```\n\nTetangga yang sehat berstatus **Full**, dan rute hasil OSPF tampil dengan flag `o` serta distance 110.\n\nGaya vendor-netral untuk hal yang sama:\n\n```text\nrouter ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 10000\n network 10.0.12.0 0.0.0.3 area 0\n network 192.168.1.0 0.0.0.255 area 0\n passive-interface GigabitEthernet0/1\n```\n\n## Rangkuman\n\n- OSPF adalah IGP link state di atas IP protokol 89, AD 110, dengan router ID unik yang sebaiknya diatur manual.\n- Area 0 adalah backbone wajib, dan area lain harus terhubung ke area 0.\n- Neighbor terbentuk bila area, subnet, hello/dead, dan autentikasi cocok. Status akhirnya Full. Macet di ExStart biasanya karena MTU.\n- Cost = reference bandwidth / bandwidth (minimal 1). Cost jalur adalah jumlah cost antarmuka keluar.\n- DR dipilih dari prioritas tertinggi lalu router ID tertinggi, prioritas 0 tidak ikut, dan pemilihannya tidak preemptive.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dengan reference bandwidth 100 Mb/s, berapa cost OSPF antarmuka 10 Mb/s?",
+     "code": "",
+     "options": [
+      "1",
+      "10",
+      "100",
+      "1000"
+     ],
+     "answer": 1,
+     "explanation": "100 / 10 = 10."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "R1 prioritas 1 RID 1.1.1.1, R2 prioritas 1 RID 2.2.2.2, R3 prioritas 0 RID 3.3.3.3, menyala bersamaan. Siapa DR?",
+     "code": "",
+     "options": [
+      "R1",
+      "R3",
+      "R2",
+      "Tidak ada DR"
+     ],
+     "answer": 2,
+     "explanation": "R3 tidak ikut karena prioritas 0. R1 dan R2 seri prioritas, jadi router ID tertinggi (R2) menjadi DR."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Neighbor OSPF macet di status ExStart. Penyebab yang paling mungkin adalah...",
+     "code": "",
+     "options": [
+      "MTU berbeda di kedua ujung",
+      "Router ID kedua router berbeda",
+      "Cost antarmuka kedua sisi berbeda",
+      "Kedua router memakai area 0"
+     ],
+     "answer": 0,
+     "explanation": "MTU yang tidak sama membuat pertukaran database macet di ExStart atau Exchange. Router ID memang harus berbeda."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa efek parameter passive pada perintah ini?",
+     "code": "/routing ospf interface-template add area=backbone \\\n    networks=192.168.1.0/24 passive",
+     "options": [
+      "LAN tidak diiklankan ke router lain",
+      "LAN diiklankan, tetapi Hello tidak dikirim ke sana",
+      "Antarmuka LAN dimatikan",
+      "Cost antarmuka menjadi 0"
+     ],
+     "answer": 1,
+     "explanation": "Passive tetap mengiklankan jaringan itu, tetapi tidak mengirim atau menerima paket OSPF di antarmuka tersebut."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Pemilihan DR OSPF bersifat preemptive: router baru dengan prioritas lebih tinggi langsung mengambil alih.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Pemilihan DR tidak preemptive. DR yang sudah ada tetap bertahan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Hitung cost OSPF",
+     "prompt": "Tulis dua fungsi. Semua bandwidth dalam Mb/s.\n\n1. `costOSPF(bandwidth, referensi = 100)`: `referensi / bandwidth` dibulatkan ke bawah, minimal `1`.\n2. `costJalur(daftarBandwidth, referensi = 100)`: jumlah cost semua antarmuka keluar di sepanjang jalur.\n\nContoh: `costOSPF(10)` adalah `10`, `costOSPF(1000)` adalah `1`, `costOSPF(1000, 10000)` adalah `10`, dan `costJalur([100, 1000], 10000)` adalah `110`.",
+     "starter": {
+      "code": "function costOSPF(bandwidth, referensi = 100) {\n  // tulis kode di sini\n}\n\nfunction costJalur(daftarBandwidth, referensi = 100) {\n  // tulis kode di sini\n}\n"
+     },
+     "solution": {
+      "code": "function costOSPF(bandwidth, referensi = 100) {\n  return Math.max(1, Math.floor(referensi / bandwidth));\n}\n\nfunction costJalur(daftarBandwidth, referensi = 100) {\n  return daftarBandwidth.reduce((total, bw) => total + costOSPF(bw, referensi), 0);\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "10 Mb/s dengan referensi bawaan bercost 10",
+       "check": "costOSPF(10) === 10"
+      },
+      {
+       "name": "100 Mb/s, 1 Gb/s, dan 10 Gb/s bercost 1 dengan referensi bawaan",
+       "check": "costOSPF(100) === 1 && costOSPF(1000) === 1 && costOSPF(10000) === 1"
+      },
+      {
+       "name": "referensi 10 Gb/s membedakan kecepatan",
+       "check": "costOSPF(100, 10000) === 100 && costOSPF(1000, 10000) === 10 && costOSPF(10000, 10000) === 1"
+      },
+      {
+       "name": "hasil dibulatkan ke bawah",
+       "check": "costOSPF(1.544) === 64"
+      },
+      {
+       "name": "cost jalur adalah jumlah cost antarmuka",
+       "check": "costJalur([100, 1000], 10000) === 110 && costJalur([1000, 1000, 1000], 10000) === 30"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Pemilihan DR dan BDR",
+     "prompt": "Tulis `pilihDR(routers)` untuk pemilihan pertama di sebuah segmen broadcast (anggap semua router menyala bersamaan). `routers` berisi `{ rid, prioritas }`, dengan `rid` berbentuk alamat IPv4.\n\n- Router berprioritas `0` tidak ikut.\n- Urutkan: prioritas tertinggi dulu, lalu router ID tertinggi (bandingkan sebagai angka, bukan teks).\n- Kembalikan `{ dr, bdr }` berisi `rid` pemenang pertama dan kedua, atau `null` bila tidak ada.\n\nFungsi bantu `ipKeAngka` sudah tersedia.",
+     "starter": {
+      "code": "function pilihDR(routers) {\n  // tulis kode di sini\n  return { dr: null, bdr: null };\n}\n"
+     },
+     "solution": {
+      "code": "function pilihDR(routers) {\n  const calon = routers\n    .filter((r) => r.prioritas > 0)\n    .sort((a, b) => b.prioritas - a.prioritas || ipKeAngka(b.rid) - ipKeAngka(a.rid));\n  return { dr: calon[0] ? calon[0].rid : null, bdr: calon[1] ? calon[1].rid : null };\n}\n"
+     },
+     "setup": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}",
+     "tests": [
+      {
+       "name": "prioritas sama, router ID tertinggi menjadi DR",
+       "check": "(() => { const h = pilihDR([{ rid: \"1.1.1.1\", prioritas: 1 }, { rid: \"3.3.3.3\", prioritas: 1 }, { rid: \"2.2.2.2\", prioritas: 1 }]); return h.dr === \"3.3.3.3\" && h.bdr === \"2.2.2.2\"; })()"
+      },
+      {
+       "name": "prioritas lebih tinggi mengalahkan router ID",
+       "check": "pilihDR([{ rid: \"9.9.9.9\", prioritas: 1 }, { rid: \"1.1.1.1\", prioritas: 200 }]).dr === \"1.1.1.1\""
+      },
+      {
+       "name": "prioritas 0 tidak pernah terpilih",
+       "check": "(() => { const h = pilihDR([{ rid: \"9.9.9.9\", prioritas: 0 }, { rid: \"1.1.1.1\", prioritas: 1 }]); return h.dr === \"1.1.1.1\" && h.bdr === null; })()"
+      },
+      {
+       "name": "router ID dibandingkan sebagai angka",
+       "check": "pilihDR([{ rid: \"10.0.0.1\", prioritas: 1 }, { rid: \"9.0.0.1\", prioritas: 1 }]).dr === \"10.0.0.1\""
+      },
+      {
+       "name": "tanpa calon hasilnya null",
+       "check": "(() => { const h = pilihDR([{ rid: \"1.1.1.1\", prioritas: 0 }]); return h.dr === null && h.bdr === null; })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "bgp-dan-troubleshooting",
+   "title": "BGP Sekilas dan Troubleshooting",
+   "est_minutes": 35,
+   "slide_from": 36,
+   "slide_to": 39,
+   "body": "## Tujuan\n\n- Menjelaskan peran BGP sebagai protokol routing antar autonomous system.\n- Membedakan eBGP dan iBGP serta mengenali nomor AS privat.\n- Memeriksa tabel routing dan neighbor untuk mencari sumber masalah.\n- Membaca hasil traceroute, termasuk tanda routing loop dan hop yang tidak menjawab.\n\n## BGP Sekilas\n\nInternet adalah gabungan puluhan ribu jaringan milik organisasi berbeda: ISP, kampus, penyedia cloud, perusahaan besar. Masing-masing disebut **autonomous system (AS)**, yaitu kumpulan jaringan di bawah satu kebijakan routing, dan diberi **nomor AS (ASN)**. Di dalam AS, organisasi memakai IGP seperti OSPF. **Antar AS**, semua memakai satu protokol: **BGP (Border Gateway Protocol)**, versi yang berlaku sekarang adalah BGP-4.\n\nCiri-ciri BGP:\n\n- **Path vector.** Setiap rute membawa atribut, salah satunya **AS_PATH**: daftar AS yang sudah dilewati iklan itu. Router menolak rute yang AS_PATH-nya sudah berisi AS miliknya sendiri, dan itulah cara BGP mencegah loop antar AS.\n- **Memilih berdasarkan kebijakan**, bukan kecepatan link. Pemilihan jalur melihat serangkaian atribut, misalnya local preference, panjang AS_PATH, dan MED. Administrator bisa mengatur atribut ini untuk menentukan lewat ISP mana lalu lintas keluar dan masuk.\n- **Berjalan di atas TCP port 179.** Tetangga (peer) BGP tidak ditemukan otomatis seperti Hello OSPF, melainkan **ditulis manual** satu per satu.\n- **eBGP** adalah sesi antar router di AS **berbeda**, AD bawaannya **20**. **iBGP** adalah sesi antar router di AS **yang sama**, AD bawaannya **200**.\n\nNomor AS dulu 16 bit (1 sampai 65535), lalu diperluas menjadi 32 bit. Seperti alamat IP privat, ada nomor AS **privat** untuk pemakaian internal yang tidak boleh muncul di Internet: **64512 sampai 65534** pada rentang 16 bit, dan **4200000000 sampai 4294967294** pada rentang 32 bit.\n\nKapan kamu bertemu BGP di dunia kerja? Saat bekerja di ISP, saat kantor punya dua ISP dengan blok IP publik sendiri (multihoming), atau di data center. Untuk jaringan sekolah dengan satu ISP, default route ke ISP sudah cukup, dan BGP justru menambah kerumitan tanpa manfaat.\n\nContoh gaya vendor-netral sesi eBGP sederhana:\n\n```text\nrouter bgp 65010\n neighbor 203.0.113.1 remote-as 65020\n network 198.51.100.0 mask 255.255.255.0\n```\n\nAS 65010 membentuk sesi dengan tetangga di AS 65020 dan mengiklankan satu prefix. Di RouterOS 7, BGP diatur di menu `/routing bgp`. Detailnya di luar cakupan kelas ini.\n\n## Pola Pikir Troubleshooting\n\nSaat \"jaringan tidak bisa\", godaan terbesar adalah langsung mengubah konfigurasi secara acak. Lebih cepat bila kamu bergerak **berlapis dari bawah**, dan menguji satu hal dalam satu waktu.\n\n**Lapis 1 dan 2**\n\n- Apakah link menyala? Lampu port, status antarmuka `running`.\n- Apakah port berada di VLAN yang benar? Cek `pvid` dan tabel VLAN bridge (`/interface bridge port print`, `/interface bridge vlan print`).\n- Apakah native VLAN kedua ujung trunk sama?\n- Apakah STP sedang memblok port yang kamu kira aktif?\n- Apakah MAC perangkat terlihat di tabel MAC (`/interface bridge host print`)?\n\n**Lapis 3**\n\n- Apakah host punya alamat, mask, dan gateway yang benar? Gateway harus berada di subnet yang sama dengan host.\n- Apakah setiap router di jalur punya rute ke tujuan, **dan** router di ujung lain punya rute balik?\n- Rute mana yang benar-benar dipakai menurut longest prefix match? Rute ringkasan atau default route yang terlalu lebar bisa membawa paket ke arah yang salah.\n\n**Protokol dinamis**\n\n- Apakah tetangga OSPF berstatus Full (`/routing ospf neighbor print`)?\n- Apakah rute yang diharapkan muncul dengan flag `o`? Bila ada rute statik dengan AD lebih kecil untuk prefix yang sama, rute OSPF tidak akan dipakai.\n\n```text\n/ip route print where dst-address=10.2.0.0/16\n/routing ospf neighbor print\n/ping 10.0.12.2\n/tool traceroute 10.2.5.9\n```\n\n## Traceroute\n\n**Traceroute** menunjukkan router mana saja yang dilewati paket menuju tujuan. Caranya memanfaatkan TTL:\n\n1. Paket pertama dikirim dengan **TTL 1**. Router pertama mengurangi TTL menjadi 0, membuang paket, dan membalas **ICMP Time Exceeded**. Kini kamu tahu hop pertama.\n2. Paket berikutnya TTL 2, menjawab hop kedua, dan seterusnya.\n3. Saat paket sampai di tujuan, tujuan membalas, dan traceroute berhenti.\n\nPerintahnya berbeda di tiap sistem: `tracert` di Windows (memakai ICMP Echo), `traceroute` di Linux (secara bawaan memakai UDP), dan `/tool traceroute` di RouterOS. Biasanya tiap hop diuji tiga kali, jadi kamu melihat tiga angka waktu.\n\nCara membaca hasilnya:\n\n- **Berhenti di satu hop lalu sisanya `*`**: hop terakhir yang menjawab biasanya router terakhir yang masih tahu jalan. Masalahnya sering di router itu (tidak punya rute) atau di hop setelahnya.\n- **`*` di tengah, tetapi hop sesudahnya menjawab**: router itu hanya tidak membalas ICMP atau membatasi jumlah balasan. Jalurnya tidak putus.\n- **Dua alamat bergantian berulang**, misalnya `10.0.12.2`, `10.0.12.1`, `10.0.12.2`, `10.0.12.1`: ini **routing loop**. R1 mengirim ke R2, R2 mengirim balik ke R1. Biasanya karena dua router saling menjadikan satu sama lain default route, atau rute statik yang salah arah.\n\n```text\n 1  192.168.1.1   1 ms\n 2  10.0.12.2     2 ms\n 3  10.0.12.1     2 ms\n 4  10.0.12.2     3 ms\n 5  10.0.12.1     3 ms\n```\n\nContoh di atas jelas loop antara R1 dan R2. Periksa tabel routing R2: rute ke tujuan itu menunjuk kembali ke R1, atau R2 tidak punya rute dan default route-nya mengarah ke R1.\n\nIngat juga bahwa jalur pergi dan pulang bisa berbeda (**asymmetric routing**). Traceroute hanya menunjukkan jalur pergi. Bila traceroute sampai tetapi aplikasi tetap gagal, periksa jalur pulang dari sisi seberang.\n\n## Kebiasaan Baik\n\n- Catat kondisi sebelum perubahan, misalnya simpan hasil `/export` dan `/ip route print`.\n- Ubah satu hal, lalu uji lagi. Perubahan sekaligus membuatmu tidak tahu mana yang memperbaiki dan mana yang merusak.\n- Bandingkan dengan perangkat yang masih berfungsi. Perbedaan konfigurasinya sering langsung menunjuk sumber masalah.\n- Tulis temuanmu. Masalah jaringan cenderung terulang.\n\n## Rangkuman\n\n- BGP adalah protokol routing antar AS, path vector, di atas TCP port 179, dengan tetangga yang ditulis manual.\n- eBGP antar AS memiliki AD 20, iBGP di dalam AS memiliki AD 200. AS privat 16 bit adalah 64512 sampai 65534.\n- Troubleshooting dimulai dari lapis bawah: link, VLAN, STP, lalu alamat, gateway, rute, dan rute balik.\n- Traceroute memanfaatkan TTL dan ICMP Time Exceeded untuk menampilkan setiap hop.\n- Alamat yang bergantian berulang di traceroute menandakan routing loop. Tanda `*` belum tentu berarti putus.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "BGP berjalan di atas...",
+     "code": "",
+     "options": [
+      "UDP port 520",
+      "IP protokol 89",
+      "UDP port 179",
+      "TCP port 179"
+     ],
+     "answer": 3,
+     "explanation": "BGP memakai TCP port 179. UDP 520 adalah RIP dan IP protokol 89 adalah OSPF."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Traceroute menampilkan 10.0.12.2 dan 10.0.12.1 bergantian berulang. Artinya...",
+     "code": "",
+     "options": [
+      "Tujuan sudah tercapai",
+      "ICMP diblok firewall",
+      "Ada routing loop antara dua router itu",
+      "Kabel LAN tujuan putus"
+     ],
+     "answer": 2,
+     "explanation": "Paket dipantulkan bolak-balik antara dua router sampai TTL habis: routing loop."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nomor AS mana yang termasuk AS privat 16 bit?",
+     "code": "",
+     "options": [
+      "100",
+      "64600",
+      "65535 (batas atas 16 bit)",
+      "1000"
+     ],
+     "answer": 1,
+     "explanation": "AS privat 16 bit adalah 64512 sampai 65534."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Tanda * pada satu hop traceroute selalu berarti jalur putus di hop itu.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Bila hop sesudahnya menjawab, router itu hanya tidak membalas ICMP. Jalurnya tidak putus."
+    }
+   ],
+   "exercises": []
+  }
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Simulator Tabel Routing",
+  "brief": "Kamu membangun **simulator tabel routing** kecil: rute bisa ditambah dari berbagai sumber, router memilih rute aktif dengan **administrative distance**, lalu mencari jalur untuk sebuah alamat dengan **longest prefix match**. Semua logika berupa fungsi JavaScript murni.\n\n## Yang dibangun\n\nObjek `AD` (distance bawaan per sumber) dan fungsi bantu `ipKeAngka` sudah ada di kode awal.\n\n1. `buatTabel()`: mengembalikan tabel kosong `{ rute: [] }`.\n2. `tambahRute(tabel, rute)`: `rute` berbentuk `{ prefix, gateway, sumber, distance }`. `distance` boleh tidak diisi, dan nilainya lalu diambil dari `AD[sumber]`. Simpan rute dengan `distance` yang sudah terisi, lalu kembalikan `true`. Kembalikan `false` dan **jangan simpan** bila:\n   - `sumber` tidak ada di `AD`;\n   - `prefix` tidak sah: harus `a.b.c.d/n`, tiap oktet 0 sampai 255, `n` 0 sampai 32, dan **bit host harus nol** (`10.1.2.0/16` ditolak, `10.1.0.0/16` diterima);\n   - rute dengan `prefix` dan `gateway` yang sama sudah ada.\n3. `ruteAktif(tabel)`: untuk setiap prefix, pilih satu rute dengan `distance` terkecil (bila seri, yang ditambahkan lebih dulu). Kembalikan array rute aktif.\n4. `lookup(tabel, ip)`: dari rute **aktif**, kembalikan rute yang cocok dengan `ip` dan prefix-nya terpanjang, atau `null`.\n5. `hapusRute(tabel, prefix, gateway)`: hapus rute itu dan kembalikan `true`, atau `false` bila tidak ada. Setelah rute utama dihapus, floating route otomatis menjadi aktif.\n\n## Contoh hasil\n\n```js\nconst t = buatTabel();\ntambahRute(t, { prefix: \"10.2.0.0/16\", gateway: \"10.0.12.2\", sumber: \"ospf\" });\ntambahRute(t, { prefix: \"10.2.0.0/16\", gateway: \"10.0.13.2\", sumber: \"statik\", distance: 200 });\ntambahRute(t, { prefix: \"10.2.5.0/24\", gateway: \"10.0.14.2\", sumber: \"rip\" });\nlookup(t, \"10.2.5.9\").gateway;  // \"10.0.14.2\" (prefix terpanjang)\nlookup(t, \"10.2.7.1\").gateway;  // \"10.0.12.2\" (OSPF 110 < statik 200)\nhapusRute(t, \"10.2.0.0/16\", \"10.0.12.2\");\nlookup(t, \"10.2.7.1\").gateway;  // \"10.0.13.2\" (floating route naik)\n```\n\n## Petunjuk\n\n- Mask dari prefix: `n === 0 ? 0 : (0xFFFFFFFF << (32 - n)) >>> 0`.\n- Prefix sah bila `(ipKeAngka(alamat) & mask) >>> 0` sama dengan `ipKeAngka(alamat)`.\n- Longest prefix match dijalankan pada hasil `ruteAktif`, bukan pada semua rute.",
+  "prompt": "Lengkapi `buatTabel`, `tambahRute`, `ruteAktif`, `lookup`, dan `hapusRute` sesuai brief.",
+  "starter": {
+   "code": "const AD = { terhubung: 0, statik: 1, ebgp: 20, ospf: 110, rip: 120, ibgp: 200 };\n\nfunction ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction buatTabel() {\n  // tulis kode di sini\n}\n\nfunction tambahRute(tabel, rute) {\n  // tulis kode di sini\n}\n\nfunction ruteAktif(tabel) {\n  // tulis kode di sini\n}\n\nfunction lookup(tabel, ip) {\n  // tulis kode di sini\n}\n\nfunction hapusRute(tabel, prefix, gateway) {\n  // tulis kode di sini\n}\n"
+  },
+  "solution": {
+   "code": "const AD = { terhubung: 0, statik: 1, ebgp: 20, ospf: 110, rip: 120, ibgp: 200 };\n\nfunction ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction maskDari(n) {\n  return n === 0 ? 0 : (0xFFFFFFFF << (32 - n)) >>> 0;\n}\n\nfunction prefixSah(prefix) {\n  const m = /^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\/(\\d{1,2})$/.exec(String(prefix));\n  if (!m) return false;\n  const oktet = m.slice(1, 5).map(Number);\n  const n = Number(m[5]);\n  if (oktet.some((o) => o > 255) || n > 32) return false;\n  const alamat = ipKeAngka(oktet.join(\".\"));\n  return ((alamat & maskDari(n)) >>> 0) === alamat;\n}\n\nfunction buatTabel() {\n  return { rute: [] };\n}\n\nfunction tambahRute(tabel, rute) {\n  if (!(rute.sumber in AD)) return false;\n  if (!prefixSah(rute.prefix)) return false;\n  if (tabel.rute.some((r) => r.prefix === rute.prefix && r.gateway === rute.gateway)) return false;\n  const distance = rute.distance === undefined ? AD[rute.sumber] : rute.distance;\n  tabel.rute.push({ ...rute, distance });\n  return true;\n}\n\nfunction ruteAktif(tabel) {\n  const terpilih = new Map();\n  for (const r of tabel.rute) {\n    const lama = terpilih.get(r.prefix);\n    if (!lama || r.distance < lama.distance) terpilih.set(r.prefix, r);\n  }\n  return [...terpilih.values()];\n}\n\nfunction lookup(tabel, ip) {\n  const tujuan = ipKeAngka(ip);\n  let terbaik = null;\n  let panjang = -1;\n  for (const r of ruteAktif(tabel)) {\n    const [net, p] = r.prefix.split(\"/\");\n    const n = Number(p);\n    const mask = maskDari(n);\n    if (((tujuan & mask) >>> 0) === ((ipKeAngka(net) & mask) >>> 0) && n > panjang) {\n      terbaik = r;\n      panjang = n;\n    }\n  }\n  return terbaik;\n}\n\nfunction hapusRute(tabel, prefix, gateway) {\n  const i = tabel.rute.findIndex((r) => r.prefix === prefix && r.gateway === gateway);\n  if (i === -1) return false;\n  tabel.rute.splice(i, 1);\n  return true;\n}\n"
+  },
+  "setup": "function contoh() {\n  const t = buatTabel();\n  tambahRute(t, { prefix: \"0.0.0.0/0\", gateway: \"203.0.113.1\", sumber: \"statik\" });\n  tambahRute(t, { prefix: \"10.2.0.0/16\", gateway: \"10.0.12.2\", sumber: \"ospf\" });\n  tambahRute(t, { prefix: \"10.2.0.0/16\", gateway: \"10.0.13.2\", sumber: \"statik\", distance: 200 });\n  tambahRute(t, { prefix: \"10.2.5.0/24\", gateway: \"10.0.14.2\", sumber: \"rip\" });\n  return t;\n}",
+  "tests": [
+   {
+    "name": "buatTabel mengembalikan tabel kosong",
+    "check": "Array.isArray(buatTabel().rute) && buatTabel().rute.length === 0"
+   },
+   {
+    "name": "distance diisi dari AD sumber",
+    "check": "(() => { const t = buatTabel(); tambahRute(t, { prefix: \"10.0.0.0/8\", gateway: \"1.1.1.1\", sumber: \"ospf\" }); return t.rute[0].distance === 110; })()"
+   },
+   {
+    "name": "prefix dengan bit host tidak nol ditolak",
+    "check": "(() => { const t = buatTabel(); return tambahRute(t, { prefix: \"10.1.2.0/16\", gateway: \"1.1.1.1\", sumber: \"statik\" }) === false && t.rute.length === 0; })()"
+   },
+   {
+    "name": "prefix rusak dan sumber asing ditolak",
+    "check": "(() => { const t = buatTabel(); return !tambahRute(t, { prefix: \"300.1.1.0/24\", gateway: \"x\", sumber: \"statik\" }) && !tambahRute(t, { prefix: \"10.0.0.0/33\", gateway: \"x\", sumber: \"statik\" }) && !tambahRute(t, { prefix: \"10.0.0.0/8\", gateway: \"x\", sumber: \"eigrp\" }) && t.rute.length === 0; })()"
+   },
+   {
+    "name": "rute ganda ditolak",
+    "check": "(() => { const t = contoh(); return tambahRute(t, { prefix: \"10.2.0.0/16\", gateway: \"10.0.12.2\", sumber: \"rip\" }) === false; })()"
+   },
+   {
+    "name": "ruteAktif memilih distance terkecil per prefix",
+    "check": "(() => { const a = ruteAktif(contoh()); const r = a.filter((x) => x.prefix === \"10.2.0.0/16\"); return a.length === 3 && r.length === 1 && r[0].gateway === \"10.0.12.2\"; })()"
+   },
+   {
+    "name": "lookup memakai prefix terpanjang",
+    "check": "lookup(contoh(), \"10.2.5.9\").gateway === \"10.0.14.2\""
+   },
+   {
+    "name": "lookup memakai rute aktif untuk prefix /16",
+    "check": "lookup(contoh(), \"10.2.7.1\").gateway === \"10.0.12.2\""
+   },
+   {
+    "name": "alamat lain memakai default route",
+    "check": "lookup(contoh(), \"8.8.8.8\").gateway === \"203.0.113.1\""
+   },
+   {
+    "name": "tanpa default route hasilnya null",
+    "check": "(() => { const t = contoh(); hapusRute(t, \"0.0.0.0/0\", \"203.0.113.1\"); return lookup(t, \"8.8.8.8\") === null; })()"
+   },
+   {
+    "name": "floating route naik setelah rute utama dihapus",
+    "check": "(() => { const t = contoh(); return hapusRute(t, \"10.2.0.0/16\", \"10.0.12.2\") === true && lookup(t, \"10.2.7.1\").gateway === \"10.0.13.2\"; })()"
+   },
+   {
+    "name": "hapus rute yang tidak ada mengembalikan false",
+    "check": "hapusRute(contoh(), \"10.9.0.0/16\", \"1.1.1.1\") === false"
+   }
+  ]
+ }
+}

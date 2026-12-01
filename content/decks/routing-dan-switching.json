@@ -1,0 +1,426 @@
+{
+ "theme": "switching",
+ "deck": "Routing & Switching",
+ "kicker": "KELAS",
+ "subtitle": "Switch, VLAN, STP, LACP, tabel routing, rute statik, OSPF, BGP, dan troubleshooting",
+ "slides": [
+  {
+   "title": "Routing & Switching"
+  },
+  {
+   "title": "Switch bekerja di lapis 2",
+   "kicker": "CARA KERJA SWITCH",
+   "bullets": [
+    "Switch meneruskan frame Ethernet berdasarkan MAC address tujuan",
+    "Ia tidak membaca alamat IP untuk memutuskan arah frame",
+    "Setiap port punya jalur sendiri dan bekerja full-duplex",
+    "Satu switch biasa = satu LAN, satu broadcast domain"
+   ]
+  },
+  {
+   "title": "Tabel MAC: belajar dan meneruskan",
+   "kicker": "CARA KERJA SWITCH",
+   "bullets": [
+    "Belajar: catat MAC sumber beserta port masuknya",
+    "Teruskan: MAC tujuan dikenal, kirim hanya ke port itu",
+    "Saring: tujuan ada di port yang sama, frame dibuang",
+    "Flooding: tujuan belum dikenal atau broadcast, kirim ke semua port lain",
+    "Entri yang lama tidak dipakai dihapus (aging, umumnya 300 detik)"
+   ],
+   "code": "MAC ADDRESS         PORT    AGE\n00:1A:2B:00:00:01   ether2  12s\n00:1A:2B:00:00:02   ether3  40s\n00:1A:2B:00:00:03   ether4  3s"
+  },
+  {
+   "title": "Collision domain vs broadcast domain",
+   "kicker": "CARA KERJA SWITCH",
+   "bullets": [
+    "Collision domain: area tempat dua kirim bersamaan bisa bertabrakan",
+    "Hub = satu collision domain untuk semua port",
+    "Switch: tiap port adalah collision domain sendiri",
+    "Broadcast domain: area yang menerima broadcast yang sama",
+    "Router dan VLAN memecah broadcast domain, switch biasa tidak"
+   ]
+  },
+  {
+   "title": "Menghitung domain",
+   "kicker": "CARA KERJA SWITCH",
+   "bullets": [
+    "Router 2 port, tiap port ke switch 8 port terpakai",
+    "Collision domain = jumlah link switch dan router yang terpakai",
+    "Broadcast domain = jumlah antarmuka router (tanpa VLAN)",
+    "Hub di belakang port switch menyatukan semua host di hub itu"
+   ],
+   "note": "Hitung link, bukan perangkat: tiap link full-duplex ke switch adalah satu collision domain."
+  },
+  {
+   "title": "Mengapa VLAN?",
+   "kicker": "VLAN DAN 802.1Q",
+   "bullets": [
+    "Memecah satu switch fisik menjadi beberapa LAN logis",
+    "Broadcast satu VLAN tidak sampai ke VLAN lain",
+    "Kelompokkan per fungsi: staf, tamu, CCTV, VoIP",
+    "Antar-VLAN wajib lewat router, jadi bisa difilter",
+    "Satu VLAN biasanya memakai satu subnet IP"
+   ]
+  },
+  {
+   "title": "Tag IEEE 802.1Q",
+   "kicker": "VLAN DAN 802.1Q",
+   "bullets": [
+    "Tag 4 byte disisipkan setelah MAC sumber",
+    "TPID 0x8100 menandai frame bertag",
+    "PCP 3 bit untuk prioritas, DEI 1 bit, VID 12 bit",
+    "VID 0 dan 4095 dicadangkan, VLAN pakai 1 sampai 4094"
+   ],
+   "code": "| MAC tujuan | MAC sumber | 802.1Q | Type | Data | FCS |\n    6 byte      6 byte     4 byte   2      ...    4\n\n802.1Q = TPID 0x8100 (16 bit)\n       + PCP (3) + DEI (1) + VID (12)"
+  },
+  {
+   "title": "Access port vs trunk port",
+   "kicker": "VLAN DAN 802.1Q",
+   "bullets": [
+    "Access: milik satu VLAN, frame keluar tanpa tag",
+    "Cocok untuk PC, printer, kamera",
+    "Trunk: membawa banyak VLAN dalam satu kabel, frame bertag",
+    "Dipakai antar switch dan dari switch ke router"
+   ]
+  },
+  {
+   "title": "Native VLAN dan PVID",
+   "kicker": "VLAN DAN 802.1Q",
+   "bullets": [
+    "Native VLAN: VLAN yang lewat trunk tanpa tag",
+    "Frame tanpa tag yang masuk trunk dimasukkan ke native VLAN",
+    "PVID: VLAN yang diberikan ke frame tanpa tag saat masuk port",
+    "Native VLAN kedua ujung trunk harus sama",
+    "Bawaan sering VLAN 1, ubah ke VLAN yang tidak dipakai"
+   ],
+   "note": "Native VLAN beda di kedua ujung = lalu lintas bocor antar VLAN."
+  },
+  {
+   "title": "Inter-VLAN routing",
+   "kicker": "INTER-VLAN ROUTING",
+   "bullets": [
+    "VLAN berbeda = subnet berbeda = perlu router",
+    "Tiap VLAN butuh gateway: satu alamat IP di sisi router",
+    "Pilihan 1: router fisik dengan satu port per VLAN",
+    "Pilihan 2: router-on-a-stick lewat satu trunk",
+    "Pilihan 3: switch layer 3 dengan antarmuka VLAN"
+   ]
+  },
+  {
+   "title": "Router-on-a-stick",
+   "kicker": "INTER-VLAN ROUTING",
+   "bullets": [
+    "Satu port router terhubung ke port trunk switch",
+    "Di port itu dibuat subinterface atau antarmuka VLAN per VLAN",
+    "Paket naik ke router lalu turun lagi lewat kabel yang sama"
+   ],
+   "code": "# RouterOS 7, ether2 ke trunk switch\n/interface vlan add name=vlan10 vlan-id=10 interface=ether2\n/interface vlan add name=vlan20 vlan-id=20 interface=ether2\n/ip address add address=192.168.10.1/24 interface=vlan10\n/ip address add address=192.168.20.1/24 interface=vlan20"
+  },
+  {
+   "title": "Switch layer 3",
+   "kicker": "INTER-VLAN ROUTING",
+   "bullets": [
+    "Switch yang juga bisa routing di chip-nya",
+    "Gateway VLAN berupa antarmuka virtual (SVI)",
+    "Routing antar-VLAN tanpa melewati kabel ke router luar",
+    "Lebih cepat untuk lalu lintas antar-VLAN yang besar"
+   ],
+   "code": "! gaya vendor-netral (mirip Cisco IOS)\nip routing\ninterface vlan 10\n ip address 192.168.10.1 255.255.255.0\ninterface vlan 20\n ip address 192.168.20.1 255.255.255.0"
+  },
+  {
+   "title": "Bridge VLAN filtering di RouterOS 7",
+   "kicker": "INTER-VLAN ROUTING",
+   "bullets": [
+    "pvid pada port bridge = VLAN access",
+    "Tabel /interface bridge vlan menentukan tagged dan untagged",
+    "Aktifkan vlan-filtering paling akhir agar tidak terkunci"
+   ],
+   "code": "/interface bridge add name=bridge1\n/interface bridge port add bridge=bridge1 interface=ether2\n/interface bridge port add bridge=bridge1 interface=ether3 pvid=10\n/interface bridge port add bridge=bridge1 interface=ether4 pvid=20\n/interface bridge vlan add bridge=bridge1 vlan-ids=10 \\\n    tagged=bridge1,ether2 untagged=ether3\n/interface bridge vlan add bridge=bridge1 vlan-ids=20 \\\n    tagged=bridge1,ether2 untagged=ether4\n/interface bridge set bridge1 vlan-filtering=yes"
+  },
+  {
+   "title": "Loop di lapis 2",
+   "kicker": "SPANNING TREE",
+   "bullets": [
+    "Jalur cadangan antar switch membentuk lingkaran",
+    "Frame Ethernet tidak punya TTL, jadi berputar tanpa henti",
+    "Broadcast storm: broadcast berlipat sampai jaringan lumpuh",
+    "Tabel MAC tidak stabil dan host menerima frame ganda",
+    "STP memblok port tertentu sehingga topologi jadi pohon"
+   ]
+  },
+  {
+   "title": "Pemilihan root bridge",
+   "kicker": "SPANNING TREE",
+   "bullets": [
+    "Bridge ID = prioritas (2 byte) + MAC address (6 byte)",
+    "Bridge ID terkecil menjadi root bridge",
+    "Prioritas bawaan 32768, diubah dalam kelipatan 4096",
+    "Prioritas sama? MAC terkecil yang menang"
+   ],
+   "code": "SW1  32768 + 00:1A:00:00:00:05\nSW2  32768 + 00:1A:00:00:00:02   <- root\nSW3  32768 + 00:1A:00:00:00:09\n\nSW3 diset 4096 -> SW3 jadi root"
+  },
+  {
+   "title": "Root port dan designated port",
+   "kicker": "SPANNING TREE",
+   "bullets": [
+    "Root port: port non-root dengan total cost terkecil ke root",
+    "Designated port: satu per segmen, yang paling dekat ke root",
+    "Semua port root bridge adalah designated",
+    "Port sisanya diblok (alternate di RSTP)",
+    "Seri: bridge ID pengirim, lalu port ID terkecil"
+   ],
+   "code": "Kecepatan   Cost 802.1D lama   Cost 802.1t\n10 Mb/s     100                2.000.000\n100 Mb/s    19                 200.000\n1 Gb/s      4                  20.000\n10 Gb/s     2                  2.000"
+  },
+  {
+   "title": "Status port dan timer STP",
+   "kicker": "SPANNING TREE",
+   "bullets": [
+    "802.1D: blocking, listening, learning, forwarding, disabled",
+    "Hello 2 detik, max age 20 detik, forward delay 15 detik",
+    "Port butuh sekitar 30 sampai 50 detik untuk mulai meneruskan",
+    "BPDU adalah pesan antar switch untuk menyusun pohon"
+   ]
+  },
+  {
+   "title": "RSTP (802.1w)",
+   "kicker": "SPANNING TREE",
+   "bullets": [
+    "Status disederhanakan: discarding, learning, forwarding",
+    "Peran port: root, designated, alternate, backup",
+    "Alternate siap menggantikan root port hampir seketika",
+    "Edge port ke PC langsung forwarding",
+    "RouterOS: bridge memakai RSTP secara bawaan"
+   ],
+   "code": "/interface bridge set bridge1 protocol-mode=rstp priority=0x1000\n/interface bridge port set [find interface=ether5] edge=yes"
+  },
+  {
+   "title": "Link aggregation dan LACP",
+   "kicker": "LINK AGGREGATION",
+   "bullets": [
+    "Beberapa link fisik digabung jadi satu link logis",
+    "Kapasitas total naik dan ada cadangan bila satu kabel putus",
+    "STP melihat gabungan sebagai satu link, tidak ada yang diblok",
+    "LACP (IEEE 802.3ad, kini 802.1AX) merundingkan anggota otomatis",
+    "Anggota harus sama kecepatan dan duplex"
+   ]
+  },
+  {
+   "title": "Hash dan bonding RouterOS",
+   "kicker": "LINK AGGREGATION",
+   "bullets": [
+    "Satu aliran selalu lewat satu anggota agar urutan terjaga",
+    "Hash memilih anggota dari MAC, IP, atau port",
+    "Satu unduhan tunggal tidak lebih cepat dari satu link"
+   ],
+   "code": "/interface bonding add name=bond1 slaves=ether1,ether2 \\\n    mode=802.3ad transmit-hash-policy=layer-2-and-3\n/ip address add address=10.0.0.1/30 interface=bond1"
+  },
+  {
+   "title": "Isi tabel routing",
+   "kicker": "TABEL ROUTING",
+   "bullets": [
+    "Tujuan (prefix), next hop atau antarmuka keluar",
+    "Sumber rute: terhubung, statik, atau protokol dinamis",
+    "Administrative distance dan metric",
+    "Router hanya memeriksa IP tujuan untuk memilih rute"
+   ],
+   "code": "[admin@R1] > /ip route print\n   DST-ADDRESS      GATEWAY       DISTANCE\nAs 0.0.0.0/0        203.0.113.1   1\nDAo 10.2.0.0/16     10.0.12.2     110\nDAc 10.0.12.0/30    ether1        0"
+  },
+  {
+   "title": "Longest prefix match",
+   "kicker": "TABEL ROUTING",
+   "bullets": [
+    "Cari semua rute yang mencakup IP tujuan",
+    "Pilih yang prefix-nya paling panjang (paling spesifik)",
+    "0.0.0.0/0 cocok dengan semua alamat, jadi kalah dari yang lain",
+    "Tidak ada yang cocok dan tidak ada default = paket dibuang"
+   ],
+   "code": "Tujuan 10.1.2.77\n10.0.0.0/8      cocok, panjang 8\n10.1.0.0/16     cocok, panjang 16\n10.1.2.0/24     cocok, panjang 24  <- dipakai\n10.1.3.0/24     tidak cocok"
+  },
+  {
+   "title": "Administrative distance",
+   "kicker": "TABEL ROUTING",
+   "bullets": [
+    "Dipakai bila dua sumber menawarkan prefix yang sama persis",
+    "Makin kecil makin dipercaya",
+    "Terhubung 0, statik 1, eBGP 20, OSPF 110, RIP 120, iBGP 200",
+    "Di RouterOS namanya distance"
+   ],
+   "note": "Urutan keputusan: prefix terpanjang dulu, baru AD, baru metric."
+  },
+  {
+   "title": "Metric",
+   "kicker": "TABEL ROUTING",
+   "bullets": [
+    "Membandingkan jalur dari protokol yang sama",
+    "RIP: jumlah hop",
+    "OSPF: cost dari bandwidth",
+    "BGP: atribut jalur, bukan satu angka",
+    "Metric antar protokol tidak bisa dibandingkan"
+   ]
+  },
+  {
+   "title": "Rute statik antar router",
+   "kicker": "ROUTING STATIK",
+   "bullets": [
+    "Tiap router perlu rute ke jaringan yang tidak terhubung langsung",
+    "Next hop biasanya berada di subnet yang terhubung langsung",
+    "Jangan lupa rute balik di router seberang",
+    "Cocok untuk jaringan kecil yang jarang berubah"
+   ],
+   "code": "LAN-A 192.168.1.0/24 -- R1 ==10.0.12.0/30== R2 -- LAN-B 192.168.2.0/24\n\nR1: /ip route add dst-address=192.168.2.0/24 gateway=10.0.12.2\nR2: /ip route add dst-address=192.168.1.0/24 gateway=10.0.12.1"
+  },
+  {
+   "title": "Default route dan ringkasan",
+   "kicker": "ROUTING STATIK",
+   "bullets": [
+    "Default route 0.0.0.0/0 menangkap semua tujuan yang tak dikenal",
+    "Router cabang cukup satu default route ke pusat",
+    "Ringkasan: beberapa prefix berurutan jadi satu rute",
+    "192.168.0.0/24 sampai 192.168.3.0/24 = 192.168.0.0/22"
+   ]
+  },
+  {
+   "title": "Floating static route",
+   "kicker": "ROUTING STATIK",
+   "bullets": [
+    "Rute statik cadangan dengan AD lebih besar dari rute utama",
+    "Tidak dipakai selama rute utama ada di tabel",
+    "Naik otomatis saat rute utama hilang",
+    "Bisa menjadi cadangan rute OSPF: beri AD di atas 110"
+   ],
+   "code": "/ip route add dst-address=10.2.0.0/16 gateway=10.0.12.2\n/ip route add dst-address=10.2.0.0/16 gateway=10.0.13.2 distance=5"
+  },
+  {
+   "title": "Mengapa routing dinamis?",
+   "kicker": "ROUTING DINAMIS",
+   "bullets": [
+    "Rute statik tidak tahu bila link di tempat lain putus",
+    "Jaringan besar: ratusan rute statik sulit dirawat",
+    "Router saling bertukar informasi rute secara otomatis",
+    "Konvergensi: semua router sepakat tentang topologi baru",
+    "Interior (IGP) di dalam organisasi, BGP antar organisasi"
+   ]
+  },
+  {
+   "title": "Distance vector vs link state",
+   "kicker": "ROUTING DINAMIS",
+   "bullets": [
+    "Distance vector: kirim tabel ke tetangga, percaya kata tetangga",
+    "Contoh: RIP. Sederhana tapi lambat konvergen",
+    "Link state: tiap router tahu peta lengkap area",
+    "Menghitung jalur terpendek sendiri dengan algoritma SPF (Dijkstra)",
+    "Contoh: OSPF, IS-IS. Cepat konvergen, butuh CPU dan RAM lebih"
+   ]
+  },
+  {
+   "title": "RIP sekilas",
+   "kicker": "ROUTING DINAMIS",
+   "bullets": [
+    "Metric: jumlah hop, maksimum 15",
+    "Hop 16 berarti tidak terjangkau",
+    "Update berkala tiap 30 detik",
+    "RIPv2 membawa subnet mask, memakai multicast 224.0.0.9",
+    "Split horizon mencegah rute diiklankan balik ke asalnya"
+   ]
+  },
+  {
+   "title": "OSPF: router ID dan area",
+   "kicker": "OSPF",
+   "bullets": [
+    "Router ID: angka 32 bit berbentuk IPv4, unik per router",
+    "Sebaiknya diatur manual, misalnya alamat loopback",
+    "Area 0 (backbone) wajib; area lain terhubung ke area 0",
+    "Semua router satu area punya peta (LSDB) yang sama",
+    "OSPF berjalan langsung di atas IP, protokol nomor 89"
+   ]
+  },
+  {
+   "title": "Neighbor dan adjacency",
+   "kicker": "OSPF",
+   "bullets": [
+    "Hello dikirim ke 224.0.0.5, bawaan tiap 10 detik di Ethernet",
+    "Dead interval bawaan 40 detik",
+    "Harus cocok: area, subnet, hello/dead, autentikasi, MTU",
+    "Down, Init, 2-Way, ExStart, Exchange, Loading, Full"
+   ],
+   "note": "Neighbor macet di ExStart atau Exchange? Curigai MTU berbeda."
+  },
+  {
+   "title": "Cost OSPF",
+   "kicker": "OSPF",
+   "bullets": [
+    "Cost = reference bandwidth / bandwidth antarmuka",
+    "Reference bawaan Cisco 100 Mb/s, hasil dibulatkan ke bawah, minimal 1",
+    "FastEthernet, Gigabit, dan 10G sama-sama cost 1",
+    "Naikkan reference (misalnya 10 Gb/s) di semua router",
+    "Cost jalur = jumlah cost antarmuka keluar sepanjang jalan"
+   ],
+   "code": "ref 100 Mb/s : 10M=10  100M=1  1G=1    10G=1\nref 10 Gb/s  : 10M=1000 100M=100 1G=10 10G=1"
+  },
+  {
+   "title": "DR dan BDR",
+   "kicker": "OSPF",
+   "bullets": [
+    "Di segmen broadcast, router tidak bertukar peta dengan semua tetangga",
+    "DR menjadi pusat pertukaran, BDR cadangannya",
+    "Pemilihan: prioritas tertinggi, lalu router ID tertinggi",
+    "Prioritas 0 tidak pernah menjadi DR atau BDR",
+    "Tidak preemptive: DR yang sudah ada tidak digeser"
+   ]
+  },
+  {
+   "title": "OSPF di RouterOS 7",
+   "kicker": "OSPF",
+   "bullets": [
+    "Instance, area, dan interface-template dibuat terpisah",
+    "Cek tetangga dengan /routing ospf neighbor print"
+   ],
+   "code": "/routing ospf instance add name=ospf1 version=2 \\\n    router-id=1.1.1.1\n/routing ospf area add name=backbone area-id=0.0.0.0 \\\n    instance=ospf1\n/routing ospf interface-template add area=backbone \\\n    networks=10.0.12.0/30 cost=10\n/routing ospf interface-template add area=backbone \\\n    networks=192.168.1.0/24 passive\n/routing ospf neighbor print"
+  },
+  {
+   "title": "BGP sekilas",
+   "kicker": "BGP",
+   "bullets": [
+    "Routing antar autonomous system (AS), protokol Internet",
+    "Path vector: memilih jalur dari atribut, misalnya AS_PATH",
+    "Berjalan di atas TCP port 179, tetangga diatur manual",
+    "eBGP antar AS (AD 20), iBGP di dalam AS (AD 200)",
+    "AS privat 64512 sampai 65534 untuk pemakaian internal"
+   ]
+  },
+  {
+   "title": "Membaca tabel routing",
+   "kicker": "TROUBLESHOOTING",
+   "bullets": [
+    "Adakah rute yang cocok untuk tujuan, dan apakah aktif?",
+    "Rute mana yang menang menurut longest prefix match?",
+    "Apakah next hop terjangkau?",
+    "Router seberang punya rute balik?"
+   ],
+   "code": "/ip route print where dst-address=10.2.0.0/16\n/routing ospf neighbor print\n/ping 10.0.12.2"
+  },
+  {
+   "title": "Traceroute",
+   "kicker": "TROUBLESHOOTING",
+   "bullets": [
+    "Mengirim paket dengan TTL 1, 2, 3, dan seterusnya",
+    "Tiap router yang membuang paket membalas ICMP Time Exceeded",
+    "Hop terakhir yang menjawab menunjukkan letak masalah",
+    "Hop berulang bolak-balik = tanda routing loop",
+    "Tanda * bisa berarti ICMP diblok, belum tentu putus"
+   ],
+   "code": "/tool traceroute 10.2.5.9\nWindows: tracert 10.2.5.9\nLinux:   traceroute 10.2.5.9"
+  },
+  {
+   "title": "Urutan diagnosa",
+   "kicker": "TROUBLESHOOTING",
+   "bullets": [
+    "Lapis 1-2: link up, port di VLAN yang benar, STP tidak memblok",
+    "Lapis 3: alamat dan gateway host, rute di tiap router",
+    "Protokol dinamis: neighbor Full, rute diterima",
+    "Bandingkan sebelum dan sesudah perubahan, catat langkahmu"
+   ],
+   "note": "Ubah satu hal dalam satu waktu, lalu uji lagi."
+  }
+ ]
+}
