@@ -25,8 +25,15 @@ async function list(prefix) {
   }
 }
 
-const { data: rows, error } = await db.from("slides").select("path");
-if (error) throw error;
+// PostgREST caps a select at 1000 rows: page through all of them, or folders
+// still in use look orphaned and get deleted.
+const rows = [];
+for (let from = 0; ; from += 1000) {
+  const { data, error } = await db.from("slides").select("path").order("id").range(from, from + 999);
+  if (error) throw error;
+  rows.push(...data);
+  if (data.length < 1000) break;
+}
 const used = new Set(rows.map((r) => r.path.slice(0, r.path.lastIndexOf("/"))));
 if (!used.size) throw new Error("slides kosong, berhenti supaya tidak menghapus semuanya");
 

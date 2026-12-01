@@ -3,8 +3,10 @@
 // `slides` rows at it. Slide count must match. Needs SUPABASE_SERVICE_ROLE_KEY.
 //
 //   node --env-file=.env.local scripts/restyle-decks.mjs [slug...]   (default: every content/decks/*.json)
+// `slug=path/to/deck.pptx` uploads a deck already built by its own generator
+// (deck-docker.py, deck-algoritma.py, ...) instead of rendering the JSON.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -24,12 +26,14 @@ async function retry(label, fn) {
   }
 }
 
-for (const slug of slugs) {
+for (const arg of slugs) {
+  const [slug, pptx] = arg.split("=");
   const dir = mkdtempSync(join(tmpdir(), "restyle-"));
   try {
     const { data: topic } = await db.from("topics").select("id").eq("slug", slug).single();
     const { data: rows } = await db.from("slides").select("index").eq("topic_id", topic.id).eq("status", "published");
-    execFileSync("python3", ["deck-simple.py", join(root, `content/decks/${slug}.json`), join(dir, "deck.pptx")], { cwd: join(root, "scripts") });
+    if (pptx) copyFileSync(pptx, join(dir, "deck.pptx"));
+    else execFileSync("python3", ["deck-simple.py", join(root, `content/decks/${slug}.json`), join(dir, "deck.pptx")], { cwd: join(root, "scripts") });
     execFileSync("soffice", ["--headless", "--convert-to", "pdf", "--outdir", dir, join(dir, "deck.pptx")], { timeout: 300000 });
     execFileSync("pdftoppm", ["-png", "-scale-to", "3200", join(dir, "deck.pdf"), join(dir, "p")], { timeout: 300000 });
     const pngs = readdirSync(dir).filter((f) => /^p-\d+\.png$/.test(f)).sort();
