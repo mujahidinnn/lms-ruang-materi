@@ -1,9 +1,9 @@
-// Published content, kept in memory for a minute per server instance (this
+// Published content, kept in memory for 5 minutes per server instance (this
 // replaces Next's 'use cache' + cacheTag). Publishing clears this instance;
 // others catch up within TTL_MS, and the CDN within its s-maxage (see
 // src/lib/cdn.ts).
 // ponytail: per-instance memory, a shared store (Vercel Runtime Cache, Redis) if staleness after publish matters.
-const TTL_MS = 60_000;
+const TTL_MS = 300_000;
 const ATTEMPTS = 3;
 const RETRY_MS = 500;
 const store = new Map<string, { at: number; value: Promise<unknown> }>();

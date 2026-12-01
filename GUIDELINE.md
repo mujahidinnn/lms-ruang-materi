@@ -339,7 +339,7 @@ lib/                     helpers, no Astro imports
   actions/               server functions the browser calls (former Server Actions); index.ts lists them
   rpc.ts, rpc-wire.ts    browser side of /rpc: rpc("name") has the server function's signature
   request.ts             per-request store (cookies, memo), redirect(), notFound(), refresh()
-  cache.ts               cached(): published content in memory for a minute
+  cache.ts               cached(): published content in memory for 5 minutes
   content.ts             cached reads of published content, async only
   slides.ts              thumbSrc, coverSrc: pure, sync, safe in islands
   roadmap.ts             node state from progress, unlocking by prerequisites
@@ -553,7 +553,7 @@ Publish (terbitkan, lib/actions): publish_topic(slug) swaps drafts in per table,
   Signed-in pages start with
   `const user = await signedIn(Astro); if (user instanceof Response) return user;`
   (`adminOnly` for admin). Public, user-independent pages call
-  `publicPage(Astro)` so the CDN caches them for a minute.
+  `publicPage(Astro)` so the CDN caches them for 5 minutes.
 - **No island for small things**: a toggle, a link that depends on sign-in,
   a form post: plain `.astro` with a `<script>` (see `ThemeButton.astro`,
   `AccountLink.astro`, `SignOutButton.astro`). Pages without real
@@ -825,10 +825,11 @@ setup lives in `src/layouts/Base.astro` (meta, Open Graph, Twitter),
 - **Sitemap.** Every indexed route is in `src/pages/sitemap.xml.ts`, generated from
   published rows (tracks, topics) through `lib/content.ts`.
 - **Cached, not static.** Public pages render on request from published
-  content (`lib/content.ts` through `cached()` in `lib/cache.ts`, one minute
-  per server instance) and send `s-maxage=60, stale-while-revalidate`
-  (`publicPage`). Publishing calls `invalidateContent()`; other instances
-  and the CDN catch up within a minute.
+  content (`lib/content.ts` through `cached()` in `lib/cache.ts`, 5 minutes
+  per server instance, 3 tries on a database error) and send `s-maxage=300,
+  stale-while-revalidate, stale-if-error` (`publicPage`). Publishing calls
+  `invalidateContent()`; other instances and the CDN catch up within 5
+  minutes. The database is the free Nano compute: keep public reads cached.
   - `lib/content.ts` uses only `lib/supabase/public.ts`, so a cached read
     never depends on who is signed in. It never reads drafts or
     `exam_questions`.

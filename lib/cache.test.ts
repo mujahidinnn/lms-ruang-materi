@@ -22,7 +22,7 @@ describe("cached", () => {
   it("serves the last good value when the database keeps failing, and retries next call", async () => {
     vi.useFakeTimers();
     await expect(cached("b", async () => "lama")).resolves.toBe("lama");
-    vi.advanceTimersByTime(61_000);
+    vi.advanceTimersByTime(301_000);
     const down = vi.fn().mockRejectedValue(new Error("statement timeout"));
     const p = cached("b", down);
     await vi.advanceTimersByTimeAsync(2000);
