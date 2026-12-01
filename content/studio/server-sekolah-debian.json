@@ -1,0 +1,621 @@
+{
+  "slug": "server-sekolah-debian",
+  "title": "Server Layanan Jaringan Sekolah dengan Debian 13",
+  "summary": "Bangun satu server Debian 13 untuk lab SMK seperti soal UKK TKJ: DHCP Kea dengan reservasi printer, DNS BIND9 forward dan reverse, dua situs Apache2 ber-HTTPS dari CA sekolah sendiri, MariaDB dengan halaman PHP yang aman, folder guru di Samba, dan jam chrony. Semua dibuktikan dengan skrip cek-layanan.sh dan uji dari klien, dikunci firewall, lalu diserahkan dengan README.",
+  "level": "lanjut",
+  "est_hours": 14,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "ss-permintaan-kepala-lab",
+      "title": "Baca permintaan kepala lab",
+      "est_minutes": 20,
+      "body": "## Satu server untuk satu lab sekolah\n\nKlienmu kali ini Pak Dimas, kepala lab TKJ di **SMK Harapan Nusantara** (fiktif). Lab-nya punya 30 PC, satu printer jaringan, dan satu router ke internet. Selama ini semua PC diberi IP manual, situs sekolah ditumpangkan di hosting gratis, dan guru bertukar berkas lewat flashdisk. Ia ingin satu **server Debian 13** yang mengurus semuanya.\n\nIni juga bentuk soal yang paling sering keluar di UKK TKJ paket administrasi sistem jaringan: satu mesin, banyak layanan, dan penguji yang menilai hasilnya dari komputer klien. Proyek ini melanjutkan kelas **Layanan Server Jaringan**. Di kelas kamu belajar tiap layanan sendiri-sendiri. Di sini kamu merangkainya menjadi satu server utuh, membuktikan setiap layanan dengan skrip uji, lalu menyerahkannya dengan dokumentasi.\n\n## Yang diminta\n\nBaca `brief.md` di Bahan. Ringkasnya ada enam layanan:\n\n1. **DHCP (Kea)**: PC lab mendapat IP otomatis, printer selalu di alamat yang sama.\n2. **DNS (BIND9)**: nama `sekolah.test` beserta zona reverse-nya.\n3. **Web (Apache2)**: dua situs, `www` dan `elearning`, semuanya HTTPS tanpa peringatan di PC lab.\n4. **Database (MariaDB)**: data siswa tampil di halaman PHP dan bisa disaring per kelas.\n5. **Berbagi berkas (Samba)**: folder `guru` yang hanya bisa dibuka guru.\n6. **Waktu (chrony)**: server menjadi sumber jam untuk lab.\n\nSemua dikunci dengan firewall, lalu diserahkan bersama README dan skrip uji.\n\n## Kenapa domain `.test`\n\nRFC 2606 mencadangkan `.test` untuk pengujian, jadi `sekolah.test` tidak akan pernah bentrok dengan domain sungguhan di internet. Di UKK kamu mungkin diminta memakai nama lain. Polanya sama, tinggal ganti namanya di semua berkas.\n\n## Yang kamu kerjakan\n\n1. Buat folder proyek `server-sekolah/` di laptopmu, lalu simpan `brief.md` di sana.\n2. Tandai bagian **di luar lingkup**. Mail server, proxy, dan FTP sengaja tidak masuk supaya proyek ini selesai dalam dua minggu. Kelasnya tetap membahas ketiganya kalau kamu mau menambah sendiri.\n3. Tulis tiga pertanyaan yang akan kamu ajukan ke Pak Dimas kalau ia klien sungguhan, misalnya soal cadangan data atau siapa yang mengurus server setelah kamu pergi.",
+      "materials": [
+        {
+          "id": "ss-m-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief: Server Layanan Lab TKJ\nSekolah: SMK Harapan Nusantara (fiktif)\nNarasumber: Pak Dimas, kepala lab TKJ\n\n## Kondisi sekarang\n- 30 PC siswa (Windows 11), 1 PC guru, 1 printer jaringan, 1 router ke internet (192.168.10.1)\n- IP diketik manual di setiap PC, sering bentrok\n- Situs sekolah di hosting gratis, guru bertukar berkas dengan flashdisk\n\n## Yang diminta\n1. PC lab mendapat IP otomatis. Printer selalu di 192.168.10.50.\n2. Nama lokal: www.sekolah.test, elearning.sekolah.test, srv, printer, router.\n   Alamat IP juga bisa dicari namanya (reverse).\n3. Situs www (profil + daftar siswa) dan elearning, lewat HTTPS,\n   tanpa peringatan sertifikat di PC lab.\n4. Data siswa di database, tampil di www.sekolah.test/siswa.php,\n   bisa disaring per kelas. Aplikasi web tidak boleh memakai akun root database.\n5. Folder bersama \\\\srv.sekolah.test\\guru, hanya untuk guru.\n6. Jam semua PC lab ikut jam server.\n7. Hanya port layanan di atas yang terbuka.\n\n## Di luar lingkup\n- Mail server, proxy Squid, FTP\n- Domain publik dan sertifikat Let's Encrypt\n- Akun siswa per orang di Samba\n\n## Serah terima\n- README untuk teknisi berikutnya\n- Skrip yang menguji semua layanan sekaligus\n- Bukti uji dari PC klien (tangkapan layar)\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-brief-enam",
+          "text": "Aku bisa menyebut enam layanan yang diminta dan untuk siapa masing-masing."
+        },
+        {
+          "id": "ss-brief-lingkup",
+          "text": "Aku sudah menandai apa saja yang di luar lingkup proyek."
+        },
+        {
+          "id": "ss-brief-tanya",
+          "text": "Aku menulis tiga pertanyaan lanjutan untuk kepala lab."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "ss-peta-layanan-dan-urutan",
+      "title": "Petakan layanan dan urutan kerjanya",
+      "est_minutes": 30,
+      "body": "## Layanan saling bergantung\n\nEnam layanan ini tidak bisa dikerjakan dalam urutan sembarang. DHCP memberi tahu klien alamat DNS. Web, Samba, dan sertifikat HTTPS diuji memakai **nama**, jadi DNS harus beres dulu. Sertifikat punya tanggal berlaku, jadi jam server harus benar sebelum sertifikat dibuat. Halaman PHP butuh database.\n\nUrutan yang aman:\n\n1. **Jaringan dasar**: IP statis, hostname, repositori, dan jam (chrony).\n2. **DHCP**: klien mendapat IP, gateway, dan DNS.\n3. **DNS**: semua nama hidup.\n4. **Web dan HTTPS**: situs dan sertifikat.\n5. **Database dan PHP**: halaman siswa.\n6. **Samba**: folder guru.\n7. **Firewall**: terakhir, setelah semua terbukti jalan, supaya kalau ada yang gagal kamu tahu penyebabnya bukan firewall.\n\n## Satu pola untuk setiap layanan\n\nPakai pola yang sama dari kelas untuk setiap layanan, dan jangan lompat langkah:\n\n1. Pasang paket.\n2. Cadangkan berkas bawaan (`cp berkas berkas.asli`).\n3. Tulis konfigurasi.\n4. **Cek sintaks** dengan alat bawaan layanan itu.\n5. Restart atau reload, lalu `systemctl status`.\n6. Uji dari server, lalu uji dari klien.\n\nLangkah 4 yang paling sering dilewati, padahal paling menghemat waktu. Setiap layanan di proyek ini punya pemeriksa sendiri: `kea-dhcp4 -t`, `named-checkconf`, `named-checkzone`, `apache2ctl configtest`, dan `testparm`.\n\n## Yang kamu kerjakan\n\nSalin `layanan.md` dari Bahan. Isi kolom **Uji dari klien** dengan kata-katamu sendiri: apa yang akan kamu tunjukkan ke penguji untuk membuktikan layanan itu jalan. Di langkah uji nanti, tabel ini berubah menjadi daftar periksa.",
+      "materials": [
+        {
+          "id": "ss-m-layanan",
+          "kind": "kode",
+          "name": "layanan.md",
+          "lang": "markdown",
+          "content": "# Peta layanan server sekolah\n\n| Urutan | Layanan | Paket Debian 13 | Unit systemd | Port | Cek sintaks | Uji dari klien |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | Jam (NTP) | chrony | chrony | 123/udp | - | ___ |\n| 2 | DHCP | kea-dhcp4-server | kea-dhcp4-server | 67/udp | kea-dhcp4 -t | ___ |\n| 3 | DNS | bind9, bind9-dnsutils | named | 53/udp+tcp | named-checkconf, named-checkzone | ___ |\n| 4 | Web | apache2 | apache2 | 80, 443/tcp | apache2ctl configtest | ___ |\n| 5 | Database | mariadb-server | mariadb | 3306/tcp (hanya lokal) | - | ___ |\n| 5 | PHP | php, libapache2-mod-php, php-mysql | (di dalam apache2) | - | php -l | ___ |\n| 6 | Berbagi berkas | samba | smbd | 445/tcp | testparm | ___ |\n| 7 | Firewall | ufw | ufw | - | ufw status | ___ |\n\n## Bergantung pada\n- DHCP -> memberi alamat DNS ke klien\n- Web, Samba -> diuji lewat nama, butuh DNS\n- HTTPS -> sertifikat butuh jam yang benar dan nama DNS\n- siswa.php -> butuh MariaDB dan modul PHP\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-ide-urutan",
+          "text": "Aku bisa menjelaskan kenapa DNS dikerjakan sebelum web dan firewall paling akhir."
+        },
+        {
+          "id": "ss-ide-pola",
+          "text": "Aku hafal enam langkah pola kerja per layanan, termasuk cek sintaks."
+        },
+        {
+          "id": "ss-ide-tabel",
+          "text": "Kolom Uji dari klien di layanan.md sudah kuisi untuk setiap layanan."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "ss-siapkan-vm-dan-lab",
+      "title": "Siapkan VM Debian 13 dan klien uji",
+      "est_minutes": 60,
+      "body": "## Lab di laptopmu\n\nKamu butuh dua mesin virtual di satu jaringan yang sama: **server** Debian 13 tanpa desktop, dan **klien** (Windows 10/11 atau Debian 13 dengan desktop) untuk menguji seperti PC lab. Laptop dengan RAM 8 GB cukup: server 1 GB RAM dan disk 12 GB, klien sesuai kebutuhan sistem operasinya.\n\nJaringannya harus meniru lab sekolah: ada gateway ke internet di `192.168.10.1`, dan **tidak ada DHCP lain**, karena nanti servermu yang membagi IP. Di VirtualBox, jenis jaringan yang pas adalah **NAT Network**: VirtualBox memberi gateway di alamat `.1` dan internet lewat laptopmu, dan DHCP bawaannya bisa dimatikan.\n\n```bash\nVBoxManage natnetwork add --netname=lab-sekolah --network=192.168.10.0/24 --enable --dhcp=on\n```\n\nDHCP bawaan sengaja masih **on** dulu, supaya installer Debian mendapat internet dengan mudah. Kamu mematikannya di langkah DHCP nanti. Di pengaturan kedua VM, pilih **Network > Adapter 1 > Attached to: NAT Network > lab-sekolah**.\n\nSupaya bisa SSH dari laptop (lebih nyaman daripada mengetik di jendela konsol), tambahkan port forward:\n\n```bash\nVBoxManage natnetwork modify --netname=lab-sekolah --port-forward-4=\"ssh:tcp:[127.0.0.1]:2222:[192.168.10.10]:22\"\n```\n\nSetelah IP server statis, kamu masuk dengan `ssh -p 2222 namakamu@127.0.0.1`.\n\n**Proxmox:** buat bridge baru (misalnya `vmbr1`) untuk lab, pasang VM router atau pakai router fisik di `192.168.10.1`, dan pastikan tidak ada DHCP lain di bridge itu. Nama antarmuka di VM Proxmox biasanya `ens18`, bukan `enp0s3`.\n\n## Memasang Debian 13\n\nUnduh ISO **netinst amd64** terbaru dari debian.org. Saat instalasi:\n\n- Hostname `srv`, domain `sekolah.test`.\n- Buat user biasa untukmu. Kata sandi root boleh dikosongkan, maka user-mu otomatis mendapat `sudo`.\n- Di **Software selection**, hapus centang desktop. Centang hanya **SSH server** dan **standard system utilities**.\n\nSetelah boot, cek versinya:\n\n```bash\ncat /etc/debian_version\nip -br link\n```\n\nBaris pertama harus `13.x`. Baris kedua menunjukkan nama antarmuka. Di VirtualBox biasanya `enp0s3`. **Catat nama ini.** Seluruh proyek memakai `enp0s3`. Kalau milikmu berbeda, ganti di setiap berkas yang menyebutnya.\n\n## Versi yang akan kamu temui\n\n| Layanan | Versi di Debian 13 |\n| --- | --- |\n| Kea DHCP | 2.6 |\n| BIND | 9.20 |\n| Apache | 2.4 |\n| PHP | 8.4 |\n| MariaDB | 11.8 |\n| Samba | 4.22 |\n| chrony | 4.6 |\n\nTutorial lama di internet sering memakai `isc-dhcp-server`, `mysql`, atau `mysql_secure_installation`. Di Debian 13 padanannya Kea, `mariadb`, dan `mariadb-secure-installation`. Kalau ragu, kelas Layanan Server Jaringan memakai versi yang sama dengan proyek ini.\n\n## Ambil snapshot\n\nMatikan server, lalu ambil snapshot bernama `bersih`. Kalau nanti konfigurasi rusak parah, kamu bisa kembali ke titik ini dalam hitungan detik. Ambil snapshot lagi setiap satu layanan selesai.",
+      "materials": [
+        {
+          "id": "ss-m-kelas",
+          "kind": "tautan",
+          "name": "Kelas Layanan Server Jaringan di Ruang Materi",
+          "url": "/belajar/layanan-server-jaringan"
+        },
+        {
+          "id": "ss-m-debian-iso",
+          "kind": "tautan",
+          "name": "Debian: unduh ISO netinst",
+          "url": "https://www.debian.org/distrib/netinst"
+        },
+        {
+          "id": "ss-m-debian-install",
+          "kind": "tautan",
+          "name": "Panduan instalasi Debian 13 (amd64)",
+          "url": "https://www.debian.org/releases/trixie/amd64/"
+        },
+        {
+          "id": "ss-m-vbox-natnet",
+          "kind": "tautan",
+          "name": "VirtualBox: NAT Network dan VBoxManage natnetwork",
+          "url": "https://www.virtualbox.org/manual/topics/vboxmanage.html#vboxmanage-natnetwork"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-tek-natnet",
+          "text": "Jaringan lab-sekolah 192.168.10.0/24 sudah ada dan dipakai kedua VM."
+        },
+        {
+          "id": "ss-tek-debian",
+          "text": "cat /etc/debian_version di server menunjukkan 13.x, tanpa desktop."
+        },
+        {
+          "id": "ss-tek-iface",
+          "text": "Aku sudah mencatat nama antarmuka jaringan server."
+        },
+        {
+          "id": "ss-tek-snapshot",
+          "text": "Snapshot bersih sudah kuambil."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "ss-rencana-ip-nama-port",
+      "title": "Rencana IP, nama, akun, dan port",
+      "est_minutes": 45,
+      "body": "## Tulis dulu, ketik kemudian\n\nHampir semua galat di UKK berasal dari angka yang tidak konsisten: pool DHCP yang memuat alamat server, record DNS yang menunjuk ke IP lama, atau nama yang di Apache berbeda satu huruf dengan di DNS. Satu berkas rencana yang kamu rujuk terus mencegah semua itu.\n\n![Topologi lab: server srv di 192.168.10.10 melayani PC klien lewat DHCP, DNS, web, Samba, dan NTP. Perhatikan alamat yang berada di luar pool: gateway .1, server .10, dan printer .50 (reservasi).](/studio/server-sekolah-debian/topologi-lab.svg)\n\n## Aturan alamat\n\n- **Pool DHCP** `.100` sampai `.200`. Tidak memuat network (`.0`), broadcast (`.255`), gateway (`.1`), server (`.10`), maupun printer (`.50`).\n- **Printer** memakai **reservasi** DHCP berdasarkan MAC, bukan IP manual. Kalau printer di-reset ke pengaturan pabrik, ia tetap mendapat `.50`.\n- **Nama**: `srv` adalah nama asli server (record A). `www` dan `elearning` adalah **alias** (CNAME) ke `srv`. Kalau IP server pindah, kamu hanya mengubah satu baris.\n\n## Akun\n\nTulis daftar akun dan perannya, **tanpa sandi**. Sandi disimpan di password manager, bukan di berkas proyek.\n\n| Akun | Di mana | Hak |\n| --- | --- | --- |\n| user-mu | Linux | sudo |\n| `webuser`@`localhost` | MariaDB | hanya `SELECT` di `sekolah_db` |\n| `guru1`, `guru2` | Linux tanpa shell + Samba | baca tulis share `guru` |\n| `siswa1` | Linux tanpa shell + Samba | tidak punya akses ke `guru` (untuk uji penolakan) |\n\nKenapa `webuser` hanya `SELECT`? Halaman siswa hanya membaca. Kalau suatu hari ada celah di PHP-mu, penyerang tidak bisa mengubah atau menghapus data lewat akun itu.\n\n## Yang kamu kerjakan\n\nSalin `rencana.md` dari Bahan ke folder proyek. Kalau nama antarmukamu bukan `enp0s3`, perbaiki di sini dulu. Setiap kali ragu di langkah berikutnya, buka berkas ini.",
+      "materials": [
+        {
+          "id": "ss-m-rencana",
+          "kind": "kode",
+          "name": "rencana.md",
+          "lang": "markdown",
+          "content": "# Rencana server SMK Harapan Nusantara (lab)\n\n## Jaringan\n| Komponen | Nilai |\n| --- | --- |\n| Jaringan LAN | 192.168.10.0/24 |\n| Gateway (router lab) | 192.168.10.1 |\n| Server | 192.168.10.10, antarmuka enp0s3, nama srv.sekolah.test |\n| Printer (reservasi DHCP) | 192.168.10.50, MAC 08:00:27:aa:bb:cc |\n| Pool DHCP klien | 192.168.10.100 - 192.168.10.200, sewa 1 jam |\n| DNS untuk klien | 192.168.10.10 |\n| Forwarder DNS server | 1.1.1.1, 8.8.8.8 |\n| NTP untuk klien | 192.168.10.10 |\n\n## Record DNS (zona sekolah.test)\n| Nama | Jenis | Isi |\n| --- | --- | --- |\n| @ | NS | ns1.sekolah.test. |\n| @, ns1, srv | A | 192.168.10.10 |\n| router | A | 192.168.10.1 |\n| printer | A | 192.168.10.50 |\n| www, elearning | CNAME | srv |\n\n## Reverse (zona 10.168.192.in-addr.arpa)\n| Oktet | PTR |\n| --- | --- |\n| 1 | router.sekolah.test. |\n| 10 | srv.sekolah.test. |\n| 50 | printer.sekolah.test. |\n\n## Situs\n| Nama | Folder | Sertifikat |\n| --- | --- | --- |\n| www.sekolah.test (alias sekolah.test) | /var/www/sekolah | sekolah.crt dari CA Lab |\n| elearning.sekolah.test | /var/www/elearning | sekolah.crt (SAN yang sama) |\n\n## Port yang dibuka di firewall\n22/tcp (SSH), 53/udp+tcp (DNS), 67/udp (DHCP), 80+443/tcp (web),\n123/udp (NTP), 445/tcp (Samba). MariaDB 3306 TIDAK dibuka.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-ran-pool",
+          "text": "Pool DHCP-ku tidak memuat network, broadcast, gateway, server, maupun printer."
+        },
+        {
+          "id": "ss-ran-cname",
+          "text": "Aku tahu kenapa www dan elearning dibuat CNAME ke srv, bukan record A sendiri."
+        },
+        {
+          "id": "ss-ran-akun",
+          "text": "Daftar akun dan haknya sudah tertulis tanpa sandi."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ss-ip-statis-dan-jam",
+      "title": "IP statis, nama host, dan jam server",
+      "est_minutes": 60,
+      "body": "## IP statis\n\nServer harus punya alamat tetap: klien akan diberi tahu \"DNS-mu di 192.168.10.10\". Debian 13 tanpa desktop mengatur jaringan dengan **ifupdown**. Kerjakan dari jendela konsol VM (bukan SSH), karena salah ketik bisa memutus koneksi.\n\n```bash\nsudo cp /etc/network/interfaces /etc/network/interfaces.asli\nsudo nano /etc/network/interfaces\n```\n\nGanti isinya dengan `/etc/network/interfaces` dari Bahan, lalu:\n\n```bash\nsudo systemctl restart networking\nip -4 addr show enp0s3\nip route\n```\n\nHarus terlihat `inet 192.168.10.10/24` dan `default via 192.168.10.1`. Kalau `networking` gagal, baca `journalctl -u networking -b`.\n\n## Resolver sementara, hostname, dan /etc/hosts\n\nDNS servermu sendiri belum ada, jadi untuk sementara server bertanya ke DNS publik. Tulis `/etc/resolv.conf` dari Bahan. Nanti di langkah DNS kamu menggantinya ke `127.0.0.1`.\n\n```bash\nsudo hostnamectl set-hostname srv\nsudo nano /etc/hosts\nhostname -f\nping -c 2 deb.debian.org\n```\n\n`hostname -f` harus mencetak `srv.sekolah.test`. Kalau masih `srv` saja, baris `192.168.10.10` di `/etc/hosts` belum benar.\n\n## Repositori dan update\n\nCek bahwa `/etc/apt/sources.list.d/debian.sources` memuat `trixie`, `trixie-updates`, dan `trixie-security` (format deb822, lihat bab Persiapan di kelas). Kalau masih ada baris `deb cdrom:` di `/etc/apt/sources.list`, beri `#` di depannya. Lalu:\n\n```bash\nsudo apt update && sudo apt full-upgrade -y\nsudo apt install -y bind9-dnsutils curl\n```\n\n`bind9-dnsutils` memberimu `dig`, dan `curl` dipakai untuk menguji web. Keduanya juga dibutuhkan skrip uji nanti.\n\n## Jam server dengan chrony\n\nSertifikat HTTPS punya tanggal mulai dan tanggal kedaluwarsa. Jam server yang salah membuat sertifikat dianggap belum berlaku. Selain itu, lab ingin semua PC ikut jam server. **chrony** bisa dua-duanya: menyinkronkan jam server ke internet, sekaligus melayani klien LAN.\n\n```bash\nsudo apt install -y chrony\nsudo timedatectl set-timezone Asia/Jakarta\n```\n\nMemasang chrony otomatis melepas `systemd-timesyncd`. Konfigurasi bawaan Debian sudah memakai `pool 2.debian.pool.ntp.org iburst` dan membaca semua berkas di `/etc/chrony/conf.d/`. Kamu cukup menambah satu berkas yang mengizinkan LAN bertanya, yaitu `/etc/chrony/conf.d/lan.conf` dari Bahan.\n\n```bash\nsudo systemctl restart chrony\nchronyc sources\nchronyc tracking\n```\n\nTunggu satu menit. Di `chronyc sources`, satu baris harus bertanda `^*` (sumber yang sedang dipakai). Di `chronyc tracking`, `Leap status` harus `Normal`. Tanpa baris `allow`, chrony hanya menjadi klien dan tidak membuka port 123 untuk LAN. Buktikan dengan `ss -ulpn | grep ':123 '`.\n\nAmbil snapshot `dasar` setelah langkah ini.",
+      "materials": [
+        {
+          "id": "ss-m-interfaces",
+          "kind": "kode",
+          "name": "/etc/network/interfaces",
+          "lang": "text",
+          "content": "source /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\nauto enp0s3\niface enp0s3 inet static\n    address 192.168.10.10/24\n    gateway 192.168.10.1\n"
+        },
+        {
+          "id": "ss-m-resolv-awal",
+          "kind": "kode",
+          "name": "/etc/resolv.conf (sementara)",
+          "lang": "text",
+          "content": "nameserver 1.1.1.1\nsearch sekolah.test\n"
+        },
+        {
+          "id": "ss-m-hosts",
+          "kind": "kode",
+          "name": "/etc/hosts",
+          "lang": "text",
+          "content": "127.0.0.1       localhost\n192.168.10.10   srv.sekolah.test  srv\n\n::1     localhost ip6-localhost ip6-loopback\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n"
+        },
+        {
+          "id": "ss-m-chrony-lan",
+          "kind": "kode",
+          "name": "/etc/chrony/conf.d/lan.conf",
+          "lang": "text",
+          "content": "# Izinkan PC lab bertanya waktu ke server ini (UDP 123)\nallow 192.168.10.0/24\n"
+        },
+        {
+          "id": "ss-m-doc-chrony",
+          "kind": "tautan",
+          "name": "chrony 4.6: referensi chrony.conf",
+          "url": "https://chrony-project.org/doc/4.6/chrony.conf.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-dasar-ip",
+          "text": "ip -4 addr menunjukkan 192.168.10.10/24 dan ip route menunjukkan gateway 192.168.10.1."
+        },
+        {
+          "id": "ss-dasar-fqdn",
+          "text": "hostname -f mencetak srv.sekolah.test."
+        },
+        {
+          "id": "ss-dasar-chrony",
+          "text": "chronyc sources punya baris ^* dan chrony mendengar UDP 123."
+        },
+        {
+          "id": "ss-dasar-snapshot",
+          "text": "Snapshot dasar sudah kuambil."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ss-dhcp-kea",
+      "title": "DHCP dengan Kea dan reservasi printer",
+      "est_minutes": 75,
+      "body": "## Matikan DHCP lain dulu\n\nDua server DHCP di satu segmen adalah sumber masalah paling klasik: klien menerima tawaran dari yang lebih cepat menjawab. Matikan DHCP bawaan jaringan lab di laptopmu:\n\n```bash\nVBoxManage natnetwork modify --netname=lab-sekolah --dhcp=off\n```\n\nDi lab sungguhan, matikan DHCP di router sekolah. Ingat cara kerja DHCP dari kelas: empat langkah DORA, server di UDP 67, klien di UDP 68.\n\n![Empat langkah DORA. Discover adalah broadcast, karena itu server DHCP harus satu segmen dengan klien.](gambar:dhcp-dora)\n\n## Pasang dan tulis konfigurasi\n\n```bash\nsudo apt install -y kea-dhcp4-server\nsudo cp /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp4.conf.asli\nsudo nano /etc/kea/kea-dhcp4.conf\n```\n\nHapus seluruh isi berkas bawaan yang panjang itu, lalu tempel `kea-dhcp4.conf` dari Bahan. Bedanya dengan contoh di kelas hanya dua: reservasi printer diberi `hostname`, dan ada `\"ip-address\"` yang sengaja di luar pool.\n\nKonfigurasi Kea adalah **JSON**. Satu koma berlebih setelah elemen terakhir sudah cukup untuk membuat layanan menolak start. Karena itu selalu uji dulu:\n\n```bash\nsudo kea-dhcp4 -t /etc/kea/kea-dhcp4.conf\necho $?\n```\n\nAngka `0` berarti konfigurasi bisa dimuat. Coba sengaja tambahkan koma setelah `\"data\": \"sekolah.test\" }` dan jalankan lagi, supaya kamu kenal bentuk pesan galatnya (ia menyebut baris dan kolom). Hapus lagi komanya, lalu:\n\n```bash\nsudo systemctl restart kea-dhcp4-server\nsystemctl status kea-dhcp4-server\n```\n\nStatus harus `active (running)`. Kalau `failed`, jawabannya ada di `journalctl -u kea-dhcp4-server -e`.\n\n## Uji dari klien\n\nNyalakan VM klien (adapter di `lab-sekolah`).\n\n- **Windows:** `ipconfig /release`, `ipconfig /renew`, lalu `ipconfig /all`. Harus terlihat alamat dari `.100`-`.200`, Default Gateway `192.168.10.1`, DNS Servers `192.168.10.10`, dan **DHCP Server `192.168.10.10`**. Baris terakhir itu bukti yang menjawab adalah servermu.\n- **Debian dengan desktop:** putuskan lalu sambungkan lagi jaringannya, lalu `ip -4 addr` dan `cat /etc/resolv.conf`.\n\nDi server, sewa tercatat di berkas CSV:\n\n```bash\nsudo cat /var/lib/kea/kea-leases4.csv\n```\n\n## Uji reservasi tanpa printer\n\nKamu tidak perlu printer sungguhan. Matikan VM klien, ubah MAC adapter-nya di VirtualBox menjadi `080027AABBCC`, lalu nyalakan lagi. Klien itu sekarang harus mendapat `192.168.10.50`. Kembalikan MAC asli setelah selesai.\n\n## Kalau klien tidak mendapat IP\n\n| Gejala | Periksa |\n| --- | --- |\n| Layanan `failed`, log menyebut parsing | Koma, kurung, atau kutip di JSON |\n| Layanan jalan, klien tidak dapat IP | Nama antarmuka di `interfaces-config` sama dengan `ip -br link`? |\n| Klien dapat IP dari jaringan lain | DHCP bawaan NAT Network atau router belum mati |",
+      "materials": [
+        {
+          "id": "ss-m-kea",
+          "kind": "kode",
+          "name": "/etc/kea/kea-dhcp4.conf",
+          "lang": "json",
+          "content": "{\n  \"Dhcp4\": {\n    \"interfaces-config\": {\n      \"interfaces\": [ \"enp0s3\" ]\n    },\n    \"lease-database\": {\n      \"type\": \"memfile\",\n      \"persist\": true,\n      \"lfc-interval\": 3600\n    },\n    \"valid-lifetime\": 3600,\n    \"subnet4\": [\n      {\n        \"id\": 1,\n        \"subnet\": \"192.168.10.0/24\",\n        \"pools\": [ { \"pool\": \"192.168.10.100 - 192.168.10.200\" } ],\n        \"option-data\": [\n          { \"name\": \"routers\", \"data\": \"192.168.10.1\" },\n          { \"name\": \"domain-name-servers\", \"data\": \"192.168.10.10\" },\n          { \"name\": \"domain-name\", \"data\": \"sekolah.test\" }\n        ],\n        \"reservations\": [\n          {\n            \"hw-address\": \"08:00:27:aa:bb:cc\",\n            \"ip-address\": \"192.168.10.50\",\n            \"hostname\": \"printer\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+        },
+        {
+          "id": "ss-m-doc-kea",
+          "kind": "tautan",
+          "name": "Kea 2.6: konfigurasi server DHCPv4",
+          "url": "https://kea.readthedocs.io/en/kea-2.6.3/arm/dhcp4-srv.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-kea-tes",
+          "text": "kea-dhcp4 -t keluar dengan kode 0, dan aku pernah melihat pesan galat koma berlebih."
+        },
+        {
+          "id": "ss-kea-klien",
+          "text": "Klien mendapat IP dari pool dengan DHCP Server 192.168.10.10."
+        },
+        {
+          "id": "ss-kea-reservasi",
+          "text": "Klien dengan MAC 08:00:27:aa:bb:cc mendapat 192.168.10.50."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ss-dns-bind9",
+      "title": "DNS BIND9: zona forward dan reverse",
+      "est_minutes": 105,
+      "body": "## Pasang BIND9\n\n```bash\nsudo apt install -y bind9\n```\n\nLayanannya bernama `named` (nama `bind9` juga diterima sebagai alias). Ada tiga berkas yang kamu sentuh di `/etc/bind`:\n\n- `named.conf.options`: opsi global, termasuk forwarder dan siapa yang boleh bertanya.\n- `named.conf.local`: daftar zona milikmu.\n- `db.sekolah.test` dan `db.192.168.10`: isi zona, kamu buat dari nol.\n\n## Dua jenis pertanyaan\n\nServermu menjawab dua jenis pertanyaan dengan cara berbeda. Nama di `sekolah.test` dijawab langsung dari berkas zona, dengan flag `aa` (otoritatif). Nama internet seperti `deb.debian.org` tidak ada di zonamu, jadi diteruskan ke forwarder lalu disimpan di cache.\n\n![Alur jawaban DNS di server sekolah. Kiri: nama lokal dijawab dari berkas zona, termasuk mengikuti CNAME www ke srv. Kanan: nama internet diteruskan ke 1.1.1.1 lalu di-cache.](/studio/server-sekolah-debian/alur-dns.svg)\n\nTanpa forwarder, BIND akan bertanya sendiri mulai dari root server. Simulasi berikut menunjukkan jalan panjang itu, dan kenapa cache mempercepat pertanyaan kedua.\n\n![Simulasi pencarian DNS dari klien ke resolver, root, TLD, sampai server otoritatif. Nyalakan cache untuk melihat jawaban langsung dari resolver.](sim:dns-tcp-handshake)\n\n## Opsi dan daftar zona\n\nCadangkan lalu ganti `named.conf.options` dengan versi di Bahan. Hal yang penting:\n\n- `allow-recursion` membatasi siapa yang boleh menanyakan nama internet. Tanpa ini, server DNS yang terbuka ke internet bisa dipakai untuk serangan amplifikasi.\n- `allow-transfer { none; }` menolak siapa pun menyalin seluruh zonamu, karena belum ada server sekunder.\n- `listen-on` hanya di loopback dan IP LAN.\n\nLalu tambahkan dua zona di `named.conf.local`. `type primary` adalah nama baru untuk `type master`. BIND 9.20 menerima keduanya.\n\n## Berkas zona\n\nBuat `/etc/bind/db.sekolah.test` dan `/etc/bind/db.192.168.10` dari Bahan. Tiga hal yang paling sering salah di UKK:\n\n1. **Titik di akhir nama lengkap.** `ns1.sekolah.test.` dengan titik berarti nama lengkap. Tanpa titik, BIND menambahkan nama zona sehingga menjadi `ns1.sekolah.test.sekolah.test.`.\n2. **Serial.** Format `YYYYMMDDnn`. Setiap kali mengubah zona, naikkan serial (`2026120101` menjadi `2026120102`).\n3. **Zona reverse.** Namanya tiga oktet jaringan **dibalik** ditambah `in-addr.arpa`. Isi record-nya cukup oktet terakhir.\n\n## Cek, jalankan, uji\n\n```bash\nsudo named-checkconf\nsudo named-checkzone sekolah.test /etc/bind/db.sekolah.test\nsudo named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10\nsudo systemctl restart named\nsystemctl status named\n```\n\n`named-checkconf` diam bila benar. Setiap `named-checkzone` harus diakhiri `OK`. Lalu uji:\n\n```bash\ndig @192.168.10.10 www.sekolah.test\ndig @192.168.10.10 -x 192.168.10.50 +short\ndig @192.168.10.10 deb.debian.org +short\n```\n\nPada pertanyaan pertama, cari `status: NOERROR`, flag `aa`, dan ANSWER SECTION berisi CNAME `www` ke `srv` diikuti A `192.168.10.10`. Pertanyaan kedua harus menjawab `printer.sekolah.test.`, dan yang ketiga harus memberi alamat IP (bukti forwarder jalan).\n\n## Server memakai DNS-nya sendiri\n\nSekarang ganti `/etc/resolv.conf` di server menjadi versi akhir dari Bahan, lalu `ping -c 1 www.sekolah.test`.\n\nDi klien, perbarui IP (`ipconfig /renew`) supaya DNS dari DHCP terpakai, lalu `nslookup www.sekolah.test` dan `nslookup 192.168.10.10`. Keduanya harus menyebut `Server: srv.sekolah.test` (hasil PTR) dan menjawab dengan benar.",
+      "materials": [
+        {
+          "id": "ss-m-named-options",
+          "kind": "kode",
+          "name": "/etc/bind/named.conf.options",
+          "lang": "text",
+          "content": "options {\n    directory \"/var/cache/bind\";\n\n    forwarders { 1.1.1.1; 8.8.8.8; };\n    allow-recursion { 127.0.0.1; 192.168.10.0/24; };\n    allow-transfer { none; };\n\n    dnssec-validation auto;\n    listen-on { 127.0.0.1; 192.168.10.10; };\n    listen-on-v6 { none; };\n};\n"
+        },
+        {
+          "id": "ss-m-named-local",
+          "kind": "kode",
+          "name": "/etc/bind/named.conf.local",
+          "lang": "text",
+          "content": "zone \"sekolah.test\" {\n    type primary;\n    file \"/etc/bind/db.sekolah.test\";\n};\n\nzone \"10.168.192.in-addr.arpa\" {\n    type primary;\n    file \"/etc/bind/db.192.168.10\";\n};\n"
+        },
+        {
+          "id": "ss-m-zona-forward",
+          "kind": "kode",
+          "name": "/etc/bind/db.sekolah.test",
+          "lang": "text",
+          "content": "$TTL 86400\n@   IN  SOA ns1.sekolah.test. admin.sekolah.test. (\n        2026120101 ; serial\n        3600       ; refresh\n        900        ; retry\n        604800     ; expire\n        86400 )    ; negative cache TTL\n\n@          IN NS     ns1.sekolah.test.\n@          IN A      192.168.10.10\nns1        IN A      192.168.10.10\nsrv        IN A      192.168.10.10\nrouter     IN A      192.168.10.1\nprinter    IN A      192.168.10.50\nwww        IN CNAME  srv\nelearning  IN CNAME  srv\n"
+        },
+        {
+          "id": "ss-m-zona-reverse",
+          "kind": "kode",
+          "name": "/etc/bind/db.192.168.10",
+          "lang": "text",
+          "content": "$TTL 86400\n@   IN  SOA ns1.sekolah.test. admin.sekolah.test. (\n        2026120101 3600 900 604800 86400 )\n@   IN NS   ns1.sekolah.test.\n1   IN PTR  router.sekolah.test.\n10  IN PTR  srv.sekolah.test.\n50  IN PTR  printer.sekolah.test.\n"
+        },
+        {
+          "id": "ss-m-resolv-akhir",
+          "kind": "kode",
+          "name": "/etc/resolv.conf (akhir)",
+          "lang": "text",
+          "content": "nameserver 127.0.0.1\nsearch sekolah.test\n"
+        },
+        {
+          "id": "ss-m-doc-bind",
+          "kind": "tautan",
+          "name": "BIND 9.20: Administrator Reference Manual",
+          "url": "https://bind9.readthedocs.io/en/v9.20.0/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-dns-cek",
+          "text": "named-checkconf diam dan kedua named-checkzone diakhiri OK."
+        },
+        {
+          "id": "ss-dns-forward",
+          "text": "dig www.sekolah.test menjawab NOERROR, flag aa, CNAME ke srv dan A 192.168.10.10."
+        },
+        {
+          "id": "ss-dns-reverse",
+          "text": "dig -x 192.168.10.50 menjawab printer.sekolah.test."
+        },
+        {
+          "id": "ss-dns-klien",
+          "text": "nslookup www.sekolah.test dari klien berhasil tanpa menyebut alamat server."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ss-apache-https-ca",
+      "title": "Apache2: dua situs dan HTTPS dari CA sekolah",
+      "est_minutes": 120,
+      "body": "## Kenapa membuat CA sendiri\n\nSertifikat self-signed biasa membuat browser memberi peringatan di setiap PC, dan siswa jadi terbiasa menekan \"lanjutkan saja\". Itu kebiasaan buruk. Let's Encrypt tidak bisa dipakai karena `.test` bukan domain publik.\n\nJalan tengahnya adalah **CA (Certificate Authority) milik sekolah**. Kamu membuat satu sertifikat CA, memasangnya sekali di setiap PC lab sebagai CA tepercaya, lalu memakai CA itu untuk menandatangani sertifikat web server. Browser memercayai sertifikat server karena ia memercayai penandatangannya.\n\n![Rantai kepercayaan: CA Lab menandatangani sertifikat sekolah.crt. PC lab yang sudah memasang ca-sekolah.crt memercayai situs tanpa peringatan. Kunci CA tidak pernah meninggalkan folder /root/ca.](/studio/server-sekolah-debian/rantai-sertifikat.svg)\n\n## Pasang Apache dan siapkan folder situs\n\n```bash\nsudo apt install -y apache2\nsudo a2enmod ssl\nsudo mkdir -p /var/www/sekolah /var/www/elearning\n```\n\nTempel `index.html` situs utama ke `/var/www/sekolah/index.html` dan halaman e-learning ke `/var/www/elearning/index.html` (keduanya di Bahan).\n\nHilangkan peringatan \"Could not reliably determine the server's fully qualified domain name\" dengan `servername.conf`:\n\n```bash\nsudo nano /etc/apache2/conf-available/servername.conf\nsudo a2enconf servername\n```\n\n## Buat CA dan sertifikat server\n\nJalankan `buat-ca.sh` dari Bahan **sekali saja**, sebagai root:\n\n```bash\nsudo bash buat-ca.sh\n```\n\nSkrip itu membuat kunci dan sertifikat CA di `/root/ca`, membuat sertifikat server untuk tiga nama (`www.sekolah.test`, `sekolah.test`, `elearning.sekolah.test`), memasangnya di `/etc/ssl`, dan menyalin sertifikat CA ke situs supaya bisa diunduh klien. Perhatikan:\n\n- `subjectAltName` wajib. Browser modern hanya membaca nama di SAN, bukan di CN.\n- Sertifikat server berlaku **satu tahun**, CA-nya lima tahun. Masa berlaku yang pendek membuat kunci server yang bocor tidak lama berguna. Pasang pengingat di kalender untuk memperbaruinya.\n- Kunci server di `/etc/ssl/private` dengan izin `600`. **Kunci CA di `/root/ca` adalah barang paling rahasia di proyek ini**: siapa pun yang memegangnya bisa membuat sertifikat palsu untuk situs apa pun yang dipercaya PC lab. Jangan pernah memasukkannya ke Git.\n\n## Dua virtual host\n\nBuat dua berkas di `/etc/apache2/sites-available/` dari Bahan, lalu aktifkan:\n\n```bash\nsudo a2ensite 10-sekolah.conf 20-elearning.conf\nsudo a2dissite 000-default.conf\nsudo apache2ctl configtest\nsudo systemctl reload apache2\nsudo apache2ctl -S\n```\n\nKenapa ada angka di depan nama berkas? Apache membaca `sites-enabled` **urut abjad**, dan untuk alamat atau nama yang tidak cocok dengan situs mana pun, ia memakai virtual host **pertama** di port itu. Tanpa angka, `elearning.conf` akan menang atas `sekolah.conf`, dan orang yang mengetik `https://192.168.10.10` malah melihat e-learning. `apache2ctl -S` menunjukkan virtual host mana yang menjadi `default server`.\n\nSetiap situs punya dua blok: port 80 yang hanya **mengalihkan** ke HTTPS, dan port 443 yang benar-benar menyajikan halaman. Log tiap situs terpisah, jadi kamu langsung tahu situs mana yang bermasalah.\n\n## Uji dari server\n\n```bash\ncurl -I http://www.sekolah.test\ncurl -I https://elearning.sekolah.test\n```\n\nYang pertama harus `301 Moved Permanently` dengan `Location: https://www.sekolah.test/`. Yang kedua gagal dengan pesan `unable to get local issuer certificate`. Itu wajar: server sendiri belum memercayai CA-mu. Pasang CA di server:\n\n```bash\nsudo cp /root/ca/ca-sekolah.crt /usr/local/share/ca-certificates/\nsudo update-ca-certificates\ncurl -I https://elearning.sekolah.test\n```\n\nSekarang `HTTP/1.1 200 OK`, **tanpa** `-k`.\n\n## Pasang CA di klien\n\nUnduh `https://www.sekolah.test/ca-sekolah.crt` dari klien (kali ini peringatan memang masih muncul). Sebelum memasangnya, **cocokkan sidik jarinya** dengan yang dicetak `buat-ca.sh` di server. Kalau sama, berkas itu memang CA-mu, bukan sisipan orang lain.\n\n- **Windows:** klik ganda berkas, **Install Certificate > Local Machine > Place all certificates in the following store > Trusted Root Certification Authorities**. Edge dan Chrome memakai daftar ini. Firefox biasanya ikut membacanya. Kalau Firefox masih memberi peringatan, impor manual seperti cara Linux di bawah.\n- **Debian:** `sudo cp ca-sekolah.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`. Firefox di Linux punya daftarnya sendiri: **Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import**.\n\nTutup lalu buka lagi browser, dan buka `http://www.sekolah.test`. Browser harus pindah ke HTTPS dengan ikon gembok tanpa peringatan.",
+      "materials": [
+        {
+          "id": "ss-m-buat-ca",
+          "kind": "kode",
+          "name": "buat-ca.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# Buat CA Lab sekolah dan sertifikat server. Jalankan SEKALI sebagai root: sudo bash buat-ca.sh\nset -euo pipefail\n\nCA_DIR=/root/ca\nNAMA_CA=\"CA Lab SMK Harapan Nusantara\"\nSAN=\"DNS:www.sekolah.test,DNS:sekolah.test,DNS:elearning.sekolah.test\"\n\nmkdir -p \"$CA_DIR\"\nchmod 700 \"$CA_DIR\"\ncd \"$CA_DIR\"\n\nif [ -e ca-sekolah.key ]; then\n  echo \"CA sudah ada di $CA_DIR, tidak dibuat ulang.\" >&2\n  exit 1\nfi\n\n# 1. CA: berlaku 5 tahun, hanya boleh menandatangani sertifikat\nopenssl req -x509 -new -nodes -newkey rsa:3072 -days 1825 \\\n  -keyout ca-sekolah.key -out ca-sekolah.crt \\\n  -subj \"/CN=$NAMA_CA\" \\\n  -addext \"basicConstraints=critical,CA:TRUE\" \\\n  -addext \"keyUsage=critical,keyCertSign,cRLSign\"\n\n# 2. Kunci dan permintaan sertifikat (CSR) untuk web server\nopenssl req -new -nodes -newkey rsa:2048 \\\n  -keyout sekolah.key -out sekolah.csr \\\n  -subj \"/CN=www.sekolah.test\"\n\n# 3. CA menandatangani sertifikat server, berlaku 1 tahun\ncat > sekolah.ext <<EOF\nbasicConstraints = CA:FALSE\nkeyUsage = critical, digitalSignature, keyEncipherment\nextendedKeyUsage = serverAuth\nsubjectAltName = $SAN\nEOF\nopenssl x509 -req -in sekolah.csr -CA ca-sekolah.crt -CAkey ca-sekolah.key \\\n  -CAcreateserial -days 365 -sha256 -extfile sekolah.ext -out sekolah.crt\n\n# 4. Pasang untuk Apache, dan sediakan sertifikat CA (bukan kuncinya) untuk diunduh klien\ninstall -m 644 sekolah.crt /etc/ssl/certs/sekolah.crt\ninstall -m 600 sekolah.key /etc/ssl/private/sekolah.key\ninstall -m 644 ca-sekolah.crt /var/www/sekolah/ca-sekolah.crt\nchmod 600 ca-sekolah.key\n\nopenssl verify -CAfile ca-sekolah.crt sekolah.crt\nopenssl x509 -in sekolah.crt -noout -subject -enddate -ext subjectAltName\necho \"Sidik jari CA (cocokkan di klien):\"\nopenssl x509 -in ca-sekolah.crt -noout -fingerprint -sha256\n"
+        },
+        {
+          "id": "ss-m-servername",
+          "kind": "kode",
+          "name": "/etc/apache2/conf-available/servername.conf",
+          "lang": "apacheconf",
+          "content": "ServerName srv.sekolah.test\n"
+        },
+        {
+          "id": "ss-m-vhost-sekolah",
+          "kind": "kode",
+          "name": "/etc/apache2/sites-available/10-sekolah.conf",
+          "lang": "apacheconf",
+          "content": "<VirtualHost *:80>\n    ServerName www.sekolah.test\n    ServerAlias sekolah.test\n    Redirect permanent / https://www.sekolah.test/\n</VirtualHost>\n\n<VirtualHost *:443>\n    ServerName www.sekolah.test\n    ServerAlias sekolah.test\n    ServerAdmin admin@sekolah.test\n    DocumentRoot /var/www/sekolah\n\n    SSLEngine on\n    SSLCertificateFile    /etc/ssl/certs/sekolah.crt\n    SSLCertificateKeyFile /etc/ssl/private/sekolah.key\n\n    <Directory /var/www/sekolah>\n        Options -Indexes\n        AllowOverride None\n        Require all granted\n    </Directory>\n\n    ErrorLog ${APACHE_LOG_DIR}/sekolah-error.log\n    CustomLog ${APACHE_LOG_DIR}/sekolah-access.log combined\n</VirtualHost>\n"
+        },
+        {
+          "id": "ss-m-vhost-elearning",
+          "kind": "kode",
+          "name": "/etc/apache2/sites-available/20-elearning.conf",
+          "lang": "apacheconf",
+          "content": "<VirtualHost *:80>\n    ServerName elearning.sekolah.test\n    Redirect permanent / https://elearning.sekolah.test/\n</VirtualHost>\n\n<VirtualHost *:443>\n    ServerName elearning.sekolah.test\n    ServerAdmin admin@sekolah.test\n    DocumentRoot /var/www/elearning\n\n    SSLEngine on\n    SSLCertificateFile    /etc/ssl/certs/sekolah.crt\n    SSLCertificateKeyFile /etc/ssl/private/sekolah.key\n\n    <Directory /var/www/elearning>\n        Options -Indexes\n        AllowOverride None\n        Require all granted\n    </Directory>\n\n    ErrorLog ${APACHE_LOG_DIR}/elearning-error.log\n    CustomLog ${APACHE_LOG_DIR}/elearning-access.log combined\n</VirtualHost>\n"
+        },
+        {
+          "id": "ss-m-index-sekolah",
+          "kind": "kode",
+          "name": "/var/www/sekolah/index.html",
+          "lang": "html",
+          "content": "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>SMK Harapan Nusantara</title>\n</head>\n<body>\n  <h1>SMK Harapan Nusantara</h1>\n  <p>Situs lab TKJ, dilayani oleh srv.sekolah.test.</p>\n  <ul>\n    <li><a href=\"/siswa.php\">Daftar siswa</a></li>\n    <li><a href=\"https://elearning.sekolah.test/\">E-Learning</a></li>\n    <li><a href=\"/ca-sekolah.crt\">Unduh sertifikat CA Lab</a></li>\n  </ul>\n</body>\n</html>\n"
+        },
+        {
+          "id": "ss-m-index-elearning",
+          "kind": "kode",
+          "name": "/var/www/elearning/index.html",
+          "lang": "html",
+          "content": "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>E-Learning SMK Harapan Nusantara</title>\n</head>\n<body>\n  <h1>E-Learning</h1>\n  <p>Halaman sementara. Aplikasi e-learning akan dipasang di sini.</p>\n  <p><a href=\"https://www.sekolah.test/\">Kembali ke situs sekolah</a></p>\n</body>\n</html>\n"
+        },
+        {
+          "id": "ss-m-doc-vhost",
+          "kind": "tautan",
+          "name": "Apache 2.4: name-based virtual host",
+          "url": "https://httpd.apache.org/docs/2.4/vhosts/name-based.html"
+        },
+        {
+          "id": "ss-m-doc-ssl",
+          "kind": "tautan",
+          "name": "Apache 2.4: SSL/TLS how-to",
+          "url": "https://httpd.apache.org/docs/2.4/ssl/ssl_howto.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-web-configtest",
+          "text": "apache2ctl configtest mencetak Syntax OK dan apache2ctl -S menunjukkan www sebagai default server."
+        },
+        {
+          "id": "ss-web-redirect",
+          "text": "http://www.sekolah.test dialihkan 301 ke https://www.sekolah.test/."
+        },
+        {
+          "id": "ss-web-ca",
+          "text": "curl -I https://elearning.sekolah.test di server menjawab 200 tanpa -k."
+        },
+        {
+          "id": "ss-web-klien",
+          "text": "Browser klien membuka kedua situs dengan gembok tanpa peringatan."
+        },
+        {
+          "id": "ss-web-kunci",
+          "text": "Aku tahu kunci CA ada di /root/ca dan tidak boleh keluar dari server."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ss-mariadb-php",
+      "title": "MariaDB dan halaman daftar siswa",
+      "est_minutes": 90,
+      "body": "## Pasang MariaDB dan PHP\n\n```bash\nsudo apt install -y mariadb-server php libapache2-mod-php php-mysql\nsudo systemctl restart apache2\nsudo mariadb-secure-installation\n```\n\nJawaban untuk `mariadb-secure-installation`: tekan Enter untuk sandi root saat ini, jawab `n` untuk *Switch to unix_socket* dan *Change the root password* (root Debian sudah masuk lewat unix_socket), lalu `y` untuk menghapus user anonim, menolak root dari jarak jauh, menghapus database test, dan memuat ulang tabel hak akses.\n\n## Database, tabel, dan user aplikasi\n\nSimpan `sekolah.sql` dari Bahan ke server. **Ganti** sandi `GANTI-Sandi-Web-2026` dengan sandi buatanmu sendiri, lalu jalankan sebagai root database:\n\n```bash\nsudo mariadb < sekolah.sql\nsudo mariadb -e \"SHOW GRANTS FOR 'webuser'@'localhost'\"\n```\n\nKeluaran perintah kedua berisi dua baris: `GRANT USAGE ON *.*` (artinya hanya boleh login) dan ``GRANT SELECT ON `sekolah_db`.* TO `webuser`@`localhost` ``. Tidak boleh ada hak lain. Skrip ini aman dijalankan ulang: `IF NOT EXISTS` dan `INSERT IGNORE` tidak membuat data ganda.\n\nCek juga bahwa MariaDB hanya bisa dijangkau dari server sendiri:\n\n```bash\nss -tln | grep 3306\n```\n\nHarus `127.0.0.1:3306`. Biarkan begitu. Aplikasi web ada di server yang sama, jadi tidak ada alasan membuka database ke LAN.\n\n## Sandi di luar folder web\n\nJangan tulis sandi database di dalam `/var/www`. Kalau suatu hari modul PHP mati, Apache menyajikan berkas `.php` sebagai teks biasa, dan sandimu terbaca semua orang. Simpan di `/etc/sekolah/db.ini` yang hanya bisa dibaca root dan grup `www-data`:\n\n```bash\nsudo mkdir -p /etc/sekolah\nsudo nano /etc/sekolah/db.ini\nsudo chown root:www-data /etc/sekolah/db.ini\nsudo chmod 640 /etc/sekolah/db.ini\n```\n\nIsi sandinya sama dengan yang kamu tulis di `sekolah.sql`.\n\n## Halaman siswa\n\nSimpan `siswa.php` ke `/var/www/sekolah/siswa.php`, cek sintaksnya, lalu buka:\n\n```bash\nphp -l /var/www/sekolah/siswa.php\ncurl -s https://www.sekolah.test/siswa.php | grep Menampilkan\ncurl -s \"https://www.sekolah.test/siswa.php?kelas=XI%20TKJ%201\" | grep Menampilkan\n```\n\nYang pertama harus `Menampilkan 8 siswa`, yang kedua `Menampilkan 2 siswa`. Hal yang dikerjakan `siswa.php`:\n\n- Saringan kelas memakai **prepared statement** (`prepare` lalu `execute` dengan `?`). Nilai dari URL tidak pernah ditempel ke teks SQL, sehingga SQL injection seperti `?kelas=' OR '1'='1` hanya menghasilkan \"Menampilkan 0 siswa\". Coba sendiri.\n- Semua isi database dicetak lewat `htmlspecialchars`, supaya nama siswa berisi `<script>` tidak dijalankan browser.\n- Kalau database mati, pengunjung hanya melihat pesan singkat. Detail galat masuk ke `sekolah-error.log`, bukan ke layar.\n\n![Halaman siswa.php di browser klien setelah memilih kelas XII TKJ 1.](/studio/server-sekolah-debian/siswa-php.webp)\n\n## Cadangan\n\nSebelum mengubah struktur tabel, cadangkan dulu:\n\n```bash\nsudo mariadb-dump sekolah_db > sekolah_db-$(date +%F).sql\n```",
+      "materials": [
+        {
+          "id": "ss-m-sql",
+          "kind": "kode",
+          "name": "sekolah.sql",
+          "lang": "sql",
+          "content": "-- Jalankan: sudo mariadb < sekolah.sql\n-- GANTI sandi di bawah sebelum dijalankan, dan samakan dengan /etc/sekolah/db.ini\nCREATE DATABASE IF NOT EXISTS sekolah_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\nUSE sekolah_db;\n\nCREATE TABLE IF NOT EXISTS siswa (\n  id INT AUTO_INCREMENT PRIMARY KEY,\n  nis VARCHAR(10) NOT NULL UNIQUE,\n  nama VARCHAR(100) NOT NULL,\n  kelas VARCHAR(10) NOT NULL\n);\n\n-- Data contoh (fiktif)\nINSERT IGNORE INTO siswa (nis, nama, kelas) VALUES\n  ('2601', 'Ayu Lestari', 'XII TKJ 1'),\n  ('2602', 'Bima Saputra', 'XII TKJ 1'),\n  ('2603', 'Dewi Anggraini', 'XII TKJ 1'),\n  ('2604', 'Citra Maharani', 'XII TKJ 2'),\n  ('2605', 'Eko Prasetyo', 'XII TKJ 2'),\n  ('2606', 'Fajar Nugroho', 'XII TKJ 2'),\n  ('2701', 'Gita Permata', 'XI TKJ 1'),\n  ('2702', 'Hendra Wijaya', 'XI TKJ 1');\n\n-- Satu aplikasi, satu user, hak secukupnya: halaman siswa hanya membaca\nCREATE USER IF NOT EXISTS 'webuser'@'localhost' IDENTIFIED BY 'GANTI-Sandi-Web-2026';\nGRANT SELECT ON sekolah_db.* TO 'webuser'@'localhost';\n"
+        },
+        {
+          "id": "ss-m-dbini",
+          "kind": "kode",
+          "name": "/etc/sekolah/db.ini",
+          "lang": "ini",
+          "content": "; Kredensial database untuk siswa.php. Pemilik root:www-data, izin 640.\nhost = \"localhost\"\nname = \"sekolah_db\"\nuser = \"webuser\"\npassword = \"GANTI-Sandi-Web-2026\"\n"
+        },
+        {
+          "id": "ss-m-siswa-php",
+          "kind": "kode",
+          "name": "/var/www/sekolah/siswa.php",
+          "lang": "php",
+          "content": "<?php\n// Daftar siswa dari MariaDB, bisa disaring per kelas: siswa.php?kelas=XII%20TKJ%201\n$cfg = parse_ini_file('/etc/sekolah/db.ini');\n$e = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');\n\ntry {\n    $db = new PDO(\n        \"mysql:host={$cfg['host']};dbname={$cfg['name']};charset=utf8mb4\",\n        $cfg['user'],\n        $cfg['password'],\n        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]\n    );\n    $kelas = $_GET['kelas'] ?? '';\n    if ($kelas === '') {\n        $stmt = $db->query('SELECT nis, nama, kelas FROM siswa ORDER BY kelas DESC, nama');\n    } else {\n        $stmt = $db->prepare('SELECT nis, nama, kelas FROM siswa WHERE kelas = ? ORDER BY nama');\n        $stmt->execute([$kelas]);\n    }\n    $siswa = $stmt->fetchAll(PDO::FETCH_ASSOC);\n    $daftarKelas = $db->query('SELECT DISTINCT kelas FROM siswa ORDER BY kelas DESC')->fetchAll(PDO::FETCH_COLUMN);\n} catch (PDOException $err) {\n    error_log('siswa.php: ' . $err->getMessage());\n    http_response_code(503);\n    exit('Database sedang tidak bisa dihubungi. Coba lagi nanti.');\n}\n?>\n<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Daftar Siswa - SMK Harapan Nusantara</title>\n  <style>\n    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #0f100d; }\n    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }\n    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #d0d4c4; }\n    th { background: #e3edc8; }\n    select, button { font: inherit; padding: .3rem .5rem; }\n  </style>\n</head>\n<body>\n  <h1>Daftar Siswa</h1>\n  <form method=\"get\">\n    <label>Kelas\n      <select name=\"kelas\">\n        <option value=\"\">Semua kelas</option>\n        <?php foreach ($daftarKelas as $k): ?>\n          <option value=\"<?= $e($k) ?>\"<?= $k === $kelas ? ' selected' : '' ?>><?= $e($k) ?></option>\n        <?php endforeach; ?>\n      </select>\n    </label>\n    <button>Saring</button>\n  </form>\n  <p>Menampilkan <?= count($siswa) ?> siswa</p>\n  <table>\n    <thead><tr><th>NIS</th><th>Nama</th><th>Kelas</th></tr></thead>\n    <tbody>\n      <?php foreach ($siswa as $s): ?>\n        <tr><td><?= $e($s['nis']) ?></td><td><?= $e($s['nama']) ?></td><td><?= $e($s['kelas']) ?></td></tr>\n      <?php endforeach; ?>\n    </tbody>\n  </table>\n</body>\n</html>\n"
+        },
+        {
+          "id": "ss-m-doc-grant",
+          "kind": "tautan",
+          "name": "MariaDB: GRANT",
+          "url": "https://mariadb.com/kb/en/grant/"
+        },
+        {
+          "id": "ss-m-doc-pdo",
+          "kind": "tautan",
+          "name": "PHP: prepared statement dengan PDO",
+          "url": "https://www.php.net/manual/en/pdo.prepared-statements.php"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-db-grant",
+          "text": "SHOW GRANTS untuk webuser hanya menampilkan SELECT di sekolah_db."
+        },
+        {
+          "id": "ss-db-lokal",
+          "text": "MariaDB hanya mendengar di 127.0.0.1:3306."
+        },
+        {
+          "id": "ss-db-ini",
+          "text": "Sandi database ada di /etc/sekolah/db.ini (root:www-data, 640), bukan di /var/www."
+        },
+        {
+          "id": "ss-db-saring",
+          "text": "siswa.php menampilkan 8 siswa, 2 siswa untuk XI TKJ 1, dan 0 untuk percobaan injection."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ss-samba-folder-guru",
+      "title": "Folder bersama guru dengan Samba",
+      "est_minutes": 60,
+      "body": "## Pasang dan siapkan user\n\n```bash\nsudo apt install -y samba smbclient\n```\n\nGuru tidak perlu login ke shell server, mereka hanya membuka folder. Karena itu user Linux-nya dibuat **tanpa folder home dan tanpa shell**. `siswa1` dibuat untuk membuktikan bahwa yang bukan guru ditolak.\n\n```bash\nsudo groupadd guru\nsudo useradd -M -s /usr/sbin/nologin -G guru guru1\nsudo useradd -M -s /usr/sbin/nologin -G guru guru2\nsudo useradd -M -s /usr/sbin/nologin siswa1\nsudo mkdir -p /srv/samba/guru\nsudo chgrp guru /srv/samba/guru\nsudo chmod 2770 /srv/samba/guru\n```\n\nAngka `2` di `2770` adalah bit **setgid**: berkas baru di folder itu otomatis ikut grup `guru`, sehingga guru lain bisa membukanya. `770` berarti selain pemilik dan grup tidak bisa apa-apa. Samba tidak pernah bisa memberi akses lebih dari izin Linux ini.\n\nSamba punya basis data sandi sendiri, terpisah dari sandi Linux. Daftarkan ketiganya:\n\n```bash\nsudo smbpasswd -a guru1\nsudo smbpasswd -a guru2\nsudo smbpasswd -a siswa1\n```\n\n## Share `guru`\n\n```bash\nsudo cp /etc/samba/smb.conf /etc/samba/smb.conf.asli\nsudo nano /etc/samba/smb.conf\n```\n\nTambahkan blok `[guru]` dari Bahan di **akhir** berkas. `@guru` berarti grup, bukan user. Lalu:\n\n```bash\ntestparm -s\nsudo systemctl restart smbd\n```\n\n`testparm` mencetak `Loaded services file OK.` di awal keluarannya bila sintaks benar.\n\n## Uji dari server\n\n```bash\nsmbclient -L //192.168.10.10 -U guru1\nsmbclient //192.168.10.10/guru -U guru1 -c 'put /etc/hostname uji.txt; ls'\nsmbclient //192.168.10.10/guru -U siswa1 -c 'ls'\nls -l /srv/samba/guru\n```\n\nPerintah kedua harus berhasil menaruh `uji.txt`. Perintah ketiga harus gagal dengan `NT_STATUS_ACCESS_DENIED`. Perintah terakhir menunjukkan `uji.txt` milik `guru1` dengan grup `guru`, hasil dari bit setgid.\n\n## Uji dari Windows\n\nDi File Explorer, ketik `\\\\srv.sekolah.test\\guru` dan masuk sebagai `guru1`. Buat satu berkas, lalu keluar dan masuk sebagai `guru2` (Windows menyimpan sesi, jadi jalankan `net use * /delete` di Command Prompt sebelum berganti user). `guru2` harus bisa membuka dan mengubah berkas buatan `guru1`. Terakhir coba sebagai `siswa1`: harus ditolak.\n\nKalau login guru ditolak, cek tiga hal: user sudah di-`smbpasswd -a`, `id guru1` menunjukkan grup `guru`, dan izin folder `drwxrws---`.",
+      "materials": [
+        {
+          "id": "ss-m-smb",
+          "kind": "kode",
+          "name": "/etc/samba/smb.conf (tambahan di akhir)",
+          "lang": "ini",
+          "content": "[guru]\n   comment = Folder bersama guru\n   path = /srv/samba/guru\n   valid users = @guru\n   read only = no\n   browseable = yes\n   create mask = 0660\n   directory mask = 2770\n"
+        },
+        {
+          "id": "ss-m-doc-smb",
+          "kind": "tautan",
+          "name": "Samba: manual smb.conf",
+          "url": "https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-smb-testparm",
+          "text": "testparm -s mencetak Loaded services file OK."
+        },
+        {
+          "id": "ss-smb-guru",
+          "text": "guru1 bisa menaruh berkas dan guru2 bisa membukanya."
+        },
+        {
+          "id": "ss-smb-siswa",
+          "text": "siswa1 ditolak dengan NT_STATUS_ACCESS_DENIED."
+        },
+        {
+          "id": "ss-smb-setgid",
+          "text": "Berkas baru di /srv/samba/guru otomatis bergrup guru."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "ss-skrip-cek-layanan",
+      "title": "Skrip cek-layanan.sh dan uji dari klien",
+      "est_minutes": 90,
+      "body": "## Satu perintah untuk semua layanan\n\nMenguji enam layanan dengan tangan setiap kali ada perubahan itu melelahkan, dan yang melelahkan biasanya dilewati. `cek-layanan.sh` dari Bahan menjalankan semua uji di server sekaligus dan mencetak `OK` atau `GAGAL` per baris. Kode keluarnya adalah jumlah cek yang gagal, jadi `0` berarti semuanya lulus.\n\n```bash\nsudo apt install -y smbclient\nchmod +x cek-layanan.sh\nsudo GURU_PASS='sandi-guru1-milikmu' ./cek-layanan.sh\n```\n\nSandi guru dikirim lewat variabel lingkungan supaya tidak tertulis di skrip. Tanpa `GURU_PASS`, uji login guru dilewati (`LEWAT`). Uji ufw juga `LEWAT` sampai kamu memasangnya di langkah berikutnya.\n\nBeberapa keputusan di dalam skrip:\n\n- Uji web memakai `curl --resolve`, yang menyambung langsung ke `192.168.10.10` tanpa bertanya DNS. Kalau DNS rusak, hanya baris DNS yang `GAGAL`, bukan semua baris web. Satu galat, satu baris merah.\n- Uji HTTPS memakai `--cacert` dengan CA sekolah, **tanpa** `-k`. Kalau sertifikat kedaluwarsa atau namanya tidak cocok, ujinya gagal, persis seperti browser.\n- Uji e-learning memeriksa **isi** halaman, bukan hanya kode `200`. Kalau `ServerName` salah ketik, Apache tetap menjawab `200` dengan situs default (www), dan sertifikatnya pun tetap cocok karena SAN memuat kedua nama. Hanya isi halaman yang membongkar kesalahan itu.\n- Uji Samba juga memeriksa bahwa akses **tanpa login ditolak**. Uji keamanan sama pentingnya dengan uji fungsi.\n\nKeluaran yang benar berakhir seperti ini:\n\n```text\n== Layanan systemd\nOK     chrony aktif dan menyala saat boot\nOK     kea-dhcp4-server aktif dan menyala saat boot\nOK     named aktif dan menyala saat boot\nOK     apache2 aktif dan menyala saat boot\nOK     mariadb aktif dan menyala saat boot\nOK     smbd aktif dan menyala saat boot\nLEWAT  ufw belum dipasang\n\nSemua cek lulus.\n```\n\n## Latihan merusak\n\nSkrip uji baru bisa dipercaya kalau kamu pernah melihatnya gagal. Lakukan satu per satu, jalankan skrip, lalu kembalikan:\n\n1. Hapus titik di akhir `srv.sekolah.test.` pada record PTR `10`, naikkan serial, `systemctl reload named`.\n2. `sudo systemctl stop mariadb`.\n3. Ubah `ServerName` di `20-elearning.conf` menjadi `e-learning.sekolah.test` lalu reload Apache.\n\nCatat baris mana yang `GAGAL` untuk setiap kerusakan di `uji-klien.md`. Ini latihan troubleshooting yang sama dengan UKK, hanya kamu sendiri yang membuat soalnya.\n\n## Uji dari klien\n\nSkrip berjalan di server. Penguji UKK menilai dari **klien**, jadi lengkapi `uji-klien.md` dari Bahan di VM klien dan simpan tangkapan layar setiap baris ke folder `bukti/`.",
+      "materials": [
+        {
+          "id": "ss-m-cek",
+          "kind": "kode",
+          "name": "cek-layanan.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# cek-layanan.sh - uji semua layanan server sekolah, cetak OK/GAGAL per cek.\n# Jalankan di server:  sudo GURU_PASS='sandi-guru1' ./cek-layanan.sh\n# Kode keluar = jumlah cek yang GAGAL (0 berarti semua lulus).\nset -u\n\nSERVER=192.168.10.10\nDOMAIN=sekolah.test\nCA=/usr/local/share/ca-certificates/ca-sekolah.crt\nGURU_USER=guru1\nGURU_PASS=${GURU_PASS:-}\ngagal=0\n\ncek() {\n  local nama=$1; shift\n  if \"$@\" >/dev/null 2>&1; then\n    printf 'OK     %s\\n' \"$nama\"\n  else\n    printf 'GAGAL  %s\\n' \"$nama\"\n    gagal=$((gagal + 1))\n  fi\n}\nlewat() { printf 'LEWAT  %s\\n' \"$1\"; }\njudul() { printf '\\n== %s\\n' \"$1\"; }\ntidak() { ! \"$@\"; }\n# baris terakhir jawaban dig (setelah CNAME diikuti)\ndns() { dig +short +time=2 +tries=1 @\"$SERVER\" \"$@\" | tail -n 1; }\n# socket yang mendengar di port tertentu: dengar -u 67 / dengar -t 445\ndengar() { ss -Hln \"$1\" \"sport = :$2\" | grep -q .; }\n# web: nama di-resolve langsung ke SERVER supaya galat DNS tidak ikut menggagalkan uji web\nkode_http() {\n  curl -s -o /dev/null -w '%{http_code}' --max-time 5 --cacert \"$CA\" \\\n    --resolve \"$1:80:$SERVER\" --resolve \"$1:443:$SERVER\" \"$2\"\n}\nhalaman() { curl -s --max-time 5 --cacert \"$CA\" --resolve \"$1:443:$SERVER\" \"$2\"; }\n\njudul \"Jaringan dan jam\"\ncek \"IP $SERVER/24 terpasang\" grep -q \" $SERVER/24 \" <<<\"$(ip -4 -o addr show)\"\ncek \"hostname -f = srv.$DOMAIN\" test \"$(hostname -f)\" = \"srv.$DOMAIN\"\ncek \"chrony melayani LAN (UDP 123)\" dengar -u 123\ncek \"chrony tersinkron (Leap status Normal)\" grep -q 'Leap status *: Normal' <<<\"$(chronyc -n tracking 2>/dev/null)\"\n\njudul \"DHCP (Kea)\"\ncek \"kea-dhcp4 -t\" kea-dhcp4 -t /etc/kea/kea-dhcp4.conf\ncek \"Kea mendengar UDP 67\" dengar -u 67\n\njudul \"DNS (BIND9)\"\ncek \"named-checkconf\" named-checkconf\ncek \"zona $DOMAIN\" named-checkzone \"$DOMAIN\" \"/etc/bind/db.$DOMAIN\"\ncek \"zona 10.168.192.in-addr.arpa\" named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10\ncek \"www.$DOMAIN -> $SERVER\" test \"$(dns \"www.$DOMAIN\")\" = \"$SERVER\"\ncek \"elearning.$DOMAIN -> $SERVER\" test \"$(dns \"elearning.$DOMAIN\")\" = \"$SERVER\"\ncek \"printer.$DOMAIN -> 192.168.10.50\" test \"$(dns \"printer.$DOMAIN\")\" = 192.168.10.50\ncek \"PTR $SERVER -> srv.$DOMAIN.\" test \"$(dns -x \"$SERVER\")\" = \"srv.$DOMAIN.\"\ncek \"nama internet lewat forwarder\" test -n \"$(dns deb.debian.org)\"\n\njudul \"Web (Apache2 + HTTPS)\"\ncek \"apache2ctl configtest\" apache2ctl configtest\ncek \"http://www dialihkan (301)\" test \"$(kode_http \"www.$DOMAIN\" \"http://www.$DOMAIN/\")\" = 301\ncek \"https://www dipercaya CA sekolah (200)\" test \"$(kode_http \"www.$DOMAIN\" \"https://www.$DOMAIN/\")\" = 200\ncek \"https://elearning menyajikan situs e-learning\" grep -q '<h1>E-Learning</h1>' \\\n  <<<\"$(halaman \"elearning.$DOMAIN\" \"https://elearning.$DOMAIN/\")\"\ncek \"kunci TLS hanya untuk root (600)\" test \"$(stat -c %a /etc/ssl/private/sekolah.key)\" = 600\n\njudul \"Database (MariaDB + PHP)\"\ncek \"MariaDB hanya di 127.0.0.1:3306\" test \"$(ss -Htln 'sport = :3306' | awk '{print $4}')\" = 127.0.0.1:3306\ncek \"webuser hanya SELECT di sekolah_db\" grep -qx 'GRANT SELECT ON `sekolah_db`.\\* TO `webuser`@`localhost`' \\\n  <<<\"$(mariadb -N -e \"SHOW GRANTS FOR 'webuser'@'localhost'\" 2>/dev/null)\"\ncek \"siswa.php membaca 8 siswa\" grep -q 'Menampilkan 8 siswa' <<<\"$(halaman \"www.$DOMAIN\" \"https://www.$DOMAIN/siswa.php\")\"\ncek \"saringan kelas (XI TKJ 1 = 2 siswa)\" grep -q 'Menampilkan 2 siswa' \\\n  <<<\"$(halaman \"www.$DOMAIN\" \"https://www.$DOMAIN/siswa.php?kelas=XI%20TKJ%201\")\"\n\njudul \"Berbagi berkas (Samba)\"\ncek \"testparm\" testparm -s\ncek \"smbd mendengar TCP 445\" dengar -t 445\ncek \"tanpa login ditolak\" tidak smbclient \"//$SERVER/guru\" -N -c ls\nif [ -n \"$GURU_PASS\" ]; then\n  cek \"$GURU_USER bisa menulis di //$SERVER/guru\" smbclient \"//$SERVER/guru\" -U \"$GURU_USER%$GURU_PASS\" \\\n    -c 'put /etc/hostname cek-layanan.txt; del cek-layanan.txt'\nelse\n  lewat \"login $GURU_USER (jalankan dengan GURU_PASS=...)\"\nfi\n\njudul \"Layanan systemd\"\nif [ -d /run/systemd/system ]; then\n  for unit in chrony kea-dhcp4-server named apache2 mariadb smbd; do\n    cek \"$unit aktif dan menyala saat boot\" bash -c \"systemctl is-active -q $unit && systemctl is-enabled -q $unit\"\n  done\nelse\n  lewat \"systemd tidak berjalan di mesin ini\"\nfi\nif command -v ufw >/dev/null; then\n  cek \"firewall ufw aktif\" grep -q 'Status: active' <<<\"$(ufw status 2>/dev/null)\"\nelse\n  lewat \"ufw belum dipasang\"\nfi\n\necho\nif [ \"$gagal\" -eq 0 ]; then\n  echo \"Semua cek lulus.\"\nelse\n  echo \"$gagal cek GAGAL. Baca log: journalctl -u <layanan> -e\"\nfi\nexit \"$gagal\"\n"
+        },
+        {
+          "id": "ss-m-uji-klien",
+          "kind": "kode",
+          "name": "uji-klien.md",
+          "lang": "markdown",
+          "content": "# Uji dari klien\n\nKlien: ___ (Windows 11 / Debian 13)   Tanggal: ___\n\n| No | Uji | Perintah atau cara | Hasil yang diharapkan | Hasil |\n| --- | --- | --- | --- | --- |\n| 1 | DHCP | `ipconfig /all` | IP .100-.200, gateway .1, DNS .10, DHCP Server .10 | |\n| 2 | DNS forward | `nslookup www.sekolah.test` | srv.sekolah.test, 192.168.10.10 | |\n| 3 | DNS reverse | `nslookup 192.168.10.50` | printer.sekolah.test | |\n| 4 | HTTPS www | browser `http://www.sekolah.test` | pindah ke https, gembok tanpa peringatan | |\n| 5 | HTTPS elearning | browser `https://elearning.sekolah.test` | halaman E-Learning, gembok | |\n| 6 | PHP + DB | `https://www.sekolah.test/siswa.php`, pilih XI TKJ 1 | Menampilkan 2 siswa | |\n| 7 | Samba guru | `\\\\srv.sekolah.test\\guru` sebagai guru1 | bisa membuat berkas | |\n| 8 | Samba siswa | sama, sebagai siswa1 | ditolak | |\n| 9 | NTP | `w32tm /stripchart /computer:192.168.10.10 /samples:3 /dataonly` | 3 baris selisih waktu kecil | |\n\nKlien Linux: ganti baris 1 dengan `ip -4 addr` dan `cat /etc/resolv.conf`, baris 2-3 dengan `dig`,\nbaris 7-8 dengan `smbclient //srv.sekolah.test/guru -U guru1`, baris 9 dengan menulis\n`NTP=192.168.10.10` di /etc/systemd/timesyncd.conf, `sudo systemctl restart systemd-timesyncd`,\nlalu `timedatectl timesync-status` (Server: 192.168.10.10).\nBukti dari sisi server untuk baris 9: `sudo chronyc clients` memuat IP klien.\n\n## Latihan merusak\n| Kerusakan | Baris cek-layanan.sh yang GAGAL |\n| --- | --- |\n| Titik PTR dihapus | |\n| mariadb dihentikan | |\n| ServerName elearning salah | |\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-uji-skrip",
+          "text": "cek-layanan.sh berakhir dengan Semua cek lulus (selain baris LEWAT ufw)."
+        },
+        {
+          "id": "ss-uji-rusak",
+          "text": "Aku sudah mencoba tiga kerusakan dan mencatat baris yang GAGAL untuk masing-masing."
+        },
+        {
+          "id": "ss-uji-klien",
+          "text": "Sembilan baris uji-klien.md sudah kujalankan dari klien, dengan tangkapan layar di folder bukti."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "ss-firewall-dan-reboot",
+      "title": "Kunci dengan firewall dan uji setelah reboot",
+      "est_minutes": 60,
+      "body": "## Firewall paling akhir\n\nSemua layanan sudah terbukti jalan, jadi sekarang aman memasang firewall. Kalau setelah ini ada yang gagal, kamu tahu tersangkanya.\n\n**Kerjakan dari konsol VM**, atau pastikan baris SSH masuk sebelum `ufw enable`. Kalau terbalik saat bekerja lewat SSH, sesimu langsung terputus.\n\n```bash\nsudo apt install -y ufw\nsudo bash firewall.sh\nsudo ufw status verbose\n```\n\nIsi `firewall.sh` mengikuti tabel port di `rencana.md`. Perhatikan dua hal:\n\n- DNS, NTP, dan Samba dibatasi **hanya dari LAN** (`from 192.168.10.0/24`). Tidak ada alasan orang di luar lab bertanya ke DNS sekolah.\n- DHCP justru **tidak** dibatasi sumbernya. Klien yang belum punya IP mengirim Discover dari alamat `0.0.0.0`, yang tidak termasuk `192.168.10.0/24`.\n- MariaDB `3306` tidak dibuka sama sekali.\n\nJalankan lagi `cek-layanan.sh`. Sekarang baris ufw harus `OK`. Ingat bahwa uji dari server ke `192.168.10.10` lewat antarmuka lokal dan tidak tertahan firewall, jadi ulangi juga `uji-klien.md` dari klien. Ciri masalah firewall: layanan aktif, `ss` menunjukkan port mendengar, uji dari server berhasil, tetapi klien *timeout*.\n\n## Uji setelah reboot\n\nServer sekolah akan mati saat listrik padam. Pastikan semua layanan naik sendiri:\n\n```bash\nsudo reboot\n```\n\nSetelah menyala, masuk lagi dan jalankan:\n\n```bash\nsystemctl --failed\nsudo GURU_PASS='sandi-guru1-milikmu' ./cek-layanan.sh\n```\n\n`systemctl --failed` harus menunjukkan `0 loaded units listed`. Bagian \"Layanan systemd\" di skrip memeriksa `is-active` dan `is-enabled` untuk setiap layanan. Paket Debian mengaktifkan layanannya otomatis saat dipasang, tetapi kalau ada yang `GAGAL` di sini, nyalakan dengan `sudo systemctl enable --now <layanan>`.\n\nKalau sertifikat tiba-tiba dianggap belum berlaku setelah reboot, cek `chronyc tracking`. Jam VM yang dibekukan lalu dinyalakan lagi bisa melompat jauh, dan chrony butuh satu menit untuk membetulkannya.\n\n## Snapshot serah terima\n\nMatikan server dan ambil snapshot `serah-terima`. Inilah kondisi yang kamu dokumentasikan di README.",
+      "materials": [
+        {
+          "id": "ss-m-firewall",
+          "kind": "kode",
+          "name": "firewall.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# Aturan firewall server sekolah. Jalankan: sudo bash firewall.sh\nset -euo pipefail\nLAN=192.168.10.0/24\n\nufw default deny incoming\nufw default allow outgoing\n\nufw allow 22/tcp comment 'SSH'\nufw allow from \"$LAN\" to any port 53 comment 'DNS dari LAN'\nufw allow 67/udp comment 'DHCP (klien belum punya IP)'\nufw allow from \"$LAN\" to any port 123 proto udp comment 'NTP dari LAN'\nufw allow 80,443/tcp comment 'Web'\nufw allow from \"$LAN\" to any port 445 proto tcp comment 'Samba dari LAN'\n\nufw --force enable\n"
+        },
+        {
+          "id": "ss-m-doc-ufw",
+          "kind": "tautan",
+          "name": "Debian Wiki: Uncomplicated Firewall (ufw)",
+          "url": "https://wiki.debian.org/Uncomplicated%20Firewall%20%28ufw%29"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-fw-aktif",
+          "text": "ufw status verbose menunjukkan Status: active dengan aturan sesuai rencana.md."
+        },
+        {
+          "id": "ss-fw-klien",
+          "text": "uji-klien.md masih lulus dari klien setelah firewall aktif."
+        },
+        {
+          "id": "ss-fw-reboot",
+          "text": "Setelah reboot, systemctl --failed kosong dan cek-layanan.sh lulus semua."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "ss-readme-dan-kirim",
+      "title": "README, salinan konfigurasi, dan kirim hasil",
+      "est_minutes": 45,
+      "body": "## Untuk teknisi berikutnya\n\nTahun depan kamu sudah lulus, dan adik kelasmu yang harus menambah situs baru atau memperbarui sertifikat. README adalah satu-satunya pegangannya.\n\n## Kumpulkan konfigurasi dari server\n\nJalankan `kumpulkan-konfig.sh` di server. Skrip itu menyalin berkas konfigurasi ke satu arsip **tanpa** rahasia: kunci CA, kunci TLS, dan `db.ini` tidak ikut.\n\n```bash\nsudo bash kumpulkan-konfig.sh\n```\n\nLalu salin arsipnya ke laptop dan buka di folder proyek:\n\n```bash\nscp -P 2222 namakamu@127.0.0.1:konfig-srv.tar.gz .\ntar xzf konfig-srv.tar.gz\n```\n\nFolder `etc/` dan `var/` di proyekmu sekarang berisi salinan persis dari server.\n\n## Susunan repositori\n\n```text\nserver-sekolah/\n  README.md\n  .gitignore\n  brief.md  layanan.md  rencana.md  uji-klien.md\n  buat-ca.sh  cek-layanan.sh  firewall.sh  kumpulkan-konfig.sh  sekolah.sql\n  etc/            <- dari konfig-srv.tar.gz\n  var/www/        <- index.html, siswa.php, ca-sekolah.crt\n  bukti/          <- tangkapan layar uji dari klien\n```\n\nSebelum push, cari sandi yang tertinggal:\n\n```bash\ngrep -rn \"GANTI-\\|password\\|PASS=\" --include='*' . | grep -v '^./.git/'\n```\n\nYang boleh muncul hanya placeholder `GANTI-...` dan nama variabel. Sandi asli `webuser` dan guru tidak boleh ada di mana pun.\n\n## Kirim hasilmu\n\nTulis README dari template di Bahan, push ke GitHub, lalu tempel tautan repositori di kolom pengumpulan di halaman ringkasan proyek ini. Kalau kamu merekam video demo uji dari klien (maksimal 5 menit), sertakan tautannya di README.",
+      "materials": [
+        {
+          "id": "ss-m-kumpulkan",
+          "kind": "kode",
+          "name": "kumpulkan-konfig.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# Kumpulkan konfigurasi server ke ~/konfig-srv.tar.gz, TANPA kunci dan sandi.\n# Jalankan di server: sudo bash kumpulkan-konfig.sh\nset -euo pipefail\nPEMILIK=${SUDO_USER:-root}\nTUJUAN=$(getent passwd \"$PEMILIK\" | cut -d: -f6)/konfig-srv.tar.gz\n\ntar czf \"$TUJUAN\" \\\n  /etc/network/interfaces /etc/hosts /etc/chrony/conf.d/lan.conf \\\n  /etc/kea/kea-dhcp4.conf \\\n  /etc/bind/named.conf.options /etc/bind/named.conf.local \\\n  /etc/bind/db.sekolah.test /etc/bind/db.192.168.10 \\\n  /etc/apache2/conf-available/servername.conf \\\n  /etc/apache2/sites-available/10-sekolah.conf /etc/apache2/sites-available/20-elearning.conf \\\n  /etc/samba/smb.conf \\\n  /var/www/sekolah/index.html /var/www/sekolah/siswa.php /var/www/sekolah/ca-sekolah.crt \\\n  /var/www/elearning/index.html\nchown \"$PEMILIK:\" \"$TUJUAN\"\ntar tzf \"$TUJUAN\"\necho \"Tersimpan: $TUJUAN\"\n"
+        },
+        {
+          "id": "ss-m-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "gitignore",
+          "content": "# Rahasia: jangan pernah masuk Git\n*.key\n*.csr\n*.srl\ndb.ini\nkonfig-srv.tar.gz\n"
+        },
+        {
+          "id": "ss-m-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Server Layanan Lab TKJ - SMK Harapan Nusantara (fiktif)\n\nSatu server Debian 13 (srv.sekolah.test, 192.168.10.10) untuk lab TKJ:\nDHCP, DNS, web HTTPS, database, folder guru, dan sumber waktu.\n\n## Layanan\n| Layanan | Paket | Unit | Konfigurasi | Cek sintaks |\n| --- | --- | --- | --- | --- |\n| DHCP | kea-dhcp4-server 2.6 | kea-dhcp4-server | /etc/kea/kea-dhcp4.conf | kea-dhcp4 -t |\n| DNS | bind9 9.20 | named | /etc/bind/named.conf.local, db.* | named-checkconf, named-checkzone |\n| Web | apache2 2.4 + PHP 8.4 | apache2 | /etc/apache2/sites-available/10-sekolah.conf, 20-elearning.conf | apache2ctl configtest |\n| Database | mariadb-server 11.8 | mariadb | sekolah.sql | - |\n| Folder guru | samba 4.22 | smbd | /etc/samba/smb.conf [guru] | testparm |\n| Waktu | chrony 4.6 | chrony | /etc/chrony/conf.d/lan.conf | chronyc tracking |\n| Firewall | ufw | ufw | firewall.sh | ufw status verbose |\n\n## Rencana alamat\nLihat rencana.md. Ringkas: gateway .1, server .10, printer .50 (reservasi), pool .100-.200.\n\n## Cara menguji\n    sudo GURU_PASS='...' ./cek-layanan.sh\nSemua baris harus OK. Bukti uji dari klien ada di folder bukti/.\n\n## Pekerjaan rutin\n- Menambah nama DNS: tambah record di db.sekolah.test, NAIKKAN SERIAL, named-checkzone, systemctl reload named.\n- Menambah guru: useradd -M -s /usr/sbin/nologin -G guru <nama>, lalu smbpasswd -a <nama>.\n- Memperbarui sertifikat server (berlaku 1 tahun, habis: ____): ulangi langkah 2-4 buat-ca.sh dengan CA yang sama.\n- Cadangan database: mariadb-dump sekolah_db > sekolah_db-TANGGAL.sql\n\n## Akun (tanpa sandi)\n| Akun | Tempat | Hak | Sandi disimpan di |\n| --- | --- | --- | --- |\n| admin lab | Linux | sudo | ___ |\n| webuser@localhost | MariaDB | SELECT sekolah_db | /etc/sekolah/db.ini (di server saja) |\n| guru1, guru2 | Samba | share guru | ___ |\n\n## Rahasia yang TIDAK ada di repositori\n- /root/ca/ca-sekolah.key (kunci CA Lab)\n- /etc/ssl/private/sekolah.key\n- /etc/sekolah/db.ini\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ss-dok-arsip",
+          "text": "konfig-srv.tar.gz sudah kusalin dan isinya ada di repositori, tanpa berkas .key dan db.ini."
+        },
+        {
+          "id": "ss-dok-readme",
+          "text": "README-ku berisi tabel layanan, cara menguji, pekerjaan rutin, dan akun tanpa sandi."
+        },
+        {
+          "id": "ss-dok-sandi",
+          "text": "Pencarian sandi di repositori hanya menemukan placeholder GANTI-."
+        },
+        {
+          "id": "ss-dok-kirim",
+          "text": "Tautan repositori sudah kukirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}

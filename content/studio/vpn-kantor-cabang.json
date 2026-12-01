@@ -1,0 +1,507 @@
+{
+  "slug": "vpn-kantor-cabang",
+  "title": "Firewall dan VPN WireGuard untuk Kantor Cabang",
+  "summary": "Sambungkan kantor pusat dan cabang lewat WireGuard site-to-site di dua gateway Debian 13, beri staf jarak jauh akses VPN road warrior, lalu kunci keduanya dengan firewall nftables default drop per zona, NAT, log, dan batas laju. Buktikan dengan skrip cek-vpn.sh dan nmap dari lab sendiri, latih pencabutan kunci saat laptop hilang, dan serahkan dengan README tanpa rahasia.",
+  "level": "lanjut",
+  "est_hours": 13,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "vk-permintaan-kantor",
+      "title": "Baca permintaan kantor pusat dan cabang",
+      "est_minutes": 20,
+      "body": "## Dua kantor, satu jaringan yang aman\n\nKlienmu kali ini Bu Ratna, manajer operasional **CV Arunika Niaga** (fiktif), distributor alat tulis dengan kantor pusat di Semarang dan cabang di Solo. Aplikasi stok berjalan di server kantor pusat. Supaya cabang bisa membukanya, teknisi lama mem-forward port 80 server itu ke internet. Bulan lalu log server penuh dengan percobaan login dari alamat yang tidak dikenal.\n\nBu Ratna ingin semua itu ditutup. Kedua kantor harus tersambung lewat terowongan terenkripsi, staf yang bekerja dari luar masuk lewat VPN, dan gateway di kedua kantor hanya membuka yang benar-benar perlu.\n\nProyek ini melanjutkan kelas **Keamanan Jaringan**. Di kelas kamu sudah menulis firewall stateful dengan nftables, mengenal WireGuard dan AllowedIPs, dan berlatih nmap di lab sendiri. Di sini kamu merangkainya menjadi dua gateway Debian 13 yang benar-benar bekerja, membuktikannya dengan skrip uji, lalu menyerahkannya dengan prosedur insiden.\n\n## Yang diminta\n\nBaca `brief.md` di Bahan. Ringkasnya:\n\n1. **Site-to-site**: LAN pusat `192.168.10.0/24` dan LAN cabang `192.168.20.0/24` tersambung lewat WireGuard.\n2. **Road warrior**: laptop staf jarak jauh masuk ke server intranet lewat VPN.\n3. **Firewall per zona**: cabang hanya boleh ke port tertentu di server pusat, tim TI pusat boleh ke semua perangkat cabang.\n4. **Dari internet**: gateway pusat hanya menerima WireGuard, gateway cabang tidak menerima apa pun.\n5. **Log** paket yang dibuang, dengan batas laju supaya disk tidak penuh.\n6. **Bukti uji**, prosedur kalau laptop hilang, dan dokumen serah terima.\n\n## Etika sejak langkah pertama\n\nProyek ini memakai nmap untuk menguji firewall. Aturannya sama seperti di kelas: **pindai hanya lab milikmu sendiri**, yaitu VM di laptopmu atau VPS yang kamu sewa. Kalau suatu hari kamu menguji jaringan kantor sungguhan, minta izin tertulis yang mencantumkan cakupan, waktu, dan kontak. Templatnya ada di `uji.md` nanti.\n\n## Yang kamu kerjakan\n\n1. Buat folder proyek `vpn-kantor/` di laptopmu dan simpan `brief.md` di sana.\n2. Garis bawahi kalimat di brief yang nanti menjadi **aturan firewall**. Contohnya \"hanya untuk web dan folder bersama\" berarti TCP 80, 443, dan 445.\n3. Tulis tiga pertanyaan untuk Bu Ratna kalau ia klien sungguhan, misalnya siapa yang menyimpan kunci VPN atau apa yang terjadi kalau internet cabang putus.",
+      "materials": [
+        {
+          "id": "vk-m-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief: Firewall dan VPN Kantor Cabang\nPerusahaan: CV Arunika Niaga (fiktif), distributor alat tulis\nNarasumber: Bu Ratna, manajer operasional\n\n## Kondisi sekarang\n- Kantor pusat (Semarang): 12 PC staf, 1 server intranet 192.168.10.20\n  (aplikasi stok di web port 80/443, folder bersama SMB 445)\n- Kantor cabang (Solo): 5 PC staf dan kasir, 192.168.20.0/24\n- Masing-masing kantor punya internet sendiri dan satu PC Debian 13\n  dengan dua kartu jaringan sebagai gateway\n- Staf cabang membuka aplikasi stok lewat port 80 yang di-forward ke internet.\n  Pernah ada percobaan login ribuan kali dari alamat luar negeri.\n- Andi (admin TI) dan 2 staf penjualan bekerja dari luar kantor beberapa hari seminggu\n\n## Yang diminta\n1. Kedua LAN tersambung lewat terowongan terenkripsi (site-to-site).\n   Port aplikasi stok TIDAK lagi dibuka ke internet.\n2. Staf jarak jauh masuk lewat VPN dari laptop (road warrior),\n   hanya ke server intranet. Andi boleh mengelola gateway lewat SSH.\n3. Cabang boleh ke server pusat hanya untuk web dan folder bersama.\n   Pusat (tim TI) boleh menjangkau semua perangkat cabang.\n4. Dari internet, gateway pusat hanya menerima WireGuard. Gateway cabang\n   tidak menerima koneksi baru apa pun dari internet.\n5. Paket yang dibuang tercatat di log, tanpa membanjiri disk.\n6. Ada bukti uji, prosedur kalau laptop staf hilang, dan dokumen serah terima.\n\n## Di luar lingkup\n- Wi-Fi tamu, VLAN, IDS (Suricata), server DNS/DHCP internal\n- IPv6 ke internet (firewall tetap tidak boleh membuka IPv6)\n- Full tunnel: internet staf jarak jauh tidak lewat kantor\n\n## Serah terima\n- README untuk teknisi berikutnya, salinan konfigurasi TANPA kunci privat\n- Skrip uji yang bisa dijalankan ulang\n- Daftar periksa insiden\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-brief-enam",
+          "text": "Aku bisa menyebut enam permintaan di brief dan siapa yang membutuhkannya."
+        },
+        {
+          "id": "vk-brief-aturan",
+          "text": "Aku menandai kalimat brief yang nanti menjadi aturan firewall."
+        },
+        {
+          "id": "vk-brief-tanya",
+          "text": "Aku menulis tiga pertanyaan lanjutan untuk klien."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "vk-zona-dan-matriks",
+      "title": "Petakan zona dan matriks akses",
+      "est_minutes": 40,
+      "body": "## Mulai dari pertanyaan \"kalau jebol, sampai mana?\"\n\nSebelum menulis satu baris aturan pun, putuskan dulu **siapa boleh ke mana**. Di kelas, cara rapinya adalah matriks kebijakan: baris adalah asal, kolom adalah tujuan, dan semua yang tidak tertulis berarti ditolak. Itulah **default deny**.\n\nProyek ini punya empat zona:\n\n| Zona | Alamat | Tingkat kepercayaan |\n| --- | --- | --- |\n| LAN pusat | 192.168.10.0/24 | tinggi, ada tim TI dan server |\n| LAN cabang | 192.168.20.0/24 | sedang, PC kasir sering dipakai bergantian |\n| Klien VPN | 10.99.0.10 ke atas | sedang, laptop dibawa ke mana-mana |\n| Internet | sisanya | tidak dipercaya |\n\nPerhatikan bahwa LAN cabang **tidak** dianggap setara LAN pusat walau sama-sama milik perusahaan. Kalau satu PC kasir terkena malware, ia hanya boleh menjangkau port web dan folder bersama di satu server, bukan seluruh LAN pusat.\n\n## Pertahanan berlapis\n\nTidak ada satu kontrol pun yang dipercaya sendirian. Di proyek ini, paket dari cabang ke server pusat melewati beberapa lapis:\n\n1. **WireGuard** hanya menerima paket dari peer yang kuncinya terdaftar.\n2. **AllowedIPs** di gateway pusat hanya menerima alamat sumber `192.168.20.0/24` dan `10.99.0.2` dari peer cabang. Alamat lain dari kunci yang sama dibuang.\n3. **Firewall cabang** menentukan apa yang boleh keluar dari cabang.\n4. **Firewall pusat** memeriksa lagi port tujuannya, karena gateway cabang sendiri bisa saja dikuasai orang lain.\n5. **Log** mencatat yang ditolak, supaya percobaan yang gagal tetap terlihat.\n\n## Yang kamu kerjakan\n\nSalin `matriks-akses.md` dari Bahan. Lalu jawab tiga pertanyaan di bagian bawahnya dengan kata-katamu sendiri. Jawaban itu akan kamu buktikan di langkah uji nanti.",
+      "materials": [
+        {
+          "id": "vk-m-matriks",
+          "kind": "kode",
+          "name": "matriks-akses.md",
+          "lang": "markdown",
+          "content": "# Matriks akses CV Arunika Niaga\n\nBaris = asal, kolom = tujuan. Yang tidak tertulis berarti DITOLAK (default deny).\n\n| Dari \\ Ke | Internet | LAN pusat | LAN cabang | Gateway pusat (input) | Gateway cabang (input) |\n| --- | --- | --- | --- | --- | --- |\n| LAN pusat 192.168.10.0/24 | semua (NAT) | - | semua | SSH | SSH |\n| LAN cabang 192.168.20.0/24 | semua (NAT, internet lokal) | server .20: TCP 80, 443, 445; ping | - | ditolak | SSH |\n| Klien VPN 10.99.0.10-.99 | tidak lewat VPN (split tunnel) | server .20: TCP 80, 443; ping | ditolak | SSH hanya Andi (10.99.0.10) | lewat gateway pusat (ProxyJump) |\n| Internet | - | ditolak | ditolak | UDP 51820 (WireGuard) | ditolak |\n\n## Lapisan pertahanan\n| Lapis | Kontrol di proyek ini |\n| --- | --- |\n| Kriptografi | WireGuard: hanya peer dengan kunci terdaftar yang bisa bicara |\n| Cryptokey routing | AllowedIPs membatasi alamat sumber tiap peer |\n| Firewall pusat | nftables forward: cabang dan klien VPN hanya ke port yang perlu |\n| Firewall cabang | nftables forward: hanya LAN pusat yang boleh masuk dari terowongan |\n| Deteksi | log paket yang dibuang (dibatasi laju), counter, uji nmap berkala |\n| Proses | cabut kunci saat laptop hilang, daftar periksa insiden |\n\n## Pertanyaan yang harus bisa dijawab\n- Kalau PC cabang kena malware, apa saja di pusat yang bisa ia jangkau? ___\n- Kalau laptop staf penjualan dicuri, apa yang bisa dibuka pencurinya? ___\n- Kalau kunci privat gateway cabang bocor, apa yang harus diganti? ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-ide-default-deny",
+          "text": "Aku bisa menjelaskan arti default deny di matriks akses."
+        },
+        {
+          "id": "vk-ide-cabang",
+          "text": "Aku bisa menjelaskan kenapa LAN cabang tidak diperlakukan sama dengan LAN pusat."
+        },
+        {
+          "id": "vk-ide-jawab",
+          "text": "Tiga pertanyaan di bawah matriks-akses.md sudah kujawab."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "vk-siapkan-lab",
+      "title": "Siapkan dua VM Debian 13 dan internet tiruan",
+      "est_minutes": 75,
+      "body": "## Lab dengan dua VM\n\nKamu butuh dua VM **Debian 13 tanpa desktop**, masing-masing 512 MB sampai 1 GB RAM dan disk 8 GB: `hq-gw` (gateway pusat) dan `cabang-gw` (gateway cabang). Laptopmu sendiri berperan sebagai laptop staf jarak jauh.\n\nDi kantor sungguhan, setiap gateway punya kartu jaringan kedua ke switch LAN. Di lab, PC LAN-nya kita tiru di **dalam** gateway memakai *network namespace*, jadi tidak perlu VM tambahan. Caranya ada di langkah berikutnya.\n\n## Internet tiruan\n\nKedua VM harus bisa saling menjangkau seperti dua kantor di internet, dan tetap bisa `apt install`. Di VirtualBox, pakai **NAT Network** dengan prefiks `203.0.113.0/24`. Prefiks ini dicadangkan untuk dokumentasi (RFC 5737), jadi tidak akan bentrok dengan alamat sungguhan.\n\n```bash\nVBoxManage natnetwork add --netname=wan-lab --network=203.0.113.0/24 --enable --dhcp=on\nVBoxManage natnetwork modify --netname=wan-lab --port-forward-4=\"ssh-hq:tcp:[127.0.0.1]:2201:[203.0.113.10]:22\"\nVBoxManage natnetwork modify --netname=wan-lab --port-forward-4=\"ssh-cabang:tcp:[127.0.0.1]:2202:[203.0.113.20]:22\"\nVBoxManage natnetwork modify --netname=wan-lab --port-forward-4=\"wg-hq:udp:[127.0.0.1]:51820:[203.0.113.10]:51820\"\n```\n\nDi kedua VM pilih **Network > Adapter 1 > Attached to: NAT Network > wan-lab**. Port forward terakhir meneruskan UDP 51820 di laptopmu ke gateway pusat, persis seperti router ISP yang meneruskan port ke kantor. Laptopmu nanti menyambung VPN ke `127.0.0.1:51820`.\n\n**Pakai VPS?** Dua VPS Debian 13 juga bisa. Gunakan IP publik masing-masing sebagai pengganti `203.0.113.10` dan `.20`, ganti `enp0s3` dengan nama antarmuka VPS-mu (sering `eth0` atau `ens3`), dan buka UDP 51820 di firewall panel penyedia untuk VPS pusat.\n\n## Memasang Debian 13\n\nUnduh ISO netinst amd64. Saat instalasi beri hostname `hq-gw` dan `cabang-gw`, dan di **Software selection** centang hanya **SSH server** dan **standard system utilities**. Setelah boot:\n\n```bash\ncat /etc/debian_version\nip -br link\nsudo apt update && sudo apt full-upgrade -y\nsudo apt install -y wireguard-tools nftables nmap curl tcpdump python3\n```\n\nBaris pertama harus `13.x`. Di VirtualBox, antarmukanya biasanya `enp0s3`. **Catat namanya**, karena seluruh proyek memakai `enp0s3`.\n\nDebian 13 memakai kernel Linux 6.12 yang sudah membawa modul WireGuard, jadi kamu hanya memasang alat ruang pengguna `wg` dan `wg-quick`. Paket `nftables` membawa unit `nftables.service` yang memuat `/etc/nftables.conf` saat boot.\n\nCek versinya: `nft --version` harus 1.1.x dan `nmap --version` 7.95.\n\nAmbil snapshot `bersih` di kedua VM.",
+      "materials": [
+        {
+          "id": "vk-m-kelas",
+          "kind": "tautan",
+          "name": "Kelas Keamanan Jaringan di Ruang Materi",
+          "url": "/belajar/keamanan-jaringan"
+        },
+        {
+          "id": "vk-m-debian-iso",
+          "kind": "tautan",
+          "name": "Debian: unduh ISO netinst",
+          "url": "https://www.debian.org/distrib/netinst"
+        },
+        {
+          "id": "vk-m-vbox-natnet",
+          "kind": "tautan",
+          "name": "VirtualBox: VBoxManage natnetwork",
+          "url": "https://www.virtualbox.org/manual/topics/vboxmanage.html#vboxmanage-natnetwork"
+        },
+        {
+          "id": "vk-m-wg-install",
+          "kind": "tautan",
+          "name": "WireGuard: instalasi untuk semua sistem operasi",
+          "url": "https://www.wireguard.com/install/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-lab-dua-vm",
+          "text": "Dua VM Debian 13 (hq-gw dan cabang-gw) menyala di NAT Network wan-lab."
+        },
+        {
+          "id": "vk-lab-paket",
+          "text": "wireguard-tools, nftables, nmap, curl, dan tcpdump terpasang di kedua VM."
+        },
+        {
+          "id": "vk-lab-snapshot",
+          "text": "Snapshot bersih sudah diambil di kedua VM."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "vk-rencana-ip-dan-kunci",
+      "title": "Rencana alamat, AllowedIPs, dan kunci",
+      "est_minutes": 45,
+      "body": "## Satu rencana, semua angka\n\nGalat VPN yang paling sering bukan soal kriptografi, tetapi angka yang tidak konsisten: AllowedIPs yang lupa memuat satu subnet, kunci publik yang tertukar, atau aturan firewall yang menyebut alamat lama. Tulis rencananya dulu, lalu rujuk terus.\n\n![Topologi proyek: dua gateway di internet tiruan 203.0.113.0/24, terowongan WireGuard 10.99.0.0/24 di antaranya, dan laptop Andi sebagai road warrior. Perhatikan AllowedIPs di setiap ujung terowongan: itulah yang menentukan subnet mana lewat VPN.](/studio/vpn-kantor-cabang/topologi.svg)\n\n## Keputusan desain\n\n- **Pusat mendengar, cabang memanggil.** Hanya `hq-gw` yang punya `ListenPort = 51820`. Gateway cabang yang memulai terowongan dan memakai `PersistentKeepalive = 25`, sehingga cabang tetap bisa tersambung walau internetnya di balik NAT ISP. Karena itu firewall cabang tidak perlu membuka port apa pun dari internet.\n- **AllowedIPs sesempit mungkin.** Di pusat, peer cabang memegang `10.99.0.2/32` dan `192.168.20.0/24`, sedangkan laptop Andi hanya `10.99.0.10/32`. Ingat dari kelas: AllowedIPs adalah tabel rute saat mengirim dan daftar izin sumber saat menerima.\n- **Split tunnel.** Laptop staf hanya merutekan `10.99.0.1/32` dan `192.168.10.0/24` lewat VPN. Internet mereka tetap lewat koneksi sendiri, sesuai brief.\n- **Tanpa NAT di terowongan.** Masquerade hanya untuk LAN ke internet. Lalu lintas antarkantor tetap membawa alamat aslinya, sehingga firewall pusat bisa menyaring per subnet dan log menunjukkan PC mana yang sebenarnya.\n- **Satu perangkat, satu kunci.** Kalau laptop hilang, cukup satu peer yang dicabut.\n\n## Kalau LAN rumahmu juga 192.168.10.x\n\nLaptop yang memakai split tunnel ke `192.168.10.0/24` akan bingung kalau Wi-Fi rumahnya memakai subnet yang sama. Di kantor sungguhan, pilih subnet yang jarang dipakai router rumahan. Di lab ini, kalau bentrok, ganti saja subnet pusat di semua berkas sebelum mulai.\n\n## Yang kamu kerjakan\n\nSalin `rencana.md` dari Bahan. Kolom kunci publik masih kosong. Kamu mengisinya di langkah terowongan.",
+      "materials": [
+        {
+          "id": "vk-m-rencana",
+          "kind": "kode",
+          "name": "rencana.md",
+          "lang": "markdown",
+          "content": "# Rencana alamat dan kunci\n\n## Internet tiruan (lab)\n| Komponen | Nilai |\n| --- | --- |\n| Jaringan \"internet\" (NAT Network wan-lab) | 203.0.113.0/24 |\n| Gateway internet | 203.0.113.1 |\n| DNS | 1.1.1.1 |\n\n## Gateway\n| | Pusat | Cabang |\n| --- | --- | --- |\n| Hostname | hq-gw | cabang-gw |\n| WAN enp0s3 | 203.0.113.10/24 | 203.0.113.20/24 |\n| LAN lan0 | 192.168.10.1/24 | 192.168.20.1/24 |\n| PC LAN tiruan (netns pc) | 192.168.10.20 (server intranet, web :80) | 192.168.20.50 |\n| wg0 | 10.99.0.1/24, ListenPort 51820 | 10.99.0.2/32, tanpa ListenPort |\n\n## Terowongan WireGuard 10.99.0.0/24\n| Peer | Alamat wg | AllowedIPs di sisi pusat | AllowedIPs di sisi peer |\n| --- | --- | --- | --- |\n| hq-gw | 10.99.0.1 | - | - |\n| cabang-gw | 10.99.0.2 | 10.99.0.2/32, 192.168.20.0/24 | 10.99.0.1/32, 192.168.10.0/24 |\n| rw-andi (laptop admin TI) | 10.99.0.10 | 10.99.0.10/32 | 10.99.0.1/32, 192.168.10.0/24 |\n| rw-sales1, rw-sales2 (nanti) | 10.99.0.11, .12 | /32 masing-masing | 10.99.0.1/32, 192.168.10.0/24 |\n\n## Aturan kunci\n- Kunci privat tidak pernah masuk Git, chat, atau email.\n- Satu perangkat = satu pasangan kunci. Tidak ada kunci bersama.\n- Simpan daftar kunci PUBLIK di sini supaya peer yang dicabut mudah dikenali:\n\n| Peer | Kunci publik (44 karakter) | Dibuat | Dicabut |\n| --- | --- | --- | --- |\n| hq-gw | ___ | ___ | |\n| cabang-gw | ___ | ___ | |\n| rw-andi | ___ | ___ | |\n\n## Port\n| Gateway | Dari internet | Dari terowongan / LAN |\n| --- | --- | --- |\n| hq-gw | UDP 51820 | SSH 22 dari LAN pusat dan 10.99.0.10 |\n| cabang-gw | tidak ada | SSH 22 dari LAN cabang, LAN pusat, 10.99.0.1 |\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-rancang-allowedips",
+          "text": "Aku bisa menjelaskan AllowedIPs setiap peer di rencana.md, dari kedua sisi terowongan."
+        },
+        {
+          "id": "vk-rancang-listen",
+          "text": "Aku tahu kenapa hanya gateway pusat yang punya ListenPort."
+        },
+        {
+          "id": "vk-rancang-nat",
+          "text": "Aku bisa menjelaskan kenapa lalu lintas terowongan tidak di-NAT."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "vk-router-dan-lan",
+      "title": "IP statis, penerusan paket, dan PC LAN tiruan",
+      "est_minutes": 60,
+      "body": "## IP statis di WAN\n\nKerjakan dari jendela konsol VM, bukan SSH, karena salah ketik bisa memutus koneksi. Mulai di `hq-gw`:\n\n```bash\nsudo cp /etc/network/interfaces /etc/network/interfaces.asli\nsudo nano /etc/network/interfaces\nsudo systemctl restart networking\necho \"nameserver 1.1.1.1\" | sudo tee /etc/resolv.conf\nip -br addr show enp0s3\nping -c 2 deb.debian.org\n```\n\nIsi berkasnya dengan `/etc/network/interfaces` dari Bahan. Di `cabang-gw`, ganti alamatnya menjadi `203.0.113.20/24`. Sekarang dari laptop kamu bisa masuk dengan `ssh -p 2201 namakamu@127.0.0.1` (pusat) dan `-p 2202` (cabang).\n\n## Nyalakan penerusan paket\n\nSecara bawaan Linux tidak meneruskan paket dari satu antarmuka ke antarmuka lain. Gateway harus melakukannya. Pasang `/etc/sysctl.d/99-router.conf` dari Bahan di **kedua** gateway, lalu:\n\n```bash\nsudo sysctl --system\nsysctl net.ipv4.ip_forward\n```\n\nHasilnya harus `net.ipv4.ip_forward = 1`. Berkas di `/etc/sysctl.d/` dibaca lagi setiap boot. Debian 13 tidak lagi memakai `/etc/sysctl.conf`, jadi jangan menulis di sana.\n\n## PC LAN tiruan\n\n`lan-sim.sh` membuat satu *network namespace* bernama `pc`: tumpukan jaringan terpisah dengan antarmuka, alamat, dan tabel rutenya sendiri. Bagi gateway, `pc` terlihat seperti komputer lain di ujung kabel `lan0`. Paket dari `pc` ke kantor seberang benar-benar lewat chain **forward** gateway, persis seperti PC sungguhan.\n\n```bash\nsudo install -m 755 lan-sim.sh /usr/local/sbin/lan-sim.sh\n# di hq-gw:\nsudo lan-sim.sh 192.168.10.1/24 192.168.10.20/24 web\n# di cabang-gw:\nsudo lan-sim.sh 192.168.20.1/24 192.168.20.50/24\n```\n\nArgumen `web` di pusat menyalakan server web kecil di `192.168.10.20:80`. Itulah \"server intranet\" yang dicari staf cabang. Uji dari dalam `pc`:\n\n```bash\nsudo ip netns exec pc ping -c 2 192.168.10.1\nsudo ip netns exec pc curl -s http://192.168.10.20/\n```\n\nNamespace hilang saat reboot. Supaya muncul lagi otomatis, pasang `lan-sim.service` dari Bahan di `/etc/systemd/system/` (di cabang, ganti baris `ExecStart` sesuai komentarnya), lalu:\n\n```bash\nsudo systemctl daemon-reload\nsudo systemctl enable lan-sim\n```\n\nJangan `--now` dulu kalau kamu sudah menjalankan skripnya, karena skrip itu akan membuat ulang namespace. Di kantor sungguhan, langkah ini diganti satu baris `iface lan0 inet static` untuk kartu jaringan kedua.\n\n## Belum ada firewall\n\nSaat ini kedua gateway belum punya aturan apa pun, dan itu sengaja. Terowongan dibangun dan dibuktikan dulu. Kalau nanti ada yang gagal setelah firewall dipasang, kamu tahu penyebabnya ada di firewall.",
+      "materials": [
+        {
+          "id": "vk-m-interfaces",
+          "kind": "kode",
+          "name": "/etc/network/interfaces",
+          "lang": "text",
+          "content": "source /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\n# WAN ke \"internet\". Di cabang-gw: 203.0.113.20/24\nauto enp0s3\niface enp0s3 inet static\n    address 203.0.113.10/24\n    gateway 203.0.113.1\n"
+        },
+        {
+          "id": "vk-m-sysctl",
+          "kind": "kode",
+          "name": "/etc/sysctl.d/99-router.conf",
+          "lang": "text",
+          "content": "# Gateway meneruskan paket antar-antarmuka (LAN, WAN, wg0)\nnet.ipv4.ip_forward = 1\n"
+        },
+        {
+          "id": "vk-m-lansim",
+          "kind": "kode",
+          "name": "lan-sim.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# lan-sim.sh - tiru satu PC LAN di dalam gateway memakai network namespace \"pc\".\n# Kabel LAN-nya adalah pasangan veth: lan0 (di gateway) <-> eth0 (di dalam pc).\n#   Pusat : sudo ./lan-sim.sh 192.168.10.1/24 192.168.10.20/24 web\n#   Cabang: sudo ./lan-sim.sh 192.168.20.1/24 192.168.20.50/24\n# Perintah di PC tiruan: sudo ip netns exec pc <perintah>\nset -euo pipefail\nGW=${1:?alamat gateway, misalnya 192.168.10.1/24}\nPC=${2:?alamat PC, misalnya 192.168.10.20/24}\n\n# bersihkan sisa sebelumnya supaya skrip aman dijalankan ulang\nip netns pids pc 2>/dev/null | xargs -r kill || true\nip netns del pc 2>/dev/null || true\nip link del lan0 2>/dev/null || true\n\nip netns add pc\nip link add lan0 type veth peer name eth0 netns pc\nip addr add \"$GW\" dev lan0\nip link set lan0 up\nip -n pc link set lo up\nip -n pc addr add \"$PC\" dev eth0\nip -n pc link set eth0 up\nip -n pc route add default via \"${GW%/*}\"\n\nif [ \"${3:-}\" = web ]; then\n  mkdir -p /srv/intranet\n  echo \"Intranet CV Arunika Niaga - kantor pusat\" > /srv/intranet/index.html\n  ip netns exec pc python3 -m http.server 80 --directory /srv/intranet >/dev/null 2>&1 &\nfi\nip -br addr show lan0\nip -n pc -br addr show eth0\n"
+        },
+        {
+          "id": "vk-m-lansim-unit",
+          "kind": "kode",
+          "name": "/etc/systemd/system/lan-sim.service",
+          "lang": "ini",
+          "content": "[Unit]\nDescription=PC LAN tiruan (network namespace pc) untuk lab VPN\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\n# Di cabang-gw: /usr/local/sbin/lan-sim.sh 192.168.20.1/24 192.168.20.50/24\nExecStart=/usr/local/sbin/lan-sim.sh 192.168.10.1/24 192.168.10.20/24 web\n\n[Install]\nWantedBy=multi-user.target\n"
+        },
+        {
+          "id": "vk-m-doc-netns",
+          "kind": "tautan",
+          "name": "man ip-netns: network namespace",
+          "url": "https://man7.org/linux/man-pages/man8/ip-netns.8.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-lan-wan",
+          "text": "Kedua gateway memakai IP statis 203.0.113.10 dan .20 dan bisa ping deb.debian.org."
+        },
+        {
+          "id": "vk-lan-forward",
+          "text": "sysctl net.ipv4.ip_forward menunjukkan 1 di kedua gateway."
+        },
+        {
+          "id": "vk-lan-pc",
+          "text": "PC tiruan pusat menjawab curl http://192.168.10.20/ dan PC tiruan cabang bisa ping 192.168.20.1."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "vk-terowongan-site",
+      "title": "Kunci dan terowongan site-to-site",
+      "est_minutes": 90,
+      "body": "## Kunci untuk setiap peer\n\nWireGuard mengenali setiap peer dari kunci publiknya. `buat-kunci.sh` membuat tiga pasangan kunci (pusat, cabang, laptop Andi) dengan `wg genkey` dan `wg pubkey`, lalu mengisi templat konfigurasi di folder `templat/` menjadi berkas siap pakai di `hasil/`.\n\nSusun folder proyekmu di `hq-gw` seperti ini, dengan isi dari Bahan:\n\n```text\nvpn-kantor/\n  buat-kunci.sh\n  templat/hq-wg0.conf\n  templat/cabang-wg0.conf\n  templat/rw-andi.conf\n```\n\nLalu jalankan:\n\n```bash\nchmod +x buat-kunci.sh\nHQ_ENDPOINT=203.0.113.10 RW_ENDPOINT=127.0.0.1 ./buat-kunci.sh\n```\n\n`HQ_ENDPOINT` adalah alamat WAN pusat yang dipanggil cabang. `RW_ENDPOINT=127.0.0.1` khusus lab VirtualBox: laptopmu menyambung lewat port forward di `127.0.0.1:51820`. Di VPS, hapus `RW_ENDPOINT` supaya sama dengan `HQ_ENDPOINT`.\n\n`umask 077` di skrip membuat semua berkas kunci hanya bisa dibaca pemiliknya. Skrip juga menolak selesai kalau masih ada placeholder `@...@` yang tertinggal.\n\n**Catatan produksi:** di sini semua kunci dibuat di satu mesin supaya lab lebih ringkas. Di kantor sungguhan, setiap perangkat membuat kunci privatnya sendiri dan hanya mengirim kunci **publik**. Kunci privat tidak pernah berpindah tangan.\n\n## Pasang di kedua gateway\n\nDi `hq-gw`:\n\n```bash\nsudo install -m 600 hasil/hq-wg0.conf /etc/wireguard/wg0.conf\nsudo systemctl enable --now wg-quick@wg0\n```\n\nSalin `hasil/cabang-wg0.conf` ke `cabang-gw` (misalnya `scp -P 2202` dari laptop), lalu di sana:\n\n```bash\nsudo install -m 600 cabang-wg0.conf /etc/wireguard/wg0.conf\nsudo systemctl enable --now wg-quick@wg0\n```\n\n`wg-quick` membuat antarmuka `wg0`, memasang alamat, dan menambah rute untuk setiap AllowedIPs. Hapus salinan `cabang-wg0.conf` dari home cabang setelah terpasang.\n\n## Buktikan terowongannya\n\n```bash\nsudo wg show\nip route | grep wg0\n```\n\nDi bagian `peer`, harus ada `latest handshake` beberapa detik lalu dan `transfer` yang bertambah. Di `cabang-gw`, `ip route` harus memuat `192.168.10.0/24 dev wg0`. Lalu uji dari PC tiruan cabang:\n\n```bash\nsudo ip netns exec pc ping -c 3 192.168.10.20\nsudo ip netns exec pc curl -s http://192.168.10.20/\n```\n\nKalau handshake tidak pernah muncul: cek `Endpoint` di cabang, cek bahwa `ListenPort` pusat 51820, lalu `sudo tcpdump -ni enp0s3 udp port 51820` di pusat untuk melihat apakah paket cabang sampai.\n\nKalau handshake ada tetapi ping gagal: hampir selalu AllowedIPs atau `ip_forward`. Ingat bahwa paket dari `192.168.20.50` hanya diterima pusat kalau `192.168.20.0/24` ada di AllowedIPs peer cabang.\n\nIsi kolom kunci publik di `rencana.md` dengan keluaran baris terakhir skrip.",
+      "materials": [
+        {
+          "id": "vk-m-buatkunci",
+          "kind": "kode",
+          "name": "buat-kunci.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# buat-kunci.sh - buat kunci WireGuard, lalu isi templat/*.conf menjadi hasil/*.conf\n# Jalankan di hq-gw, di folder proyek:\n#   HQ_ENDPOINT=203.0.113.10 RW_ENDPOINT=127.0.0.1 ./buat-kunci.sh\n# Kunci yang sudah ada dipakai ulang, jadi aman dijalankan berkali-kali.\nset -euo pipefail\numask 077\n: \"${HQ_ENDPOINT:?isi HQ_ENDPOINT, alamat WAN gateway pusat}\"\nRW_ENDPOINT=${RW_ENDPOINT:-$HQ_ENDPOINT}\nmkdir -p kunci hasil\n\nfor n in hq cabang rw-andi; do\n  [ -s \"kunci/$n.key\" ] || wg genkey > \"kunci/$n.key\"\n  wg pubkey < \"kunci/$n.key\" > \"kunci/$n.pub\"\ndone\n\nfor t in templat/*.conf; do\n  sed -e \"s|@PRIV_HQ@|$(cat kunci/hq.key)|\" \\\n      -e \"s|@PRIV_CABANG@|$(cat kunci/cabang.key)|\" \\\n      -e \"s|@PRIV_RW_ANDI@|$(cat kunci/rw-andi.key)|\" \\\n      -e \"s|@PUB_HQ@|$(cat kunci/hq.pub)|\" \\\n      -e \"s|@PUB_CABANG@|$(cat kunci/cabang.pub)|\" \\\n      -e \"s|@PUB_RW_ANDI@|$(cat kunci/rw-andi.pub)|\" \\\n      -e \"s|@HQ_ENDPOINT@|$HQ_ENDPOINT|\" \\\n      -e \"s|@RW_ENDPOINT@|$RW_ENDPOINT|\" \\\n      \"$t\" > \"hasil/$(basename \"$t\")\"\ndone\n\nif grep -n '@[A-Z_]*@' hasil/*.conf; then\n  echo \"Masih ada placeholder yang belum terisi\" >&2\n  exit 1\nfi\nfor n in hq cabang rw-andi; do printf '%-8s %s\\n' \"$n\" \"$(cat \"kunci/$n.pub\")\"; done\nls -l hasil/\n"
+        },
+        {
+          "id": "vk-m-tpl-hq",
+          "kind": "kode",
+          "name": "templat/hq-wg0.conf",
+          "lang": "ini",
+          "content": "# /etc/wireguard/wg0.conf di hq-gw (kantor pusat)\n[Interface]\nAddress = 10.99.0.1/24\nListenPort = 51820\nPrivateKey = @PRIV_HQ@\n\n# Kantor cabang: alamat terowongannya + seluruh LAN cabang\n[Peer]\nPublicKey = @PUB_CABANG@\nAllowedIPs = 10.99.0.2/32, 192.168.20.0/24\n\n# Laptop Andi (admin TI): hanya satu alamat\n[Peer]\nPublicKey = @PUB_RW_ANDI@\nAllowedIPs = 10.99.0.10/32\n"
+        },
+        {
+          "id": "vk-m-tpl-cabang",
+          "kind": "kode",
+          "name": "templat/cabang-wg0.conf",
+          "lang": "ini",
+          "content": "# /etc/wireguard/wg0.conf di cabang-gw\n[Interface]\nAddress = 10.99.0.2/32\nPrivateKey = @PRIV_CABANG@\n\n# Kantor pusat. Cabang yang memulai koneksi, jadi tidak perlu ListenPort.\n[Peer]\nPublicKey = @PUB_HQ@\nEndpoint = @HQ_ENDPOINT@:51820\nAllowedIPs = 10.99.0.1/32, 192.168.10.0/24\nPersistentKeepalive = 25\n"
+        },
+        {
+          "id": "vk-m-tpl-rw",
+          "kind": "kode",
+          "name": "templat/rw-andi.conf",
+          "lang": "ini",
+          "content": "# Laptop Andi (road warrior). Linux: /etc/wireguard/kantor.conf\n# Windows/macOS/Android: impor berkas ini di aplikasi WireGuard.\n[Interface]\nAddress = 10.99.0.10/32\nPrivateKey = @PRIV_RW_ANDI@\n\n# Split tunnel: hanya gateway dan LAN pusat yang lewat VPN\n[Peer]\nPublicKey = @PUB_HQ@\nEndpoint = @RW_ENDPOINT@:51820\nAllowedIPs = 10.99.0.1/32, 192.168.10.0/24\nPersistentKeepalive = 25\n"
+        },
+        {
+          "id": "vk-m-wg-quickstart",
+          "kind": "tautan",
+          "name": "WireGuard: Quick Start",
+          "url": "https://www.wireguard.com/quickstart/"
+        },
+        {
+          "id": "vk-m-wg-quick-man",
+          "kind": "tautan",
+          "name": "man wg-quick",
+          "url": "https://man7.org/linux/man-pages/man8/wg-quick.8.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-site-handshake",
+          "text": "wg show di kedua gateway menunjukkan latest handshake beberapa detik lalu."
+        },
+        {
+          "id": "vk-site-ping",
+          "text": "PC tiruan cabang bisa ping dan curl 192.168.10.20 lewat terowongan."
+        },
+        {
+          "id": "vk-site-kunci",
+          "text": "Kunci publik ketiga peer sudah kucatat di rencana.md, kunci privat tidak kusalin ke mana pun selain perangkatnya."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "vk-road-warrior",
+      "title": "Laptop staf sebagai road warrior",
+      "est_minutes": 60,
+      "body": "## Laptop staf sebagai road warrior\n\nPeer ketiga di `hq-wg0.conf` adalah laptop Andi. Konfigurasinya sudah dibuat di `hasil/rw-andi.conf`. Salin ke laptopmu, misalnya dari laptop:\n\n```bash\nscp -P 2201 namakamu@127.0.0.1:vpn-kantor/hasil/rw-andi.conf .\n```\n\n**Windows, macOS, Android, iOS:** pasang aplikasi resmi WireGuard dari wireguard.com, pilih **Import tunnel(s) from file**, pilih `rw-andi.conf`, lalu **Activate**. Di ponsel, kamu bisa membuat kode QR dengan `qrencode -t ansiutf8 < hasil/rw-andi.conf` (paket `qrencode`) dan memindainya dari aplikasi.\n\n**Linux:**\n\n```bash\nsudo apt install -y wireguard-tools\nsudo install -m 600 rw-andi.conf /etc/wireguard/kantor.conf\nsudo wg-quick up kantor\n```\n\nNama antarmuka mengikuti nama berkas, jadi di sini namanya `kantor`. Matikan lagi dengan `sudo wg-quick down kantor`.\n\n## Uji dari laptop\n\n```bash\nping -c 3 10.99.0.1\ncurl http://192.168.10.20/\nssh namakamu@10.99.0.1\nping -c 3 192.168.20.50\n```\n\nTiga perintah pertama harus berhasil. Yang keempat **harus gagal**: `192.168.20.0/24` tidak ada di AllowedIPs laptop, jadi paketnya bahkan tidak masuk terowongan. Itu sesuai matriks akses: staf jarak jauh tidak punya urusan dengan LAN cabang.\n\nMulai sekarang, SSH ke `hq-gw` lewat `10.99.0.1`, bukan lewat port forward `2201`. Setelah firewall terpasang, port forward itu akan ditolak, karena dari sudut pandang gateway ia datang dari internet. Untuk masuk ke `cabang-gw`, lompat lewat pusat:\n\n```bash\nssh -J namakamu@10.99.0.1 namakamu@10.99.0.2\n```\n\n`-J` (ProxyJump) membuat SSH ke pusat dulu, lalu dari sana ke `10.99.0.2` lewat terowongan site-to-site.\n\n## Kenapa PersistentKeepalive\n\nLaptop Andi hampir selalu di balik NAT: Wi-Fi rumah, kafe, atau tethering ponsel. Router NAT melupakan pemetaan UDP yang lama diam, dan setelah itu pusat tidak bisa lagi mengirim paket ke laptop. `PersistentKeepalive = 25` mengirim paket kecil setiap 25 detik supaya pemetaan itu tetap hidup. Di sisi pusat yang punya alamat tetap, opsi ini tidak perlu.\n\nLihat dari pusat: `sudo wg show wg0 endpoints`. Endpoint laptop Andi tercatat dari paket terakhirnya. Kalau Andi pindah dari Wi-Fi ke tethering, alamat ini ikut berubah tanpa ia harus menyambung ulang. Inilah *roaming* WireGuard.",
+      "materials": [
+        {
+          "id": "vk-m-wg-apps",
+          "kind": "tautan",
+          "name": "WireGuard: aplikasi klien Windows, macOS, Android, iOS",
+          "url": "https://www.wireguard.com/install/"
+        },
+        {
+          "id": "vk-m-ssh-jump",
+          "kind": "tautan",
+          "name": "man ssh: opsi -J (ProxyJump)",
+          "url": "https://man.openbsd.org/ssh#J"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-rw-intranet",
+          "text": "Dari laptop lewat VPN, curl http://192.168.10.20/ menampilkan halaman Intranet."
+        },
+        {
+          "id": "vk-rw-ssh",
+          "text": "Aku bisa SSH ke 10.99.0.1 dan ke cabang dengan ssh -J."
+        },
+        {
+          "id": "vk-rw-tolak",
+          "text": "ping 192.168.20.50 dari laptop gagal, dan aku tahu alasannya."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "vk-nftables-pusat",
+      "title": "Firewall nftables di gateway pusat",
+      "est_minutes": 90,
+      "body": "## Firewall pusat\n\nSekarang terowongan terbukti jalan. Saatnya menutup semua yang tidak ada di matriks akses. Baca `/etc/nftables.conf` untuk `hq-gw` di Bahan dari atas ke bawah sebelum memasangnya.\n\n![Alur paket di hq-gw: paket untuk gateway sendiri masuk chain input, paket yang lewat masuk chain forward, lalu NAT masquerade di postrouting hanya untuk LAN ke internet. Perhatikan aturan yang memisahkan cabang dan klien VPN.](/studio/vpn-kantor-cabang/alur-paket.svg)\n\n## Membaca ruleset\n\n**`define`** di atas berkas memberi nama untuk antarmuka dan subnet. Kalau WAN-mu `eth0`, cukup ubah satu baris.\n\n**Chain input** (paket untuk gateway itu sendiri):\n\n- `icmp type echo-request limit rate over 5/second burst 10 packets drop` sengaja diletakkan **sebelum** aturan stateful. Ping beruntun dari satu program memakai identifier yang sama, sehingga conntrack menganggapnya satu koneksi `established` sejak balasan pertama. Kalau batasnya ditaruh setelah `ct state established,related accept`, ping banjir lolos semuanya. Ping di bawah batas tetap dijawab oleh `icmp type echo-request accept` di bawahnya, karena ping berguna untuk diagnosis.\n- `ct state established,related accept`. Balasan untuk koneksi yang sudah ada langsung lolos, jadi aturan berikutnya hanya memeriksa koneksi **baru**.\n- `udp dport 51820 accept`. Satu-satunya pintu dari internet. WireGuard sendiri diam saja terhadap paket yang tidak membawa kunci sah, jadi pemindai tidak bisa memastikan ada layanan di sana.\n- SSH hanya dari set `ssh_izin` (LAN pusat dan laptop Andi), dengan set dinamis `ssh_baru` yang membatasi **10 koneksi baru per menit per alamat**. Tebakan sandi beruntun dari satu alamat akan tertahan.\n- Baris terakhir menghitung, lalu mencatat paket yang akan dibuang, paling banyak 10 per menit dengan burst 5. `log` tidak memutuskan nasib paket, jadi paket tetap jatuh ke `policy drop`. Tanpa `limit`, satu pemindaian bisa menulis ribuan baris log.\n\n**Chain forward** (paket yang lewat):\n\n- LAN pusat boleh ke internet dan ke terowongan.\n- Dari `wg0`, LAN cabang hanya ke `192.168.10.20` port 80, 443, 445 dan ping. Klien VPN hanya port 80, 443 dan ping.\n- Paket dari `wg0` ke `wg0` (laptop ke cabang) tidak ada aturannya, jadi ditolak. Bahkan kalau seseorang menambahkan `192.168.20.0/24` ke AllowedIPs laptopnya, pusat tetap tidak meneruskannya.\n- `tcp option maxseg size set rt mtu` menyesuaikan ukuran segmen TCP dengan MTU `wg0` (1420), mencegah koneksi yang \"tersambung tetapi macet\" saat mengirim data besar.\n\n**Tabel `ip nat`**: masquerade hanya untuk `192.168.10.0/24` yang keluar lewat WAN. Lalu lintas terowongan tidak di-NAT.\n\n![Simulasi firewall dan NAT: kirim paket uji dan lihat chain mana yang memutuskan. Simulasi ini memakai istilah MikroTik, tetapi input, forward, connection state, dan masquerade bekerja sama persis di nftables.](sim:firewall-nat)\n\n## Pasang dengan pengaman\n\nKamu sedang mengubah firewall mesin yang kamu akses dari jauh. Pasang **pengaman otomatis** dulu: perintah yang menghapus semua aturan 5 menit lagi, kecuali kamu membatalkannya.\n\n```bash\nsudo cp /etc/nftables.conf /etc/nftables.conf.asli\nsudo nano /etc/nftables.conf\nsudo nft -c -f /etc/nftables.conf\nsudo systemd-run --on-active=5m --unit=fw-darurat /usr/sbin/nft flush ruleset\nsudo nft -f /etc/nftables.conf\n```\n\n`nft -c` hanya memeriksa sintaks. Setelah `nft -f`, buka **sesi SSH baru** lewat VPN (`ssh namakamu@10.99.0.1`). Kalau berhasil, batalkan pengaman dan aktifkan saat boot:\n\n```bash\nsudo systemctl stop fw-darurat.timer\nsudo systemctl enable --now nftables\nsudo nft list ruleset\n```\n\nKalau sesi baru gagal, jangan panik. Tunggu 5 sampai 6 menit (timer systemd bawaannya boleh meleset hingga satu menit), aturan akan terhapus sendiri, lalu perbaiki berkasnya. Selama pengaman aktif, `systemctl list-timers fw-darurat.timer` menunjukkan sisa waktunya.",
+      "materials": [
+        {
+          "id": "vk-m-nft-hq",
+          "kind": "kode",
+          "name": "/etc/nftables.conf (hq-gw)",
+          "lang": "text",
+          "content": "#!/usr/sbin/nft -f\n# /etc/nftables.conf di hq-gw (kantor pusat)\nflush ruleset\n\ndefine WAN_IF = \"enp0s3\"\ndefine LAN_IF = \"lan0\"\ndefine LAN_HQ = 192.168.10.0/24\ndefine LAN_CABANG = 192.168.20.0/24\ndefine VPN_NET = 10.99.0.0/24\ndefine SERVER_HQ = 192.168.10.20\n\ntable inet filter {\n  # siapa yang boleh SSH ke gateway ini\n  set ssh_izin {\n    type ipv4_addr\n    flags interval\n    elements = { 192.168.10.0/24, 10.99.0.10 }\n  }\n\n  # pencatat laju SSH per alamat (diisi otomatis oleh aturan)\n  set ssh_baru {\n    type ipv4_addr\n    size 65535\n    flags dynamic,timeout\n    timeout 1m\n  }\n\n  chain input {\n    type filter hook input priority filter; policy drop;\n    # batas ping SEBELUM aturan stateful: ping beruntun dianggap satu koneksi \"established\"\n    icmp type echo-request limit rate over 5/second burst 10 packets drop\n    ct state established,related accept\n    ct state invalid drop\n    iif \"lo\" accept\n    meta l4proto ipv6-icmp accept\n    icmp type echo-request accept\n    udp dport 51820 accept comment \"WireGuard dari mana saja\"\n    tcp dport 22 ip saddr @ssh_izin ct state new add @ssh_baru { ip saddr limit rate 10/minute burst 5 packets } accept comment \"SSH admin, maks 10 koneksi baru/menit per alamat\"\n    counter limit rate 10/minute burst 5 packets log prefix \"nft-in-drop: \" level info\n  }\n\n  chain forward {\n    type filter hook forward priority filter; policy drop;\n    oifname \"wg0\" tcp flags syn tcp option maxseg size set rt mtu\n    ct state established,related accept\n    ct state invalid drop\n    iifname $LAN_IF oifname $WAN_IF accept comment \"LAN pusat ke internet\"\n    iifname $LAN_IF oifname \"wg0\" accept comment \"LAN pusat ke cabang dan klien VPN\"\n    iifname \"wg0\" ip saddr $LAN_CABANG ip daddr $SERVER_HQ tcp dport { 80, 443, 445 } accept comment \"cabang ke server pusat\"\n    iifname \"wg0\" ip saddr $LAN_CABANG ip daddr $LAN_HQ icmp type echo-request accept\n    iifname \"wg0\" ip saddr $VPN_NET ip daddr $SERVER_HQ tcp dport { 80, 443 } accept comment \"staf jarak jauh ke intranet\"\n    iifname \"wg0\" ip saddr $VPN_NET ip daddr $LAN_HQ icmp type echo-request accept\n    counter limit rate 10/minute burst 5 packets log prefix \"nft-fwd-drop: \" level info\n  }\n\n  chain output {\n    type filter hook output priority filter; policy accept;\n  }\n}\n\ntable ip nat {\n  chain postrouting {\n    type nat hook postrouting priority srcnat; policy accept;\n    oifname $WAN_IF ip saddr $LAN_HQ counter masquerade comment \"LAN pusat ke internet\"\n  }\n}\n"
+        },
+        {
+          "id": "vk-m-nft-quickref",
+          "kind": "tautan",
+          "name": "nftables wiki: Quick reference",
+          "url": "https://wiki.nftables.org/wiki-nftables/index.php/Quick_reference-nftables_in_10_minutes"
+        },
+        {
+          "id": "vk-m-nft-meters",
+          "kind": "tautan",
+          "name": "nftables wiki: Meters dan set dinamis",
+          "url": "https://wiki.nftables.org/wiki-nftables/index.php/Meters"
+        },
+        {
+          "id": "vk-m-systemd-run",
+          "kind": "tautan",
+          "name": "man systemd-run",
+          "url": "https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-fwhq-baca",
+          "text": "Aku bisa menjelaskan setiap aturan di chain input dan forward hq-gw."
+        },
+        {
+          "id": "vk-fwhq-aman",
+          "text": "Aku memasang firewall dengan nft -c dan pengaman systemd-run, lalu membuktikan SSH lewat VPN masih bisa."
+        },
+        {
+          "id": "vk-fwhq-boot",
+          "text": "systemctl is-enabled nftables menunjukkan enabled di hq-gw."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "vk-nftables-cabang-log",
+      "title": "Firewall cabang, log, dan batas laju",
+      "est_minutes": 75,
+      "body": "## Firewall cabang\n\n`/etc/nftables.conf` untuk `cabang-gw` di Bahan bentuknya sama dengan pusat, dengan tiga perbedaan penting:\n\n1. **Tidak ada `udp dport 51820`.** Cabang yang memulai terowongan. Balasan dari pusat dikenali conntrack sebagai `established`, dan `PersistentKeepalive` menjaga catatannya tetap hidup. Akibatnya, dari internet gateway cabang tidak membuka satu port pun.\n2. **Forward dari `wg0` hanya untuk LAN pusat.** Tim TI pusat boleh menjangkau semua perangkat cabang. Alamat lain yang datang dari terowongan ditolak.\n3. **LAN cabang ke `wg0` diizinkan seluruhnya.** Penyaringan port ke server pusat sudah dilakukan di `hq-gw`. Ini bukan kelalaian: aturan dipasang di sisi yang melindungi asetnya, karena gateway cabang tidak boleh menjadi satu-satunya penjaga server pusat.\n\n`ssh_izin` di cabang memuat `10.99.0.1`, yaitu alamat terowongan pusat. Itulah alamat sumber saat Andi memakai `ssh -J` lewat `hq-gw`.\n\nPasang dengan pola yang sama seperti di pusat. Kerjakan dari sesi SSH lewat `-J`, jadi setelah `nft -f` buka sesi `-J` **baru** untuk membuktikan kamu masih bisa masuk:\n\n```bash\nsudo cp /etc/nftables.conf /etc/nftables.conf.asli\nsudo nano /etc/nftables.conf\nsudo nft -c -f /etc/nftables.conf\nsudo systemd-run --on-active=5m --unit=fw-darurat /usr/sbin/nft flush ruleset\nsudo nft -f /etc/nftables.conf\n# buka sesi ssh -J baru; kalau berhasil:\nsudo systemctl stop fw-darurat.timer\nsudo systemctl enable --now nftables\n```\n\n## Membaca log\n\nPaket yang dibuang dicatat kernel dengan awalan `nft-in-drop:` atau `nft-fwd-drop:`. Di Debian 13, log kernel dibaca lewat journald:\n\n```bash\nsudo journalctl -k -g 'nft-' -n 20\nsudo journalctl -k -g 'nft-' -f\n```\n\nContoh satu baris:\n\n```text\nnft-in-drop: IN=enp0s3 OUT= MAC=... SRC=203.0.113.20 DST=203.0.113.10 LEN=44 ... PROTO=TCP SPT=48211 DPT=22 ... SYN\n```\n\nBacanya: masuk dari `enp0s3` (internet), dari `203.0.113.20` ke port 22, paket `SYN` (koneksi baru). `OUT=` kosong artinya paket untuk gateway itu sendiri (chain input). Pada `nft-fwd-drop`, `OUT=` berisi antarmuka tujuan.\n\nBaris log dibatasi 10 per menit. Untuk tahu jumlah **sebenarnya**, lihat counter di aturan yang sama:\n\n```bash\nsudo nft list chain inet filter input | grep nft-in-drop\n```\n\nAngka `counter packets` menghitung semua paket yang sampai di aturan itu, termasuk yang tidak ditulis ke log karena melebihi batas.\n\n## Coba ubah satu hal\n\nHapus sementara `limit rate 10/minute burst 5 packets` dari aturan log di cabang, muat ulang, lalu jalankan `sudo nmap -Pn -p 1-1000 203.0.113.20` dari `hq-gw`. Hitung baris lognya dengan `sudo journalctl -k -g nft-in-drop --since '-2min' | wc -l`. Kembalikan aturannya setelah itu. Sekarang kamu tahu kenapa batas laju log itu wajib.",
+      "materials": [
+        {
+          "id": "vk-m-nft-cabang",
+          "kind": "kode",
+          "name": "/etc/nftables.conf (cabang-gw)",
+          "lang": "text",
+          "content": "#!/usr/sbin/nft -f\n# /etc/nftables.conf di cabang-gw\nflush ruleset\n\ndefine WAN_IF = \"enp0s3\"\ndefine LAN_IF = \"lan0\"\ndefine LAN_HQ = 192.168.10.0/24\ndefine LAN_CABANG = 192.168.20.0/24\n\ntable inet filter {\n  set ssh_izin {\n    type ipv4_addr\n    flags interval\n    elements = { 192.168.20.0/24, 192.168.10.0/24, 10.99.0.1 }\n  }\n\n  set ssh_baru {\n    type ipv4_addr\n    size 65535\n    flags dynamic,timeout\n    timeout 1m\n  }\n\n  chain input {\n    type filter hook input priority filter; policy drop;\n    # batas ping SEBELUM aturan stateful: ping beruntun dianggap satu koneksi \"established\"\n    icmp type echo-request limit rate over 5/second burst 10 packets drop\n    ct state established,related accept\n    ct state invalid drop\n    iif \"lo\" accept\n    meta l4proto ipv6-icmp accept\n    icmp type echo-request accept\n    # tidak ada UDP 51820: cabang yang memulai terowongan, balasannya \"established\"\n    tcp dport 22 ip saddr @ssh_izin ct state new add @ssh_baru { ip saddr limit rate 10/minute burst 5 packets } accept comment \"SSH admin\"\n    counter limit rate 10/minute burst 5 packets log prefix \"nft-in-drop: \" level info\n  }\n\n  chain forward {\n    type filter hook forward priority filter; policy drop;\n    oifname \"wg0\" tcp flags syn tcp option maxseg size set rt mtu\n    ct state established,related accept\n    ct state invalid drop\n    iifname $LAN_IF oifname $WAN_IF accept comment \"LAN cabang ke internet\"\n    iifname $LAN_IF oifname \"wg0\" accept comment \"LAN cabang ke pusat (disaring lagi di hq-gw)\"\n    iifname \"wg0\" ip saddr $LAN_HQ ip daddr $LAN_CABANG accept comment \"tim TI pusat ke cabang\"\n    counter limit rate 10/minute burst 5 packets log prefix \"nft-fwd-drop: \" level info\n  }\n\n  chain output {\n    type filter hook output priority filter; policy accept;\n  }\n}\n\ntable ip nat {\n  chain postrouting {\n    type nat hook postrouting priority srcnat; policy accept;\n    oifname $WAN_IF ip saddr $LAN_CABANG counter masquerade comment \"LAN cabang ke internet\"\n  }\n}\n"
+        },
+        {
+          "id": "vk-m-nft-log",
+          "kind": "tautan",
+          "name": "nftables wiki: Logging traffic",
+          "url": "https://wiki.nftables.org/wiki-nftables/index.php/Logging_traffic"
+        },
+        {
+          "id": "vk-m-nft-limit",
+          "kind": "tautan",
+          "name": "nftables wiki: Rate limiting",
+          "url": "https://wiki.nftables.org/wiki-nftables/index.php/Rate_limiting_matchings"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-fwcb-port",
+          "text": "Aku bisa menjelaskan kenapa cabang-gw tidak membuka UDP 51820 tetapi terowongan tetap jalan."
+        },
+        {
+          "id": "vk-fwcb-log",
+          "text": "Aku bisa membaca satu baris log nft-in-drop: antarmuka, sumber, port, dan chain."
+        },
+        {
+          "id": "vk-fwcb-counter",
+          "text": "Aku tahu bedanya jumlah baris log dengan counter di aturan yang sama."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "vk-uji-nmap-dan-cek",
+      "title": "Skrip cek-vpn.sh dan uji nmap dari lab sendiri",
+      "est_minutes": 75,
+      "body": "## Satu perintah per gateway\n\n`cek-vpn.sh` dari Bahan menguji satu gateway dan mencetak `OK` atau `GAGAL` per baris. Kode keluarnya adalah jumlah cek yang gagal.\n\n```bash\nchmod +x cek-vpn.sh\nsudo ./cek-vpn.sh hq       # di hq-gw\nsudo ./cek-vpn.sh cabang   # di cabang-gw\n```\n\nBeberapa keputusan di dalam skrip:\n\n- Uji akses dijalankan **dari PC LAN tiruan** (`ip netns exec pc`), bukan dari gateway. Paket dari gateway sendiri melewati chain output, bukan forward, jadi tidak membuktikan aturan forward sama sekali.\n- Uji blokir memakai status port nmap, bukan sekadar \"koneksi gagal\". `22` di server pusat harus **filtered** (dibuang firewall). Port `445` harus **closed** atau **open**: firewall meloloskannya dan server menjawab, walau di lab belum ada Samba. Gagal karena firewall dan gagal karena layanan mati adalah dua masalah berbeda.\n- Uji NAT memeriksa bahwa **counter masquerade** bertambah setelah PC tiruan ping ke internet.\n\nKeluaran yang benar di cabang berakhir seperti ini:\n\n```text\n== Dari PC LAN tiruan\nOK     ping PC seberang 192.168.10.20 lewat terowongan\nOK     ke internet lewat NAT (ping 1.1.1.1)\nOK     counter masquerade bertambah\nOK     buka intranet pusat http://192.168.10.20\nOK     SSH ke server pusat diblokir (filtered)\nOK     port 445 server pusat diizinkan (bukan filtered)\n\nSemua cek lulus.\n```\n\n## Pindai dari luar\n\nSalin `uji.md` dari Bahan dan isi bagian izin, walaupun ini lab milikmu sendiri. Kebiasaan itu yang kamu bawa ke pekerjaan sungguhan.\n\n`cabang-gw` bisa berperan sebagai \"orang di internet\" karena WAN-nya ada di jaringan yang sama dengan WAN pusat. Paket ke `203.0.113.10` lewat `enp0s3`, bukan lewat terowongan.\n\n```bash\n# di cabang-gw\nsudo nmap -Pn -p 22,80,443,445 203.0.113.10\nsudo nmap -Pn -sU -p 51820 203.0.113.10\n```\n\nSemua port TCP harus `filtered`. UDP 51820 muncul `open|filtered`: WireGuard tidak menjawab paket tanpa kunci sah, jadi nmap tidak bisa membedakan port terbuka dengan port yang dibuang firewall. Bagi penyerang, gateway pusat terlihat seperti tidak menjalankan apa pun.\n\nLalu dari PC tiruan cabang ke server pusat, lewat terowongan:\n\n```bash\nsudo ip netns exec pc nmap -Pn -p 22,80,445 192.168.10.20\n```\n\nHarapannya: `22 filtered`, `80 open`, `445 closed`. Tiga status, tiga arti, persis seperti di kelas.\n\n## Uji batas laju dan log\n\n```bash\n# di cabang-gw: 40 ping dalam 0,8 detik\nsudo ping -c 40 -i 0.02 -q 203.0.113.10\n# di hq-gw\nsudo journalctl -k -g nft-in-drop -n 5\n```\n\nSekitar 10 sampai 15 ping terjawab (burst 10, lalu 5 per detik) dan sisanya hilang. Di log `hq-gw` terlihat baris dari pemindaian tadi dengan `SRC=203.0.113.20`.\n\nIsi kolom Hasil di `uji.md` untuk setiap baris. Kalau ada yang tidak sesuai harapan, tulis di tabel Temuan beserta perbaikannya.",
+      "materials": [
+        {
+          "id": "vk-m-cek",
+          "kind": "kode",
+          "name": "cek-vpn.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# cek-vpn.sh - uji satu gateway: terowongan, firewall, NAT, dan akses antar-LAN.\n# Jalankan setelah lan-sim.sh, wg0, dan nftables aktif:\n#   sudo ./cek-vpn.sh hq      (di hq-gw)\n#   sudo ./cek-vpn.sh cabang  (di cabang-gw)\n# Kode keluar = jumlah cek yang GAGAL (0 berarti semua lulus).\nset -u\nPERAN=${1:-}\ncase $PERAN in\n  hq)     PC_SANA=192.168.20.50; WG_SANA=10.99.0.2 ;;\n  cabang) PC_SANA=192.168.10.20; WG_SANA=10.99.0.1 ;;\n  *) echo \"pakai: sudo ./cek-vpn.sh hq|cabang\" >&2; exit 2 ;;\nesac\ngagal=0\n\ncek() {\n  local nama=$1; shift\n  if \"$@\" >/dev/null 2>&1; then\n    printf 'OK     %s\\n' \"$nama\"\n  else\n    printf 'GAGAL  %s\\n' \"$nama\"\n    gagal=$((gagal + 1))\n  fi\n}\njudul() { printf '\\n== %s\\n' \"$1\"; }\ndipc() { ip netns exec pc \"$@\"; }\n# status satu port TCP dilihat dari PC LAN tiruan: open, closed, atau filtered\nport() { dipc nmap -Pn -n -p \"$2\" --max-retries 1 --host-timeout 20s \"$1\" 2>/dev/null | awk -v p=\"$2/tcp\" '$1 == p { print $2 }'; }\n# detik sejak handshake terakhir dengan peer yang memegang alamat $1/32\numur_handshake() {\n  local peer t\n  peer=$(wg show wg0 allowed-ips | awk -v a=\"$1/32\" '{ for (i = 2; i <= NF; i++) if ($i == a) print $1 }')\n  t=$(wg show wg0 latest-handshakes | awk -v p=\"$peer\" '$1 == p { print $2 }')\n  [ -n \"$peer\" ] && [ \"${t:-0}\" -gt 0 ] && echo $(( $(date +%s) - t ))\n}\nbaru() { local u; u=$(umur_handshake \"$1\") && [ \"$u\" -lt 180 ]; }\nada() { grep -q -- \"$1\" <<<\"$2\"; }\ntidak() { ! \"$@\"; }\n\njudul \"Dasar\"\ncek \"net.ipv4.ip_forward = 1\" test \"$(sysctl -n net.ipv4.ip_forward)\" = 1\ncek \"antarmuka wg0 menyala\" ada \",UP\" \"$(ip link show wg0 2>/dev/null)\"\ncek \"PC LAN tiruan (netns pc) ada\" dipc true\n\njudul \"WireGuard\"\ncek \"handshake dengan $WG_SANA kurang dari 3 menit lalu\" baru \"$WG_SANA\"\ncek \"ping ujung terowongan $WG_SANA\" ping -c 2 -W 2 \"$WG_SANA\"\n\njudul \"Firewall nftables\"\nRULES=$(nft list ruleset 2>/dev/null)\ncek \"input: policy drop\" ada 'hook input priority filter; policy drop;' \"$RULES\"\ncek \"forward: policy drop\" ada 'hook forward priority filter; policy drop;' \"$RULES\"\ncek \"aturan stateful (established,related)\" ada 'ct state established,related accept' \"$RULES\"\ncek \"log paket dibuang, dibatasi laju\" ada 'log prefix \"nft-in-drop: \"' \"$RULES\"\ncek \"masquerade LAN ke WAN\" ada 'masquerade' \"$RULES\"\nif [ \"$PERAN\" = hq ]; then\n  cek \"UDP 51820 dibuka untuk WireGuard\" ada 'udp dport 51820 accept' \"$RULES\"\nelse\n  cek \"cabang tidak membuka UDP 51820\" tidak ada 'udp dport 51820' \"$RULES\"\nfi\n\njudul \"Dari PC LAN tiruan\"\ncek \"ping PC seberang $PC_SANA lewat terowongan\" dipc ping -c 2 -W 2 \"$PC_SANA\"\ncek \"ke internet lewat NAT (ping 1.1.1.1)\" dipc ping -c 2 -W 3 1.1.1.1\ncek \"counter masquerade bertambah\" bash -c \"nft list chain ip nat postrouting | grep -Eq 'counter packets [1-9]'\"\nif [ \"$PERAN\" = cabang ]; then\n  cek \"buka intranet pusat http://192.168.10.20\" ada \"Intranet\" \"$(dipc curl -s --max-time 5 http://192.168.10.20/)\"\n  cek \"SSH ke server pusat diblokir (filtered)\" test \"$(port 192.168.10.20 22)\" = filtered\n  cek \"port 445 server pusat diizinkan (bukan filtered)\" grep -Eq '^(open|closed)$' <<<\"$(port 192.168.10.20 445)\"\nelse\n  cek \"TI pusat menjangkau port 22 PC cabang (bukan filtered)\" grep -Eq '^(open|closed)$' <<<\"$(port 192.168.20.50 22)\"\nfi\n\nif [ \"$gagal\" -eq 0 ]; then echo; echo \"Semua cek lulus.\"; else echo; echo \"$gagal cek GAGAL.\"; fi\nexit \"$gagal\"\n"
+        },
+        {
+          "id": "vk-m-uji",
+          "kind": "kode",
+          "name": "uji.md",
+          "lang": "markdown",
+          "content": "# Rencana uji VPN dan firewall CV Arunika Niaga\n\n## Izin pemindaian\nCakupan : 203.0.113.10, 203.0.113.20, 192.168.10.0/24, 192.168.20.0/24, 10.99.0.0/24 (lab sendiri)\nWaktu   : ____ s/d ____\nJenis   : nmap -sS dan -sU ke port tertentu, tanpa skrip agresif\nPenguji : ____        Disetujui: ____ (pemilik jaringan)\n\n## Hasil yang diharapkan\n| # | Dari | Perintah | Harapan | Hasil |\n| --- | --- | --- | --- | --- |\n| 1 | hq-gw | sudo ./cek-vpn.sh hq | Semua cek lulus | |\n| 2 | cabang-gw | sudo ./cek-vpn.sh cabang | Semua cek lulus | |\n| 3 | cabang-gw (sebagai \"internet\") | sudo nmap -Pn -p 22,80,443,445 203.0.113.10 | semua filtered | |\n| 4 | cabang-gw (sebagai \"internet\") | sudo nmap -Pn -sU -p 51820 203.0.113.10 | open\\|filtered | |\n| 5 | hq-gw (sebagai \"internet\") | sudo nmap -Pn -p 22,51820 203.0.113.20 | semua filtered | |\n| 6 | PC cabang | sudo ip netns exec pc nmap -Pn -p 22,80,445 192.168.10.20 | 22 filtered, 80 open, 445 closed | |\n| 7 | laptop Andi (VPN) | curl http://192.168.10.20 | halaman Intranet | |\n| 8 | laptop Andi (VPN) | ssh admin@10.99.0.1 | berhasil masuk | |\n| 9 | laptop Andi (VPN) | ping 192.168.20.50 | gagal (tidak ada rute, bukan hak Andi) | |\n| 10 | cabang-gw | sudo ping -c 40 -i 0.02 -q 203.0.113.10 | sebagian besar hilang (limit 5/detik) | |\n| 11 | hq-gw | sudo journalctl -k -g nft-in-drop -n 5 | ada baris dari uji 3 | |\n\n## Temuan\n| Uji | Yang terjadi | Penyebab | Perbaikan |\n| --- | --- | --- | --- |\n"
+        },
+        {
+          "id": "vk-m-nmap-states",
+          "kind": "tautan",
+          "name": "Nmap: arti status port",
+          "url": "https://nmap.org/book/man-port-scanning-basics.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-uji-cek",
+          "text": "cek-vpn.sh hq dan cek-vpn.sh cabang sama-sama mencetak Semua cek lulus."
+        },
+        {
+          "id": "vk-uji-nmap",
+          "text": "Pemindaian dari luar ke 203.0.113.10 hanya menunjukkan filtered dan open|filtered di UDP 51820."
+        },
+        {
+          "id": "vk-uji-tabel",
+          "text": "Semua baris uji.md terisi, termasuk bagian izin pemindaian."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "vk-reboot-dan-insiden",
+      "title": "Uji setelah reboot dan latihan insiden",
+      "est_minutes": 60,
+      "body": "## Uji setelah reboot\n\nKantor akan mati lampu. Gateway harus kembali sendiri tanpa ada yang mengetik perintah. Reboot **kedua** gateway sekaligus:\n\n```bash\nsudo reboot\n```\n\nSetelah menyala, masuk lagi lewat VPN dan jalankan di masing-masing:\n\n```bash\nsystemctl --failed\nsystemctl is-enabled wg-quick@wg0 nftables lan-sim\nsudo ./cek-vpn.sh hq       # atau cabang\n```\n\n`systemctl --failed` harus `0 loaded units listed` dan ketiga unit `enabled`. Kalau cabang menyala lebih dulu daripada pusat, terowongan tetap tersambung sendiri: cabang terus mengirim handshake sampai pusat menjawab.\n\nAmbil snapshot `serah-terima` di kedua VM.\n\n## Latihan insiden: laptop Andi hilang\n\nKamu akan memakai `insiden.md` dari Bahan. Simpan di folder proyek, lalu kerjakan bagian A sungguhan di lab:\n\n```bash\n# di hq-gw\nsudo wg show wg0 latest-handshakes\nsudo wg set wg0 peer \"$(cat ~/vpn-kantor/kunci/rw-andi.pub)\" remove\nsudo wg show wg0 peers\n```\n\nDari laptop, `ping 10.99.0.1` sekarang gagal, sementara `cek-vpn.sh` di cabang tetap lulus. Satu peer dicabut, peer lain tidak terganggu.\n\nPerubahan dengan `wg set` hanya ada di memori. Kalau `hq-gw` restart, peer dari `wg0.conf` dimuat lagi. Hapus blok `[Peer]` laptop Andi di `/etc/wireguard/wg0.conf`, lalu muat tanpa memutus terowongan cabang:\n\n```bash\nsudo nano /etc/wireguard/wg0.conf\nsudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'\n```\n\n`wg-quick strip` membuang baris khusus wg-quick (seperti `Address`) supaya berkasnya bisa dibaca `wg syncconf`, yang hanya mengubah bagian yang berbeda.\n\nUntuk melanjutkan proyek, kembalikan Andi dengan kunci **baru**: hapus `kunci/rw-andi.key`, jalankan lagi `buat-kunci.sh`, salin blok `[Peer]` Andi dari `hasil/hq-wg0.conf` ke `/etc/wireguard/wg0.conf`, `wg syncconf` lagi, dan impor ulang `rw-andi.conf` di laptop. Kunci lama tidak pernah dipakai ulang.\n\n## Bagian lain daftar periksa\n\nBaca bagian B sampai D. Perhatikan urutan di bagian B: **simpan bukti dulu**, baru ubah apa pun. Log kernel, ruleset saat kejadian, dan rekaman `tcpdump` hilang begitu kamu me-restart layanan atau mengganti aturan.",
+      "materials": [
+        {
+          "id": "vk-m-insiden",
+          "kind": "kode",
+          "name": "insiden.md",
+          "lang": "markdown",
+          "content": "# Daftar periksa insiden VPN dan firewall\n\n## A. Laptop staf hilang atau dicuri\n1. [ ] Catat jam laporan dan nama peer (misalnya rw-andi) dari rencana.md.\n2. [ ] Cabut seketika di hq-gw, tanpa memutus peer lain:\n       sudo wg show wg0 latest-handshakes        (kapan terakhir dipakai?)\n       sudo wg set wg0 peer <KUNCI_PUBLIK> remove\n3. [ ] Hapus blok [Peer] itu dari /etc/wireguard/wg0.conf supaya tidak kembali\n       setelah restart, lalu muat tanpa memutus terowongan lain:\n       sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'\n4. [ ] Tandai kolom \"Dicabut\" di rencana.md.\n5. [ ] Ganti sandi akun yang tersimpan di laptop itu (SSH, aplikasi stok, email).\n6. [ ] Laptop pengganti: buat pasangan kunci BARU, jangan pakai ulang yang lama.\n\n## B. Log menunjukkan pola mencurigakan\n1. [ ] Simpan bukti dulu, sebelum mengubah apa pun:\n       sudo journalctl -k -g 'nft-' --since '-2h' > bukti-log-$(date +%F-%H%M).txt\n       sudo nft list ruleset > bukti-ruleset.txt\n       sudo wg show > bukti-wg.txt   (kunci privat tidak ditampilkan)\n       sudo timeout 120 tcpdump -ni enp0s3 -w bukti.pcap\n2. [ ] Tentukan asal: alamat internet, PC cabang, atau klien VPN?\n3. [ ] Tahan: blokir alamat di nftables, cabut peer, atau cabut kabel PC yang terinfeksi.\n       Jangan matikan PC yang dicurigai: bukti di memori hilang.\n4. [ ] Catat setiap tindakan beserta jamnya.\n\n## C. Kunci privat gateway bocor\n1. [ ] Buat kunci baru untuk gateway itu (wg genkey).\n2. [ ] Perbarui PublicKey-nya di SEMUA peer yang menyambung ke sana.\n3. [ ] Restart wg-quick@wg0 di kedua sisi, jalankan cek-vpn.sh.\n\n## D. Setelah insiden\n- [ ] Tulis kronologi singkat: apa, kapan, bagaimana terdeteksi, apa yang diubah.\n- [ ] Ulangi uji.md dan bandingkan dengan hasil sebelumnya.\n"
+        },
+        {
+          "id": "vk-m-wg-man",
+          "kind": "tautan",
+          "name": "man wg: set, syncconf, show",
+          "url": "https://man7.org/linux/man-pages/man8/wg.8.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-dep-reboot",
+          "text": "Setelah reboot kedua gateway, systemctl --failed kosong dan cek-vpn.sh lulus."
+        },
+        {
+          "id": "vk-dep-cabut",
+          "text": "Aku mencabut peer laptop Andi tanpa memutus terowongan cabang."
+        },
+        {
+          "id": "vk-dep-kunci-baru",
+          "text": "Andi tersambung lagi dengan pasangan kunci baru, bukan kunci lama."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "vk-readme-dan-kirim",
+      "title": "README tanpa rahasia dan kirim hasil",
+      "est_minutes": 45,
+      "body": "## Untuk teknisi berikutnya\n\nGateway ini akan dirawat orang lain. README dan salinan konfigurasi adalah satu-satunya pegangannya, dan **kunci privat tidak boleh ikut**.\n\n## Kumpulkan konfigurasi tanpa rahasia\n\nDi setiap gateway, salin konfigurasi dengan baris `PrivateKey` disensor:\n\n```bash\nmkdir -p ~/konfig\nsudo sed 's/^PrivateKey = .*/PrivateKey = (disimpan di perangkat, tidak di repo)/' /etc/wireguard/wg0.conf > ~/konfig/$(hostname)-wg0.conf\ncp /etc/nftables.conf ~/konfig/nftables-$(hostname).conf\ngrep -c PrivateKey ~/konfig/*-wg0.conf\ngrep -L 'disimpan di perangkat' ~/konfig/*-wg0.conf\n```\n\nPerintah terakhir harus tidak mencetak apa pun. Kalau ada nama berkas yang muncul, kunci privatnya belum tersensor.\n\nSalin folder `konfig/` dari kedua gateway ke folder proyek di laptop.\n\n## Susunan repositori\n\n```text\nvpn-kantor/\n  README.md  .gitignore\n  brief.md  matriks-akses.md  rencana.md  uji.md  insiden.md\n  buat-kunci.sh  lan-sim.sh  lan-sim.service  cek-vpn.sh\n  templat/       <- templat wg0 dengan placeholder, aman\n  konfig/        <- hq-gw-wg0.conf, cabang-gw-wg0.conf, nftables-*.conf\n  bukti/         <- tangkapan layar cek-vpn.sh, nmap, journalctl\n```\n\n`kunci/` dan `hasil/` berisi kunci privat, jadi keduanya ada di `.gitignore` dari Bahan. Sebelum push, periksa sekali lagi:\n\n```bash\ngit status --short\ngit grep --untracked -nE '^PrivateKey = [A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=' || echo \"aman: tidak ada kunci privat\"\n```\n\nKunci WireGuard adalah 32 byte dalam base64: 44 karakter yang berakhir dengan `=`. Pola di atas menangkapnya.\n\n## Kirim hasilmu\n\nTulis README dari templat di Bahan dan isi bagian yang masih kosong. Push ke GitHub, lalu tempel tautan repositori di kolom pengumpulan di halaman ringkasan proyek ini. Kalau kamu merekam video demo (cek-vpn.sh di kedua gateway, pemindaian nmap, dan pencabutan laptop Andi, maksimal 5 menit), sertakan tautannya di README.",
+      "materials": [
+        {
+          "id": "vk-m-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "gitignore",
+          "content": "# Rahasia: jangan pernah masuk Git\nkunci/\nhasil/\n*.key\n*.conf.asli\nbukti*.pcap\n"
+        },
+        {
+          "id": "vk-m-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# VPN dan Firewall CV Arunika Niaga (fiktif)\n\nDua gateway Debian 13 menyambungkan LAN kantor pusat dan cabang lewat\nWireGuard site-to-site, ditambah VPN road warrior untuk staf jarak jauh.\nFirewall nftables default drop di kedua gateway.\n\n## Topologi dan alamat\n| | Pusat (hq-gw) | Cabang (cabang-gw) |\n| --- | --- | --- |\n| WAN enp0s3 | 203.0.113.10 | 203.0.113.20 |\n| LAN | 192.168.10.0/24 | 192.168.20.0/24 |\n| wg0 | 10.99.0.1/24, UDP 51820 | 10.99.0.2/32 |\nKlien VPN: 10.99.0.10 (rw-andi). Rincian di rencana.md, aturan akses di matriks-akses.md.\n\n## Layanan\n| Unit systemd | Fungsi | Berkas |\n| --- | --- | --- |\n| wg-quick@wg0 | terowongan WireGuard | /etc/wireguard/wg0.conf (konfig/*-wg0.conf, kunci disensor) |\n| nftables | firewall + NAT | /etc/nftables.conf (konfig/nftables-*.conf) |\n| lan-sim | PC LAN tiruan (hanya lab) | /usr/local/sbin/lan-sim.sh |\n\n## Cara menguji\n    sudo ./cek-vpn.sh hq       # di hq-gw\n    sudo ./cek-vpn.sh cabang   # di cabang-gw\nSemua baris harus OK. Hasil uji nmap ada di uji.md.\n\n## Pekerjaan rutin\n- Menambah staf jarak jauh: kunci baru di laptopnya, [Peer] baru di hq-gw dengan\n  AllowedIPs /32 berikutnya, `wg syncconf`, catat kunci publik di rencana.md.\n- Mencabut staf: insiden.md bagian A.\n- Mengubah firewall: edit, `nft -c -f`, pasang pengaman `systemd-run`, `nft -f`, uji, simpan.\n- Melihat paket yang dibuang: `sudo journalctl -k -g nft- -n 50`.\n- Audit bulanan: ulangi uji.md, bandingkan dengan bulan lalu.\n\n## Rahasia yang TIDAK ada di repositori\n- Kunci privat setiap peer (hanya di /etc/wireguard/ perangkat masing-masing)\n\n## Insiden\nLihat insiden.md.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "vk-doc-sensor",
+          "text": "Salinan wg0.conf di repositori tidak memuat kunci privat."
+        },
+        {
+          "id": "vk-doc-readme",
+          "text": "README menjelaskan topologi, cara menguji, pekerjaan rutin, dan letak prosedur insiden."
+        },
+        {
+          "id": "vk-doc-kirim",
+          "text": "Tautan repositori sudah kutempel di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}

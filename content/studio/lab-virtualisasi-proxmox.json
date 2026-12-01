@@ -1,0 +1,539 @@
+{
+  "slug": "lab-virtualisasi-proxmox",
+  "title": "Lab Virtualisasi Sekolah dengan Proxmox VE",
+  "summary": "Ubah satu server menjadi lab virtual untuk 30 siswa TKJ: hitung kapasitas dengan ballooning dan ARC ZFS, pasang Proxmox VE 9.3 dengan ZFS mirror dan VLAN, buat template Debian 13 cloud-init, lalu klon VM per siswa dari CSV lengkap dengan pool dan izin. Ditutup snapshot massal, backup 3-2-1 yang diuji restore, firewall, dan README serah terima.",
+  "level": "lanjut",
+  "est_hours": 13,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "lv-permintaan-kepala-lab",
+      "title": "Baca permintaan kepala lab",
+      "est_minutes": 20,
+      "body": "## Satu server untuk tiga puluh siswa\n\nKlienmu kali ini Bu Ratna, kepala lab TKJ di **SMK Karya Bangsa** (fiktif). Setiap minggu 30 siswa X TKJ 1 praktik administrasi server: memasang Debian, mengatur jaringan, lalu menyalakan layanan. Selama ini semuanya dikerjakan di VirtualBox pada PC lab ber-RAM 8 GB. Hasilnya lambat dan sering macet. Lebih parah lagi, pekerjaan siswa hilang setiap kali PC dipulihkan oleh Deep Freeze.\n\nSekolah baru saja membeli satu server. Bu Ratna ingin server itu menjadi **lab virtual**. Setiap siswa punya VM Debian sendiri yang dibuka lewat browser dan tetap ada sepanjang semester, tanpa bisa diganggu teman sekelas.\n\nProyek ini melanjutkan kelas **Virtualisasi Server**. Di kelas kamu sudah belajar `qm`, `pct`, storage, bridge, snapshot, dan backup satu per satu. Di sini semuanya kamu rangkai menjadi satu host yang siap dipakai 30 siswa, lengkap dengan skrip yang bisa diulang setiap semester.\n\n## Kenapa ini tingkat lanjut\n\nMembuat satu VM itu mudah. Yang sulit adalah membuat 30 VM yang memenuhi empat syarat sekaligus:\n\n- **Adil.** Tidak ada VM yang menghabiskan RAM milik teman.\n- **Terisolasi.** Siswa A tidak bisa melihat, apalagi mematikan, VM siswa B. VM siswa juga tidak bisa menjangkau jaringan manajemen.\n- **Bisa diulang.** Semester depan cukup mengganti daftar siswa, tanpa klik 30 kali.\n- **Bisa dipulihkan.** Ada backup yang sudah **dibuktikan** bisa di-restore.\n\nItulah pekerjaan admin virtualisasi sungguhan, dan itu pula yang akan dinilai dari proyek ini.\n\n## Yang diminta\n\nBaca `brief.md` di Bahan. Ada tujuh permintaan, dari VM per siswa sampai kelas baru yang bisa dibuat dari daftar siswa. Perhatikan juga bagian **Batasan**: hanya satu host, tanpa langganan, dan waktumu dua minggu.\n\n## Yang kamu kerjakan\n\n1. Buat folder proyek `lab-proxmox/` di laptopmu, lalu simpan `brief.md` di sana. Semua bahan berikutnya masuk ke folder ini.\n2. Beri tanda pada tujuh permintaan, dan tulis untuk siapa masing-masing: siswa, guru, atau kepala lab.\n3. Tandai bagian **di luar lingkup**. Cluster dan HA butuh minimal tiga node, jadi sengaja tidak dikerjakan. Konfigurasi router dan switch dikerjakan teknisi jaringan, tetapi kamulah yang menulis daftar kebutuhannya.\n4. Tulis tiga pertanyaan yang akan kamu ajukan ke Bu Ratna kalau ia klien sungguhan. Contohnya: apakah dua kelas akan praktik pada jam yang sama, siapa yang memegang sandi root, dan apa yang terjadi pada VM siswa yang pindah sekolah di tengah semester.\n",
+      "materials": [
+        {
+          "id": "lv-m-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief: Lab Virtualisasi TKJ\nSekolah: SMK Karya Bangsa (fiktif)\nNarasumber: Bu Ratna, kepala lab TKJ\n\n## Kondisi sekarang\n- 30 siswa kelas X TKJ 1 praktik administrasi server di PC lab masing-masing.\n- Tiap praktik, siswa memasang Debian di VirtualBox. PC lab hanya RAM 8 GB, sering macet,\n  dan pekerjaan hilang setiap kali PC di-reset Deep Freeze.\n- Sekolah baru membeli SATU server:\n  CPU 16 core / 32 thread, RAM 64 GB ECC, 2 x NVMe 1 TB, 1 x HDD 4 TB, NIC 1 GbE.\n- Switch lab sudah managed dan mendukung VLAN. Router sekolah memberi DHCP per VLAN.\n- Di gedung TU ada NAS yang bisa dipakai untuk cadangan.\n\n## Yang diminta\n1. Setiap siswa punya satu VM Debian 13 sendiri yang tetap ada sepanjang semester.\n2. Siswa membuka VM-nya lewat browser dari PC lab, dan HANYA melihat VM miliknya.\n3. Guru bisa mengelola semua VM siswa, tapi tidak bisa mengubah pengaturan host.\n4. VM siswa berada di jaringan terpisah dari jaringan manajemen sekolah.\n5. Sebelum praktik yang berisiko, guru bisa memotret (snapshot) semua VM sekaligus.\n6. Cadangan otomatis setiap minggu, dan terbukti bisa dipulihkan.\n7. Awal semester depan, kelas baru bisa dibuat ulang dari daftar siswa dalam hitungan menit.\n\n## Batasan\n- Satu host saja (belum ada cluster, belum ada HA).\n- Tanpa langganan Proxmox: repositori no-subscription.\n- Pekerjaan harus selesai sebelum awal semester (2 minggu).\n\n## Di luar lingkup\n- Cluster, Ceph, dan HA (perlu minimal 3 node).\n- Konfigurasi router dan switch (dikerjakan teknisi jaringan; kamu menyerahkan daftar kebutuhannya).\n- VM Windows.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-brief-tujuh",
+          "text": "Aku bisa menyebut tujuh permintaan Bu Ratna dan untuk siapa masing-masing."
+        },
+        {
+          "id": "lv-brief-lingkup",
+          "text": "Aku sudah menandai apa saja yang di luar lingkup proyek."
+        },
+        {
+          "id": "lv-brief-tanya",
+          "text": "Aku menulis tiga pertanyaan lanjutan untuk kepala lab."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "lv-vm-ct-dan-keputusan",
+      "title": "VM atau container, dan tujuh keputusan desain",
+      "est_minutes": 30,
+      "body": "## Sebelum menyentuh server\n\nKesalahan desain di lab virtual mahal sekali diperbaiki. Bayangkan baru sadar storage-nya salah pilih setelah 30 siswa menyimpan tugas di VM mereka. Karena itu, putuskan dulu hal-hal besarnya di atas kertas.\n\n## VM atau container?\n\nProxmox VE menjalankan dua jenis tamu: **VM** (KVM, kernel sendiri) dan **container** (LXC, berbagi kernel host).\n\n![VM punya kernel sendiri, container berbagi kernel host. Di Proxmox mesin container-nya LXC, bukan Docker, tetapi prinsipnya sama](gambar:docker-vm-vs-container)\n\n| | VM (qm) | Container LXC (pct) |\n| --- | --- | --- |\n| RAM per siswa | 1-2 GiB | 256-512 MiB |\n| Siswa boleh oprek kernel, modul, firewall | Ya | Terbatas, kernel milik host |\n| Sandi berbeda per siswa saat clone | Cloud-init (`--cipassword`) | Tidak ada cloud-init, perlu cara lain |\n| Mirip soal UKK (instal dan atur server) | Sangat | Cukup |\n\nUntuk lab administrasi server, **VM** lebih jujur: siswa belajar di mesin yang berperilaku seperti server sungguhan. Container tetap pilihan bagus bila RAM host kecil. Pola template lalu `pct clone` di LXC sama dengan `qm clone` di VM.\n\n## Lima pertanyaan lainnya\n\n- **Cara membuat 30 VM.** Memasang dari ISO 30 kali butuh seharian. Lebih cepat membuat **satu template** cloud-init, lalu **linked clone** per siswa. Linked clone selesai dalam hitungan detik dan hanya menyimpan perubahan terhadap template.\n- **Storage disk VM.** LVM-thin ringan, tapi tidak punya redundansi sendiri. Server ini punya dua NVMe, jadi **ZFS mirror** memberi dua hal sekaligus: satu NVMe boleh mati, dan checksum menangkap data yang rusak diam-diam. Harganya, ARC ZFS memakai RAM. Angka ini kamu masukkan ke hitungan kapasitas di langkah berikutnya.\n- **Tempat cadangan.** Backup tidak boleh berada di disk yang sama dengan VM. Ada HDD 4 TB di server dan NAS di gedung TU, jadi aturan **3-2-1** bisa dipenuhi.\n- **Pemisahan jaringan.** VM siswa harus berada di VLAN tersendiri, terpisah dari IP host. Siswa yang iseng memindai jaringan tidak akan menemukan port SSH host.\n- **Hak akses.** Satu akun `root` untuk semua orang berarti tidak ada jejak siapa melakukan apa. Setiap siswa butuh **akun sendiri** dan **pool sendiri**, dengan peran yang hanya memberi hak menyalakan, membuka konsol, dan snapshot.\n\nKenapa tidak satu VM besar berisi 30 akun Linux saja? Karena siswa tidak akan pernah memegang `root`. Padahal hampir semua praktik TKJ (IP statis, DNS, firewall) butuh `root`.\n\n## Yang kamu kerjakan\n\n1. Simpan `keputusan.md` dari Bahan ke folder proyek. Isinya draf tujuh keputusan beserta alasannya.\n2. Baca setiap baris. Kalau kamu tidak setuju, ubah keputusannya **dan** tulis alasanmu. Misalnya, server di sekolahmu hanya ber-RAM 32 GB, sehingga kamu memilih LXC.\n3. Tambahkan satu baris kedelapan tentang hal yang belum terpikir di draf, misalnya jam berapa backup boleh berjalan supaya tidak mengganggu praktik.\n",
+      "materials": [
+        {
+          "id": "lv-m-keputusan",
+          "kind": "kode",
+          "name": "keputusan.md",
+          "lang": "markdown",
+          "content": "# Keputusan desain lab (draf, boleh kamu ubah dengan alasan)\n\n| No | Pertanyaan | Pilihan | Keputusan | Alasan |\n| --- | --- | --- | --- | --- |\n| 1 | VM atau container (LXC) untuk siswa? | VM KVM / CT LXC | VM | Siswa belajar kernel, ifupdown, firewall, dan systemd seperti server sungguhan. Cloud-init memberi sandi berbeda per VM. |\n| 2 | Cara membuat 30 VM | Instal ISO 30x / template + clone | Template cloud-init + linked clone | Clone dari template selesai dalam detik dan hemat disk. |\n| 3 | Storage disk VM | LVM-thin / ZFS mirror | ZFS mirror (2 x NVMe) | Satu NVMe mati, VM tetap jalan. Checksum menangkap data rusak. Harganya: ARC memakai RAM. |\n| 4 | Tempat cadangan | Disk yang sama / HDD lain / NAS | HDD di server + NAS di gedung TU | Aturan 3-2-1: tiga salinan, dua media, satu di gedung lain. |\n| 5 | Pemisahan jaringan | Satu LAN / VLAN | VLAN-aware vmbr0: 99 manajemen, 30 VM siswa | VM siswa tidak bisa menjangkau IP host dan perangkat jaringan. |\n| 6 | Hak akses siswa | root bersama / akun per siswa | Akun @pve per siswa + pool per siswa | Siswa hanya melihat VM di pool-nya. Jejak siapa melakukan apa tercatat. |\n| 7 | Pembuatan akun dan VM | Klik di web 30x / skrip | Generator skrip dari siswa.csv | Bisa diulang setiap semester dan diuji kering di laptop. |\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-ide-vmct",
+          "text": "Aku bisa menjelaskan kapan memilih VM dan kapan LXC untuk lab siswa."
+        },
+        {
+          "id": "lv-ide-klon",
+          "text": "Aku tahu beda linked clone dan full clone, dan kenapa proyek ini memakai linked clone."
+        },
+        {
+          "id": "lv-ide-alasan",
+          "text": "keputusan.md-ku berisi alasan untuk setiap keputusan, ditambah satu keputusan baru."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "lv-hitung-kapasitas",
+      "title": "Proxmox VE 9.3 dan hitungan kapasitas 30 VM",
+      "est_minutes": 60,
+      "body": "## Versi yang dipakai\n\n| Komponen | Versi |\n| --- | --- |\n| Proxmox VE | 9.3 (ISO `proxmox-ve_9.3-1.iso`), berbasis Debian 13 \"trixie\" |\n| Tamu siswa | Debian 13 genericcloud (image cloud-init resmi Debian) |\n| Alat di laptop | Node.js 24 LTS, bash |\n\nTutorial lama di internet sering menulis Proxmox 7 atau 8 dengan Debian 11 atau 12 dan berkas repositori satu baris `.list`. Proxmox VE 9 memakai format **deb822** (`.sources`), nama kartu jaringan yang bisa dikunci menjadi `nic0`, dan daftar hak akses yang berbeda: hak `VM.Monitor` dari tutorial lama tidak ada lagi di Proxmox VE 9. Setiap perintah di proyek ini sudah dicocokkan dengan dokumentasi Proxmox VE 9.3.\n\n**Belum punya server?** Proxmox bisa dipasang di PC bekas yang CPU-nya mendukung VT-x/AMD-V, atau di dalam VM dengan *nested virtualization* aktif. Kecilkan `siswa.csv` menjadi tiga siswa dan `lab.json` sesuai RAM-mu. Semua langkah tetap sama.\n\n## Hitung dulu, beli belakangan\n\nServer di brief punya 16 core / 32 thread, RAM 64 GB, dan dua NVMe 1 TB yang akan dijadikan ZFS mirror (sekitar 900 GiB usable). Pertanyaan Bu Ratna sederhana: **cukup atau tidak untuk 30 siswa?**\n\nIngat tiga rumus dari kelas:\n\n- **CPU.** `thread = soket x core x thread per core`, lalu `rasio = total vCPU / thread`. Untuk lab siswa yang lebih banyak menganggur, rasio sampai 4:1 masih nyaman.\n- **RAM.** Yang tersedia untuk VM adalah RAM fisik dikurangi kebutuhan host dan **ARC ZFS**. Sejak Proxmox VE 8.1, installer membatasi ARC ke **10% RAM, maksimal 16 GiB**. Dengan ballooning, setiap VM punya RAM maksimum (`memory`) dan minimum terjamin (`balloon`).\n- **Disk.** Linked clone dan ZFS bersifat thin, jadi total ukuran disk virtual boleh melebihi isi nyata. Yang tidak boleh terlampaui adalah batas isi pool, yaitu 80%.\n\n## Perencana kapasitas\n\nMenghitung semua ini dengan kalkulator setiap kali profil berubah itu rawan salah. `rencana-kapasitas.mjs` di Bahan membaca `lab.json`, lalu mencetak OK, PERINGATAN, atau GAGAL untuk CPU, RAM, dan disk. Simpan ketiga berkas (`lab.json`, `rencana-kapasitas.mjs`, `rencana-kapasitas.test.mjs`) di folder proyek, lalu jalankan:\n\n```bash\nnode --test\nnode rencana-kapasitas.mjs lab.json\n```\n\n`node --test` menjalankan lima uji fungsi `hitung()`. Semua harus `pass`. Keluaran perencana:\n\n```text\nHost pve-lab: 32 thread, RAM 64 GiB, pool 900 GiB\nCPU   OK          64 vCPU / 32 thread = rasio 2.00 (batas 4)\nRAM   PERINGATAN  maks 68 GiB, min 34 GiB, tersedia 53.6 GiB (64 - host 4 - ARC 6.4)\n                  maks tidak muat, min muat: aman hanya berkat ballooning\nDISK  OK          virtual 424 GiB, perkiraan terpakai 110 GiB, batas isi 720 GiB (80%)\nVM siswa maksimum dengan profil ini: 49\n```\n\n![Anggaran RAM: bila semua VM memakai RAM maksimum, kurang 14,4 GiB. Dengan RAM minimum, semuanya muat di bawah target 80%](/studio/lab-virtualisasi-proxmox/anggaran-ram.svg)\n\n## Membaca PERINGATAN\n\nRAM maksimum (68 GiB) memang tidak muat. Namun RAM minimum (34 GiB) muat dengan sisa lega. Artinya, host ini aman **selama ballooning bekerja**. Proxmox membagikan RAM di atas batas minimum ke VM yang membutuhkan, sampai pemakaian RAM host mencapai target **80%** (bawaan). Siswa yang sedang memasang paket mendapat RAM lebih, sementara siswa yang sedang membaca modul menyerahkannya kembali.\n\nKonsekuensinya, kamu wajib **memantau RAM host** (skrip `cek-host.sh` di langkah uji) dan memasang `qemu-guest-agent` di template. Kalau RAM host sering di atas 80% saat praktik, turunkan `ramMaksMiB` menjadi 1536 atau minta tambahan RAM.\n\nBaris terakhir menjawab pertanyaan lanjutan Bu Ratna: host ini sanggup sampai **49** VM siswa dengan profil yang sama. Batasnya RAM minimum, bukan CPU.\n\n## Coba ubah profilnya\n\n1. Ubah `jumlah` siswa menjadi 60. Baris RAM harus menjadi `GAGAL` dan kode keluar program menjadi `1`.\n2. Kembalikan ke 30, lalu ubah `diskGiB` siswa menjadi 40. Disk menjadi `PERINGATAN`: disk virtual melebihi batas isi, tetapi data nyata masih muat. Itulah wajah thin provisioning.\n3. Kembalikan nilainya, lalu simpan keluaran akhir. Keluaran ini akan masuk README.\n",
+      "materials": [
+        {
+          "id": "lv-m-lab-json",
+          "kind": "kode",
+          "name": "lab.json",
+          "lang": "json",
+          "content": "{\n  \"host\": {\n    \"nama\": \"pve-lab\",\n    \"soket\": 1,\n    \"core\": 16,\n    \"threadPerCore\": 2,\n    \"ramGiB\": 64,\n    \"cadanganHostGiB\": 4,\n    \"arcPersen\": 10,\n    \"arcMaksGiB\": 16,\n    \"poolGiB\": 900\n  },\n  \"batas\": { \"rasioVcpu\": 4, \"isiPoolPersen\": 80 },\n  \"kelompok\": [\n    { \"nama\": \"VM siswa\", \"jumlah\": 30, \"vcpu\": 2, \"ramMaksMiB\": 2048, \"ramMinMiB\": 1024, \"diskGiB\": 12, \"terpakaiGiB\": 3 },\n    { \"nama\": \"VM guru\", \"jumlah\": 2, \"vcpu\": 2, \"ramMaksMiB\": 4096, \"ramMinMiB\": 2048, \"diskGiB\": 32, \"terpakaiGiB\": 10 }\n  ]\n}\n"
+        },
+        {
+          "id": "lv-m-kapasitas",
+          "kind": "kode",
+          "name": "rencana-kapasitas.mjs",
+          "lang": "javascript",
+          "content": "// rencana-kapasitas.mjs - hitung apakah satu host Proxmox VE muat untuk lab.\n// Pakai: node rencana-kapasitas.mjs lab.json\n// Kode keluar 1 bila ada baris GAGAL.\nimport { readFileSync } from \"node:fs\";\nimport { pathToFileURL } from \"node:url\";\n\nconst jumlahkan = (kel, f) => kel.reduce((a, k) => a + k.jumlah * f(k), 0);\nconst bulat = (x) => Math.round(x * 10) / 10;\n\nexport function hitung({ host, batas, kelompok }) {\n  const thread = host.soket * host.core * host.threadPerCore;\n  const vcpu = jumlahkan(kelompok, (k) => k.vcpu);\n  const rasio = vcpu / thread;\n  // ARC ZFS: bawaan installer Proxmox VE = 10% RAM, maksimal 16 GiB.\n  const arc = Math.min((host.ramGiB * host.arcPersen) / 100, host.arcMaksGiB);\n  const tersedia = host.ramGiB - host.cadanganHostGiB - arc;\n  const ramMaks = jumlahkan(kelompok, (k) => k.ramMaksMiB) / 1024;\n  const ramMin = jumlahkan(kelompok, (k) => k.ramMinMiB) / 1024;\n  const batasIsi = (host.poolGiB * batas.isiPoolPersen) / 100;\n  const diskVirtual = jumlahkan(kelompok, (k) => k.diskGiB);\n  const diskTerpakai = jumlahkan(kelompok, (k) => k.terpakaiGiB);\n\n  const cpu = vcpu > thread * batas.rasioVcpu || kelompok.some((k) => k.vcpu > thread) ? \"GAGAL\" : \"OK\";\n  const ram = ramMaks <= tersedia ? \"OK\" : ramMin <= tersedia ? \"PERINGATAN\" : \"GAGAL\";\n  const disk = diskVirtual <= batasIsi ? \"OK\" : diskTerpakai <= batasIsi ? \"PERINGATAN\" : \"GAGAL\";\n\n  // Berapa VM siswa (kelompok pertama) yang masih muat bila kelompok lain tetap?\n  const s = kelompok[0], lain = kelompok.slice(1);\n  const sisa = (total, f) => total - jumlahkan(lain, f);\n  const maksSiswa = Math.floor(Math.min(\n    sisa(thread * batas.rasioVcpu, (k) => k.vcpu) / s.vcpu,\n    sisa(tersedia * 1024, (k) => k.ramMinMiB) / s.ramMinMiB,\n    sisa(batasIsi, (k) => k.terpakaiGiB) / s.terpakaiGiB,\n  ));\n\n  return { thread, vcpu, rasio, arc, tersedia, ramMaks, ramMin, batasIsi, diskVirtual, diskTerpakai, cpu, ram, disk, maksSiswa };\n}\n\nexport function laporan(lab) {\n  const h = hitung(lab), { host, batas } = lab;\n  const kol = (s) => s.padEnd(11);\n  return [\n    `Host ${host.nama}: ${h.thread} thread, RAM ${host.ramGiB} GiB, pool ${host.poolGiB} GiB`,\n    `CPU   ${kol(h.cpu)} ${h.vcpu} vCPU / ${h.thread} thread = rasio ${h.rasio.toFixed(2)} (batas ${batas.rasioVcpu})`,\n    `RAM   ${kol(h.ram)} maks ${bulat(h.ramMaks)} GiB, min ${bulat(h.ramMin)} GiB, tersedia ${bulat(h.tersedia)} GiB` +\n      ` (${host.ramGiB} - host ${host.cadanganHostGiB} - ARC ${bulat(h.arc)})` +\n      (h.ram === \"PERINGATAN\" ? \"\\n                  maks tidak muat, min muat: aman hanya berkat ballooning\" : \"\"),\n    `DISK  ${kol(h.disk)} virtual ${h.diskVirtual} GiB, perkiraan terpakai ${h.diskTerpakai} GiB, batas isi ${bulat(h.batasIsi)} GiB (${batas.isiPoolPersen}%)`,\n    `VM ${lab.kelompok[0].nama.replace(/^VM /, \"\")} maksimum dengan profil ini: ${h.maksSiswa}`,\n  ].join(\"\\n\");\n}\n\nif (import.meta.url === pathToFileURL(process.argv[1]).href) {\n  const lab = JSON.parse(readFileSync(process.argv[2] ?? \"lab.json\", \"utf8\"));\n  console.log(laporan(lab));\n  const h = hitung(lab);\n  process.exit([h.cpu, h.ram, h.disk].includes(\"GAGAL\") ? 1 : 0);\n}\n"
+        },
+        {
+          "id": "lv-m-kapasitas-uji",
+          "kind": "kode",
+          "name": "rencana-kapasitas.test.mjs",
+          "lang": "javascript",
+          "content": "// node --test\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { readFileSync } from \"node:fs\";\nimport { hitung } from \"./rencana-kapasitas.mjs\";\n\nconst lab = JSON.parse(readFileSync(new URL(\"./lab.json\", import.meta.url), \"utf8\"));\nconst salin = () => structuredClone(lab);\n\ntest(\"lab 30 siswa: CPU dan disk OK, RAM bergantung ballooning\", () => {\n  const h = hitung(lab);\n  assert.equal(h.thread, 32);\n  assert.equal(h.vcpu, 64);\n  assert.equal(h.rasio, 2);\n  assert.equal(h.arc, 6.4);\n  assert.equal(h.ramMaks, 68);\n  assert.equal(h.ramMin, 34);\n  assert.deepEqual([h.cpu, h.ram, h.disk], [\"OK\", \"PERINGATAN\", \"OK\"]);\n  assert.equal(h.maksSiswa, 49);\n});\n\ntest(\"ARC dibatasi 16 GiB di host besar\", () => {\n  const l = salin();\n  l.host.ramGiB = 256;\n  assert.equal(hitung(l).arc, 16);\n});\n\ntest(\"RAM minimum tidak muat = GAGAL\", () => {\n  const l = salin();\n  l.kelompok[0].jumlah = 60;\n  assert.equal(hitung(l).ram, \"GAGAL\");\n});\n\ntest(\"satu VM dengan vCPU melebihi thread host = GAGAL\", () => {\n  const l = salin();\n  l.kelompok[1].vcpu = 40;\n  assert.equal(hitung(l).cpu, \"GAGAL\");\n});\n\ntest(\"disk virtual melebihi batas isi tapi data nyata muat = PERINGATAN\", () => {\n  const l = salin();\n  l.kelompok[0].diskGiB = 40;\n  assert.equal(hitung(l).disk, \"PERINGATAN\");\n});\n"
+        },
+        {
+          "id": "lv-m-kelas",
+          "kind": "tautan",
+          "name": "Kelas Virtualisasi Server di Ruang Materi",
+          "url": "/belajar/virtualisasi-server"
+        },
+        {
+          "id": "lv-m-doc-arc",
+          "kind": "tautan",
+          "name": "Proxmox VE: batas RAM ARC ZFS",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-sysadmin.html#sysadmin_zfs_limit_memory_usage"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-tek-tes",
+          "text": "node --test lulus untuk lima uji perencana kapasitas."
+        },
+        {
+          "id": "lv-tek-laporan",
+          "text": "Keluaran perencana untuk 30 siswa: CPU OK, RAM PERINGATAN, DISK OK, maksimum 49 siswa."
+        },
+        {
+          "id": "lv-tek-ubah",
+          "text": "Aku sudah mencoba 60 siswa (RAM GAGAL) dan disk 40 GiB (DISK PERINGATAN)."
+        },
+        {
+          "id": "lv-tek-arti",
+          "text": "Aku bisa menjelaskan kenapa PERINGATAN RAM masih bisa diterima dan apa syaratnya."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "lv-rancang-vlan-storage-id",
+      "title": "Rancang VLAN, storage, dan penomoran",
+      "est_minutes": 45,
+      "body": "## Tata letak host\n\nGambar di bawah adalah target akhir proyek. Pelajari dulu sebelum memasang apa pun, karena IP manajemen dan VLAN sulit diubah setelah host berjalan.\n\n![Tata letak pve-lab: satu trunk ke nic0, vmbr0 VLAN-aware, IP host di vmbr0.99, VM siswa bertag 30, disk VM di ZFS mirror, backup ke HDD dan NAS](/studio/lab-virtualisasi-proxmox/tata-letak-host.svg)\n\n## Tiga VLAN, satu kabel\n\nServer hanya memakai satu kabel ke switch. Kabel itu berupa **trunk** yang membawa dua VLAN bertag:\n\n- **VLAN 99 (manajemen).** IP host `10.99.0.10` ada di antarmuka `vmbr0.99`. Antarmuka web 8006 dan SSH tinggal di sini.\n- **VLAN 30 (VM siswa).** Setiap VM siswa dicolokkan ke `vmbr0` dengan `tag=30`. Router membagi IP `10.30.0.0/24` lewat DHCP.\n\nAda satu VLAN lagi yang tidak menyentuh server, yaitu **VLAN 20** untuk PC lab fisik. Dari sana siswa membuka `https://10.99.0.10:8006`. Router hanya mengizinkan port **8006** ke host, bukan SSH. Konsol VM di browser juga berjalan lewat port 8006, jadi port itu saja sudah cukup.\n\nKenapa VLAN-aware bridge, bukan satu bridge per VLAN (`vmbr30`, `vmbr99`)? Dengan VLAN-aware, VLAN baru (misalnya kelas XI di VLAN 31) cukup ditulis sebagai `tag=31` di VM. Kamu tidak perlu menyunting `/etc/network/interfaces` dan berisiko memutus koneksi ke host.\n\n## Penomoran dan penamaan\n\nSkrip akan membuat dan menghapus objek berdasarkan nama, jadi pola penamaan harus ditetapkan sekarang dan tidak boleh berubah di tengah semester:\n\n- **VMID** = basis kelas + nomor absen. Kelas X TKJ 1 memakai basis 3000, sehingga absen 7 menjadi VM `3007`. Template memakai `9000`.\n- **Nama VM** menjadi hostname lewat cloud-init. Karena itu nama harus berupa nama DNS: huruf, angka, dan tanda hubung, **tanpa** garis bawah. Contohnya `xtkj1-07-gilang`.\n- **Nama snapshot** justru kebalikannya. Proxmox mewajibkan huruf di depan, lalu huruf, angka, atau garis bawah, **tanpa** tanda hubung, maksimal 40 karakter. Contohnya `pra_p03`.\n\nDua aturan yang berlawanan itu sering membuat skrip gagal di tengah jalan. Tuliskan keduanya di rencana.\n\n## Yang kamu kerjakan\n\n1. Simpan `rencana.md` dari Bahan. Sesuaikan subnet dengan jaringan sekolahmu sendiri kalau berbeda.\n2. Salin bagian **Kebutuhan untuk teknisi jaringan** ke pesan untuk teknisi atau guru jaringanmu. Port switch ke server harus trunk, dan aturan router harus sudah ada sebelum langkah instalasi.\n3. Periksa tabel storage: disk VM di `local-zfs`, sedangkan backup di `cadangan` dan `nas-tu`. Pastikan tidak ada backup yang tinggal di NVMe yang sama dengan VM.\n",
+      "materials": [
+        {
+          "id": "lv-m-rencana",
+          "kind": "kode",
+          "name": "rencana.md",
+          "lang": "markdown",
+          "content": "# Rencana lab virtualisasi\n\n## VLAN dan IP\n| VLAN | Nama | Subnet | Gateway | Isi |\n| --- | --- | --- | --- | --- |\n| 99 | manajemen | 10.99.0.0/24 | 10.99.0.1 | pve-lab 10.99.0.10, NAS TU 10.99.0.20, PC admin 10.99.0.50 |\n| 20 | PC lab | 10.20.0.0/24 | 10.20.0.1 | 30 PC fisik siswa (DHCP router) |\n| 30 | VM siswa | 10.30.0.0/24 | 10.30.0.1 | VM 3001-3030 (DHCP router .100-.250) |\n\nHost: pve-lab.sekolah.test, IP manajemen di vmbr0.99.\n\n## Kebutuhan untuk teknisi jaringan\n- Port switch ke server: trunk, tagged VLAN 30 dan 99, tanpa VLAN untagged.\n- Router: DHCP di VLAN 20 dan 30, DNS ke resolver sekolah.\n- Router: VLAN 20 -> 10.99.0.10 TCP 8006 IZINKAN (siswa membuka web Proxmox).\n- Router: VLAN 20 -> VLAN 30 IZINKAN (SSH dan web ke VM sendiri).\n- Router: VLAN 30 -> VLAN 99 TOLAK. VLAN 30 -> internet IZINKAN.\n\n## Penomoran\n| Rentang VMID | Isi |\n| --- | --- |\n| 100-199 | VM layanan sekolah (cadangan rentang) |\n| 3001-3099 | VM kelas X TKJ 1 (3000 + nomor absen) |\n| 3101-3199 | kelas berikutnya (basis 3100) |\n| 9000 | template Debian 13 cloud-init |\n\n| Objek | Pola | Contoh |\n| --- | --- | --- |\n| Nama VM | <kelas>-<absen>-<nama depan> | xtkj1-07-gilang |\n| Pool | <kelas>-<absen> | xtkj1-07 |\n| Akun siswa | <kelas>-<absen>@pve | xtkj1-07@pve |\n| Tag VM | siswa;<kelas> | siswa;xtkj1 |\n| Snapshot | <tujuan>_<praktik> (tanpa tanda -) | pra_p03 |\n\n## Storage\n| Storage | Jenis | Tempat | Konten |\n| --- | --- | --- | --- |\n| local | dir | rpool (NVMe mirror) | ISO, template CT, snippets |\n| local-zfs | zfspool | rpool (NVMe mirror) | disk VM dan CT |\n| cadangan | dir | HDD 4 TB | backup (salinan 2) |\n| nas-tu | nfs | NAS gedung TU | backup (salinan 3, gedung lain) |\n\n## Profil VM siswa\n2 vCPU, RAM maks 2048 MiB / min 1024 MiB (balloon), disk 12 GiB, net0 vmbr0 tag 30.\n"
+        },
+        {
+          "id": "lv-m-doc-vlan",
+          "kind": "tautan",
+          "name": "Proxmox VE: VLAN di bridge",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-sysadmin.html#sysadmin_network_vlan"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-ran-vlan",
+          "text": "rencana.md-ku memuat VLAN 99, 20, dan 30 beserta subnet dan isinya."
+        },
+        {
+          "id": "lv-ran-teknisi",
+          "text": "Kebutuhan trunk switch dan aturan router sudah kukirim ke teknisi jaringan."
+        },
+        {
+          "id": "lv-ran-pola",
+          "text": "Aku tahu kenapa nama VM tidak boleh memakai _ dan nama snapshot tidak boleh memakai -."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "lv-instal-proxmox",
+      "title": "Instal Proxmox VE 9.3 dengan ZFS mirror dan VLAN manajemen",
+      "est_minutes": 90,
+      "body": "## Sebelum boot dari flashdisk\n\n- Port switch ke server sudah **trunk** (VLAN 30 dan 99 bertag), dan router sudah melayani VLAN 99 dengan gateway `10.99.0.1`.\n- Di BIOS/UEFI server, **VT-x/AMD-V** aktif.\n- Unduh `proxmox-ve_9.3-1.iso` dari halaman unduhan Proxmox, cocokkan SHA256-nya dengan yang tertera di halaman itu, lalu tulis ke flashdisk dengan balenaEtcher, Rufus (mode DD), atau `dd`.\n\n## Pilihan di installer\n\nPilih **Install Proxmox VE (Graphical)**, lalu:\n\n1. **Target Harddisk > Options.** Filesystem `zfs (RAID1)`. Centang kedua NVMe, dan atur HDD 4 TB ke `-- do not use --`. HDD itu untuk backup, bukan untuk sistem.\n2. **Location.** Negara Indonesia, zona waktu `Asia/Jakarta`.\n3. **Password.** Sandi `root` yang kuat, dan email kepala lab untuk notifikasi (backup gagal, disk bermasalah).\n4. **Management Network.** Antarmuka yang kabelnya tersambung, hostname `pve-lab.sekolah.test`, IP `10.99.0.10/24`, gateway `10.99.0.1`, DNS `10.99.0.1`.\n5. Tekan **Advanced Options** di layar jaringan:\n   - **Interface Name Pinning: aktif.** Nama kartu jaringan dikunci menjadi `nic0` berdasarkan MAC address, sehingga tidak berubah setelah update kernel atau firmware.\n   - **Management VLAN: `99`.** Installer langsung membuat `vmbr0` menjadi VLAN-aware dan menaruh IP host di `vmbr0.99`. Persis seperti rancanganmu, tanpa menyunting berkas.\n\nKlik *Install*, tunggu selesai, cabut flashdisk, lalu reboot.\n\n## Periksa hasilnya\n\nDari PC admin di VLAN 99, buka `https://10.99.0.10:8006`. Masuk sebagai `root` dengan realm *Linux PAM standard authentication*. Peringatan sertifikat itu wajar, karena sertifikatnya self-signed. Lalu buka **Shell** di node `pve-lab` dan jalankan:\n\n```bash\ncat /etc/network/interfaces\nip -br addr show vmbr0.99\nzpool status rpool\nawk '{printf \"ARC maks %.1f GiB\\n\", $1/2^30}' /sys/module/zfs/parameters/zfs_arc_max\npvesm status\n```\n\n- `/etc/network/interfaces` harus mirip `interfaces` di Bahan: `nic0` tanpa IP, `vmbr0` dengan `bridge-vlan-aware yes`, dan IP di `vmbr0.99`.\n- `zpool status rpool` menunjukkan `mirror-0` berisi dua NVMe, semuanya `ONLINE`.\n- ARC maksimum sekitar **6,4 GiB** (10% dari 64 GiB). Angka inilah yang dipakai perencana kapasitas.\n- `pvesm status` menampilkan `local` (dir) dan `local-zfs` (zfspool).\n\n**Kalau web tidak terbuka**, periksa dari konsol fisik: `ip -br a` (apakah `vmbr0.99` punya IP?), `ping -c 3 10.99.0.1` (apakah gateway terjangkau lewat trunk?), dan `systemctl status pveproxy`. Kalau ping gagal, penyebab paling umum adalah port switch yang masih *access*, bukan trunk.\n\n## Repositori tanpa langganan\n\nInstalasi baru mengaktifkan repositori **enterprise**, sehingga `apt update` gagal dengan error 401 tanpa kunci langganan. Buka node > **Updates > Repositories**, nonaktifkan dua repositori enterprise (Proxmox VE dan Ceph), lalu **Add > No-Subscription**. Hasilnya berkas `/etc/apt/sources.list.d/proxmox.sources` seperti di Bahan. Lalu:\n\n```bash\napt update\napt full-upgrade -y\npveversion\n```\n\n`pveversion` harus diawali `pve-manager/9.3`. Pakai `full-upgrade`, bukan `upgrade`, karena update Proxmox kadang perlu menambah atau menghapus paket.\n\n## HDD untuk cadangan\n\nCari dulu nama HDD 4 TB. Pastikan kamu tidak salah pilih salah satu NVMe milik `rpool`:\n\n```bash\nlsblk -d -o NAME,SIZE,MODEL,TYPE\n```\n\nMisalkan HDD-nya `/dev/sda`. Kosongkan disk itu, lalu buat direktori ext4 sekaligus storage-nya lewat API. Langkah ini sama dengan node > **Disks > Wipe Disk** dan **Disks > Directory > Create: Directory** di web:\n\n```bash\npvesh set /nodes/pve-lab/disks/wipedisk --disk /dev/sda\npvesh create /nodes/pve-lab/disks/directory --device /dev/sda --name cadangan --filesystem ext4 --add_storage 1\npvesm set cadangan --content backup\npvesm status\n```\n\n`wipedisk` menghapus **semua** isi disk tanpa bertanya lagi, jadi baca ulang nama disknya sebelum menekan Enter. Baris `pvesm set` membatasi isi `cadangan` hanya untuk backup.\n\nSekarang `pvesm status` menampilkan tiga storage yang aktif: `local`, `local-zfs`, dan `cadangan`.\n",
+      "materials": [
+        {
+          "id": "lv-m-iso",
+          "kind": "tautan",
+          "name": "Unduh ISO Proxmox VE",
+          "url": "https://www.proxmox.com/en/downloads/proxmox-virtual-environment/iso"
+        },
+        {
+          "id": "lv-m-doc-install",
+          "kind": "tautan",
+          "name": "Proxmox VE: opsi jaringan lanjutan di installer",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-pve-installation.html#advanced_network_options"
+        },
+        {
+          "id": "lv-m-interfaces",
+          "kind": "kode",
+          "name": "/etc/network/interfaces (yang diharapkan)",
+          "lang": "text",
+          "content": "auto lo\niface lo inet loopback\n\niface nic0 inet manual\n\nauto vmbr0\niface vmbr0 inet manual\n\tbridge-ports nic0\n\tbridge-stp off\n\tbridge-fd 0\n\tbridge-vlan-aware yes\n\tbridge-vids 2-4094\n\nauto vmbr0.99\niface vmbr0.99 inet static\n\taddress 10.99.0.10/24\n\tgateway 10.99.0.1\n"
+        },
+        {
+          "id": "lv-m-sources",
+          "kind": "kode",
+          "name": "/etc/apt/sources.list.d/proxmox.sources",
+          "lang": "text",
+          "content": "Types: deb\nURIs: http://download.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-no-subscription\nSigned-By: /usr/share/keyrings/proxmox-archive-keyring.gpg\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-ins-web",
+          "text": "https://10.99.0.10:8006 terbuka dari PC admin dan pveversion diawali pve-manager/9.3."
+        },
+        {
+          "id": "lv-ins-vlan",
+          "text": "vmbr0 VLAN-aware dan IP host ada di vmbr0.99."
+        },
+        {
+          "id": "lv-ins-zfs",
+          "text": "zpool status rpool menunjukkan mirror dua NVMe ONLINE, ARC maksimum sekitar 6,4 GiB."
+        },
+        {
+          "id": "lv-ins-repo",
+          "text": "Repositori enterprise nonaktif, no-subscription aktif, apt full-upgrade selesai."
+        },
+        {
+          "id": "lv-ins-cadangan",
+          "text": "pvesm status menampilkan local, local-zfs, dan cadangan (konten backup)."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "lv-template-cloud-init",
+      "title": "Template Debian 13 cloud-init",
+      "est_minutes": 75,
+      "body": "## Satu cetakan untuk tiga puluh VM\n\nTemplate adalah VM yang dibekukan menjadi cetakan. Kamu tidak memasang Debian dari ISO, melainkan memakai **image cloud resmi Debian 13** yang sudah berisi `cloud-init`. Saat VM hasil clone pertama kali menyala, cloud-init membaca data dari Proxmox (nama user, sandi, IP, hostname) lalu mengatur VM itu sendiri. Itulah yang membuat 30 clone bisa punya sandi dan hostname berbeda tanpa disentuh satu per satu.\n\n## Unduh image dan buat VM 9000\n\nJalankan di Shell host:\n\n```bash\ncd /root\nwget https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2\nwget https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS\nsha512sum --ignore-missing -c SHA512SUMS\n\nqm create 9000 --name tpl-debian13 --ostype l26 --cpu x86-64-v2-AES \\\n  --cores 2 --memory 2048 --balloon 1024 \\\n  --scsihw virtio-scsi-single --agent enabled=1 \\\n  --net0 virtio,bridge=vmbr0,tag=30\nqm set 9000 --scsi0 local-zfs:0,import-from=/root/debian-13-genericcloud-amd64.qcow2,discard=on\nqm disk resize 9000 scsi0 12G\nqm set 9000 --ide2 local-zfs:cloudinit --boot order=scsi0 --serial0 socket --vga serial0\nqm set 9000 --ciuser siswa --cipassword 'sementara-123' --ipconfig0 ip=dhcp --ciupgrade 0\n```\n\nArti pilihan yang penting:\n\n- `--memory 2048 --balloon 1024` adalah profil dari perencana kapasitas: maksimum 2 GiB, minimum terjamin 1 GiB. Semua clone mewarisinya.\n- `--net0 ...,tag=30` membuat setiap clone langsung masuk VLAN siswa.\n- `import-from=` menyalin image qcow2 menjadi disk di `local-zfs`. `discard=on` mengembalikan blok yang dihapus guest ke pool ZFS.\n- `qm disk resize ... 12G` memperbesar disk dari ukuran asli image yang hanya beberapa GiB. Cloud-init akan memperbesar partisi root saat boot pertama.\n- `--ide2 local-zfs:cloudinit` adalah drive kecil berisi data cloud-init. `--serial0 socket --vga serial0` dibutuhkan image cloud Debian agar konsol di browser tampil.\n- `--ciupgrade 0` mencegah 30 VM mengunduh update bersamaan saat pertama menyala. Bawaannya `1`, dan itu bisa memenuhi bandwidth sekolah.\n\n## Siapkan isi template\n\nNyalakan VM, lalu masuk ke konsol serialnya dari Shell host (keluar dengan Ctrl+O):\n\n```bash\nqm start 9000\nqm terminal 9000\n```\n\nLogin sebagai `siswa` dengan sandi `sementara-123`, lalu di dalam VM:\n\n```bash\nsudo apt update\nsudo apt install -y qemu-guest-agent\nsudo cloud-init clean --logs --machine-id\nsudo poweroff\n```\n\nDua hal di sini sering terlupa:\n\n- **qemu-guest-agent.** Dengannya Proxmox bisa menampilkan IP VM di halaman Summary, membekukan filesystem saat backup, dan mematikan VM dengan sopan. Ballooning juga bekerja lebih baik karena host melihat pemakaian RAM yang sebenarnya.\n- **`--machine-id`.** Perintah ini mengosongkan `/etc/machine-id`. Tanpanya, 30 clone akan punya machine-id yang sama. Image cloud Debian memakai netplan dengan systemd-networkd, dan klien DHCP-nya menurunkan identitas (DUID) dari machine-id. Akibatnya router bisa memberi **IP yang sama** ke beberapa VM. Gejalanya membingungkan: VM saling berebut IP.\n\n## Bekukan menjadi template\n\n```bash\nqm template 9000\nqm config 9000\n```\n\n`qm config` harus memuat `template: 1`, `agent: enabled=1`, `balloon: 1024`, `ciuser: siswa`, dan `net0: virtio=...,bridge=vmbr0,tag=30`.\n\n## Uji satu clone\n\n```bash\nqm clone 9000 8999 --name uji-klon\nqm start 8999\n```\n\nTunggu satu menit, lalu buka VM 8999 > **Summary** di web. Bagian *IPs* harus menampilkan alamat `10.30.0.x` (agen berjalan, DHCP VLAN 30 bekerja). Dari Shell host, `qm guest cmd 8999 network-get-interfaces` menampilkan data yang sama dalam JSON. Di konsol VM, `hostname` harus mencetak `uji-klon` dan `df -h /` menunjukkan sekitar 12G.\n\nSetelah yakin, hapus VM uji:\n\n```bash\nqm stop 8999\nqm destroy 8999 --purge 1\n```\n",
+      "materials": [
+        {
+          "id": "lv-m-debian-cloud",
+          "kind": "tautan",
+          "name": "Image cloud resmi Debian",
+          "url": "https://cloud.debian.org/images/cloud/"
+        },
+        {
+          "id": "lv-m-doc-cloudinit",
+          "kind": "tautan",
+          "name": "Proxmox VE: Cloud-Init",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-qm.html#qm_cloud_init"
+        },
+        {
+          "id": "lv-m-doc-qm",
+          "kind": "tautan",
+          "name": "Man page qm (Proxmox VE)",
+          "url": "https://pve.proxmox.com/pve-docs/qm.1.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-tpl-template",
+          "text": "qm config 9000 memuat template: 1, agent, balloon 1024, dan net0 dengan tag=30."
+        },
+        {
+          "id": "lv-tpl-agent",
+          "text": "qemu-guest-agent terpasang di template sebelum dibekukan."
+        },
+        {
+          "id": "lv-tpl-machineid",
+          "text": "Aku menjalankan cloud-init clean --machine-id dan tahu akibatnya bila lupa."
+        },
+        {
+          "id": "lv-tpl-uji",
+          "text": "Clone uji 8999 mendapat IP 10.30.0.x, hostname uji-klon, disk 12G, lalu sudah kuhapus."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "lv-peran-dan-izin",
+      "title": "Peran SiswaLab, grup guru, dan uji izin satu siswa",
+      "est_minutes": 45,
+      "body": "## Lima konsep, satu kalimat\n\nSistem izin Proxmox terlihat rumit karena ada lima istilah. Sebenarnya semuanya bisa dirangkum dalam satu kalimat: **ACL** memberi **peran** kepada **user** atau **grup** pada sebuah **path**.\n\n- **Realm.** Asal akun. `pam` berarti akun Linux di host (misalnya `root@pam`). `pve` berarti akun yang hanya ada di Proxmox. Siswa dan guru memakai `@pve`, sehingga mereka tidak punya akun Linux di host.\n- **Peran (role).** Kumpulan hak (privilege), misalnya `VM.Console` atau `VM.PowerMgmt`. Proxmox menyediakan peran bawaan seperti `PVEVMUser`, `PVEVMAdmin`, dan `PVEAuditor`.\n- **Path.** Objek tempat hak berlaku: `/vms` untuk semua VM, `/vms/3001` untuk satu VM, atau `/pool/xtkj1-01` untuk satu pool.\n- **Pool.** Wadah berisi VM. Hak di `/pool/<nama>` diwariskan ke semua VM anggotanya.\n- **Propagate.** Hak di sebuah path ikut turun ke path di bawahnya. Bawaannya aktif.\n\n## Kenapa peran sendiri\n\nPeran bawaan `PVEVMUser` memberi hak melihat, membuka konsol, menyalakan, mengganti CD-ROM, **dan backup**. Untuk siswa, hak backup tidak perlu, karena 30 siswa yang menekan tombol Backup bersamaan akan memenuhi storage. Sebaliknya, siswa justru perlu hak snapshot dan rollback supaya bisa kembali sendiri setelah salah konfigurasi.\n\nKarena itu proyek ini membuat peran **SiswaLab** dengan lima hak saja: `VM.Audit`, `VM.Console`, `VM.PowerMgmt`, `VM.Snapshot`, dan `VM.Snapshot.Rollback`. Tanpa `VM.Config.*`, siswa tidak bisa menaikkan RAM VM-nya sendiri menjadi 16 GiB.\n\n![Model izin: satu template, satu pool dan satu akun per siswa; guru mendapat PVEVMAdmin di setiap pool](/studio/lab-virtualisasi-proxmox/model-izin.svg)\n\n## Siapkan sekali per host\n\nSalin `siapkan-izin.sh` ke host, misalnya ke `/root/lab/`, lalu jalankan dengan sandi guru yang kuat:\n\n```bash\nmkdir -p /root/lab && cd /root/lab\nSANDI_GURU='ganti-dengan-sandi-kuat' bash siapkan-izin.sh\npveum user list\npveum acl list\n```\n\nSkrip itu membuat peran `SiswaLab`, grup `guru-tkj`, akun `guru1@pve`, dan memberi grup guru peran `PVEAuditor` di `/vms`. Dengan begitu guru bisa melihat semua VM, termasuk template, tanpa bisa mengubahnya. Hak penuh guru atas VM siswa diberikan per pool oleh skrip di langkah berikutnya.\n\n## Uji satu siswa dengan tangan\n\nSebelum mengotomatiskan untuk 30 siswa, buktikan dulu polanya bekerja untuk satu:\n\n```bash\npveum pool add uji-01 --comment \"Uji izin\"\npveum user add uji-01@pve --password 'uji-sandi-123' --comment \"Uji izin\"\nqm clone 9000 8999 --name uji-01-coba --pool uji-01\npveum acl modify /pool/uji-01 --users uji-01@pve --roles SiswaLab\npveum user permissions uji-01@pve --path /pool/uji-01\n```\n\nPerintah terakhir harus menampilkan kelima hak SiswaLab pada path `/pool/uji-01`.\n\nSekarang buka jendela **private/incognito**, masuk sebagai `uji-01` dengan realm **Proxmox VE authentication server**, lalu periksa:\n\n1. Pohon di kiri hanya berisi VM 8999. Template 9000 tidak terlihat.\n2. Tombol **Start** dan **Console** bekerja.\n3. Tab **Hardware** bisa dibuka, tetapi Memory tidak bisa diubah: tombol *Edit* tidak aktif, atau perubahan ditolak dengan pesan *Permission check failed*.\n4. Tab **Snapshots > Take Snapshot** bekerja.\n\nSetelah semuanya sesuai, bersihkan:\n\n```bash\nqm stop 8999\nqm destroy 8999 --purge 1\npveum user delete uji-01@pve\npveum pool delete uji-01\n```\n",
+      "materials": [
+        {
+          "id": "lv-m-izin",
+          "kind": "kode",
+          "name": "siapkan-izin.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# siapkan-izin.sh - sekali saja per host: peran SiswaLab, grup guru-tkj, akun guru.\n# Jalankan di host sebagai root: SANDI_GURU='sandi-kuat-guru' bash siapkan-izin.sh\nset -euo pipefail\n: \"${SANDI_GURU:?isi SANDI_GURU dulu (minimal 8 karakter)}\"\n\n# Siswa: lihat, konsol, nyala/mati, dan snapshot VM miliknya. Tidak bisa mengubah hardware.\npveum role add SiswaLab --privs \"VM.Audit VM.Console VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback\"\n\n# Guru: hak penuh atas VM siswa diberikan per pool oleh buat-lab.sh.\npveum group add guru-tkj --comment \"Guru produktif TKJ\"\npveum user add guru1@pve --password \"$SANDI_GURU\" --groups guru-tkj --comment \"Guru TKJ 1\"\n\n# Guru boleh MELIHAT semua VM (termasuk templat 9000) tanpa bisa mengubahnya.\npveum acl modify /vms --groups guru-tkj --roles PVEAuditor\necho \"Peran SiswaLab, grup guru-tkj, dan guru1@pve siap.\"\n"
+        },
+        {
+          "id": "lv-m-doc-pveum",
+          "kind": "tautan",
+          "name": "Proxmox VE: pengguna, peran, dan pool",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-pveum.html#pveum_resource_pools"
+        },
+        {
+          "id": "lv-m-man-pveum",
+          "kind": "tautan",
+          "name": "Man page pveum (Proxmox VE)",
+          "url": "https://pve.proxmox.com/pve-docs/pveum.1.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-izin-peran",
+          "text": "Peran SiswaLab berisi lima hak, grup guru-tkj dan guru1@pve sudah ada."
+        },
+        {
+          "id": "lv-izin-uji",
+          "text": "Akun uji-01 hanya melihat VM 8999, bisa Start, Console, dan Snapshot, tapi tidak bisa mengubah RAM."
+        },
+        {
+          "id": "lv-izin-bersih",
+          "text": "VM, akun, dan pool uji sudah kuhapus."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "lv-generator-klon-massal",
+      "title": "Generator skrip: 30 VM dari siswa.csv",
+      "est_minutes": 120,
+      "body": "## Dari daftar siswa ke skrip\n\nMengulang perintah langkah sebelumnya 30 kali dengan tangan berarti 180 perintah, dan pasti ada yang salah ketik. Jalan yang lebih aman: sebuah **generator** di laptop membaca `siswa.csv`, lalu menulis skrip bash yang tinggal dijalankan di host.\n\nKenapa generator, bukan satu skrip bash yang langsung membaca CSV di host? Ada tiga alasan:\n\n- **Bisa diuji kering.** Skrip hasil generator bisa dijalankan di laptop dengan perintah Proxmox tiruan sebelum menyentuh server.\n- **Bisa dibaca.** Sebelum menjalankan `buat-lab.sh`, kamu bisa membuka dan memeriksa ke-30 baris `siswa ...` di dalamnya.\n- **Sandi dibuat di laptop.** Generator membuat sandi acak dan `kredensial.csv` untuk dicetak. Host tidak pernah menyimpan daftar sandi.\n\n## Isi Bahan\n\nSimpan kelima berkas ini di folder proyek:\n\n- `siswa.csv`: daftar 30 siswa **fiktif** dengan kolom `absen,nama`. Nanti ganti dengan daftar asli dari wali kelas, tapi jangan pernah masukkan daftar asli ke Git.\n- `buat-skrip-lab.mjs`: generatornya. Untuk setiap siswa, generator menghitung VMID (basis + absen), nama VM dari nama depan yang dibersihkan (`André` menjadi `andre`, `Nur'aini` menjadi `nuraini`), pool, akun, dan dua sandi acak 12 karakter tanpa huruf yang mirip (`l`, `I`, `O`, `0`, `1`).\n- `buat-skrip-lab.test.mjs`: uji generator.\n- `pve-palsu.mjs`: tiruan `qm`, `pveum`, `pvesh`, dan `zpool`. Tiruan ini memeriksa nama subperintah, nama opsi, dan format nilai menurut man page Proxmox VE 9, lalu pura-pura menjalankannya.\n- `uji-kering.sh`: menjalankan semua skrip lab dengan tiruan itu.\n\n## Buat dan uji di laptop\n\n```bash\nnode --test\nnode buat-skrip-lab.mjs siswa.csv --kelas xtkj1\nbash uji-kering.sh\n```\n\n`node --test` sekarang menjalankan uji perencana dan uji generator. Semuanya harus `pass`. Generator menulis tiga berkas ke `keluaran/`:\n\n- `buat-lab.sh` membuat pool, akun, clone, sandi cloud-init, tag, dan ACL untuk setiap siswa.\n- `hapus-lab.sh` adalah kebalikannya, untuk akhir semester. Skrip ini hanya berjalan bila diberi argumen `YA-HAPUS`.\n- `kredensial.csv` berisi login web dan login VM setiap siswa. Berkas ini **RAHASIA**.\n\n`uji-kering.sh` lalu memeriksa sintaks semua skrip dengan `bash -n` dan menjalankannya dengan tiruan Proxmox: `siapkan-izin.sh`, `buat-lab.sh` dua kali, dan `hapus-lab.sh`. Skrip yang baru dibuat di langkah berikutnya (`snapshot-kelas.sh`, `cek-host.sh`) dilewati dulu. Keluarannya harus seperti ini:\n\n```text\nLEWAT snapshot-kelas.sh belum ada\nLEWAT cek-host.sh belum ada\n== bash -n: cek sintaks lulus\nPeran SiswaLab, grup guru-tkj, dan guru1@pve siap.\n== buat-lab.sh (pertama)\nOK    3030 xtkj1-30-cahya\nSelesai: 30 siswa. Nyalakan nanti dengan qm start atau dari web.\n== buat-lab.sh (kedua, harus LEWAT semua)\n30\nLEWAT snapshot-kelas.sh belum ada\nLEWAT cek-host.sh belum ada\n== hapus\nDIHAPUS 3030\n== Lulus. 402 perintah Proxmox tercatat di /tmp/tmp.XXXX/log.txt\n```\n\nBuka `log.txt` itu dan baca beberapa baris. Isinya persis perintah yang nanti dijalankan di host.\n\nBaris `30` membuktikan skrip **idempoten**: dijalankan dua kali, putaran kedua melewati semua siswa yang VM-nya sudah ada. Ini penting ketika skrip berhenti di tengah jalan, misalnya karena storage penuh. Setelah masalahnya diperbaiki, cukup jalankan ulang.\n\nUntuk melihat tiruan menangkap kesalahan, coba sunting `keluaran/buat-lab.sh`: ganti `--pool` menjadi `--pools`, lalu jalankan `bash uji-kering.sh` lagi. Uji harus berhenti dengan `400 Parameter verification failed: pools: property is not defined in schema`. Di host sungguhan, `qm` menolak opsi yang salah dengan pesan serupa. Setelah itu buat ulang skripnya dengan generator.\n\n## Jalankan di host\n\nSalin hanya dua skrip ke host. `kredensial.csv` tetap di laptop.\n\n```bash\nscp keluaran/buat-lab.sh keluaran/hapus-lab.sh root@10.99.0.10:/root/lab/\n```\n\nLalu di Shell host:\n\n```bash\ncd /root/lab\nbash buat-lab.sh\nqm list | grep xtkj1 | wc -l\npveum pool list\n```\n\nLinked clone di ZFS hanya butuh beberapa detik per siswa. `qm list` harus menghitung 30 VM, dan `pveum pool list` berisi `xtkj1-01` sampai `xtkj1-30`. Setelah berhasil, hapus `buat-lab.sh` dari host karena berisi sandi: `shred -u /root/lab/buat-lab.sh`. Simpan `hapus-lab.sh` untuk akhir semester.\n\n## Siswa pindahan di tengah semester\n\nTambahkan barisnya di `siswa.csv`, jalankan generator lagi, lalu salin dan jalankan `buat-lab.sh` yang baru. Generator **memakai ulang sandi lama** dari `keluaran/kredensial.csv`, jadi kertas sandi yang sudah dibagikan tetap berlaku. Skrip hanya membuat VM untuk siswa baru, sementara siswa lain berstatus `LEWAT`. Karena itu, jangan hapus `kredensial.csv` sebelum semester selesai. Simpan di tempat aman, bukan di folder Git.\n",
+      "materials": [
+        {
+          "id": "lv-m-siswa",
+          "kind": "kode",
+          "name": "siswa.csv",
+          "lang": "csv",
+          "content": "absen,nama\n1,Andi Pratama\n2,Bunga Lestari\n3,Citra Ayuningtyas\n4,Dimas Saputra\n5,Eka Wulandari\n6,Fajar Nugroho\n7,Gilang Ramadhan\n8,Hana Safitri\n9,Indra Kurniawan\n10,Joko Susilo\n11,Kirana Putri\n12,Lukman Hakim\n13,Muh. Rizky Maulana\n14,Nur'aini Zahra\n15,Oki Setiawan\n16,Putu Ayu Ratnasari\n17,Qori Amalia\n18,Rendi Firmansyah\n19,Siti Nurhaliza\n20,Taufik Hidayat\n21,Umi Kalsum\n22,Vina Melati\n23,Wahyu Pratomo\n24,Xaverius Lado\n25,Yoga Aditya\n26,Zahra Kamila\n27,André Wijaya\n28,Ni Komang Sari\n29,Bagas Prakoso\n30,Cahya Ramadani\n"
+        },
+        {
+          "id": "lv-m-generator",
+          "kind": "kode",
+          "name": "buat-skrip-lab.mjs",
+          "lang": "javascript",
+          "content": "// buat-skrip-lab.mjs - ubah daftar siswa (CSV) menjadi skrip Proxmox VE.\n// Pakai: node buat-skrip-lab.mjs siswa.csv --kelas xtkj1 [--basis 3000] [--templat 9000]\n// Hasil di folder keluaran/: buat-lab.sh, hapus-lab.sh, kredensial.csv (RAHASIA).\nimport { readFileSync, writeFileSync, mkdirSync, chmodSync, existsSync } from \"node:fs\";\nimport { randomInt } from \"node:crypto\";\nimport { parseArgs } from \"node:util\";\nimport { pathToFileURL } from \"node:url\";\n\nconst HURUF = \"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789\"; // tanpa l, I, O, 0, 1\nexport const sandi = (n = 12) => Array.from({ length: n }, () => HURUF[randomInt(HURUF.length)]).join(\"\");\nexport const kutip = (s) => `'${String(s).replace(/'/g, `'\\\\''`)}'`;\nexport const namaDepan = (nama) =>\n  nama.normalize(\"NFD\").replace(/[̀-ͯ]/g, \"\").toLowerCase()\n    .split(/\\s+/).map((k) => k.replace(/[^a-z0-9]/g, \"\")).find((k) => k.length >= 3)?.slice(0, 12) ?? \"siswa\";\n\nexport function bacaCsv(teks) {\n  const baris = teks.replace(/^﻿/, \"\").split(/\\r?\\n/).filter((b) => b.trim());\n  if (baris.shift()?.trim() !== \"absen,nama\") throw new Error(\"Baris pertama CSV harus: absen,nama\");\n  const terlihat = new Set();\n  return baris.map((b, i) => {\n    const koma = b.indexOf(\",\");\n    const absen = Number(b.slice(0, koma)), nama = b.slice(koma + 1).trim();\n    if (koma < 0 || !Number.isInteger(absen) || absen < 1 || absen > 99) throw new Error(`Baris ${i + 2}: absen harus 1-99`);\n    if (!nama) throw new Error(`Baris ${i + 2}: nama kosong`);\n    if (terlihat.has(absen)) throw new Error(`Baris ${i + 2}: absen ${absen} dobel`);\n    terlihat.add(absen);\n    return { absen, nama };\n  });\n}\n\nexport function rencana(siswa, { kelas, basis, templat }) {\n  if (!/^[a-z][a-z0-9]{1,15}$/.test(kelas)) throw new Error(\"--kelas: huruf kecil dan angka, diawali huruf, misalnya xtkj1\");\n  if (basis % 100 !== 0 || basis < 100 || basis + 99 >= templat) throw new Error(\"--basis harus kelipatan 100 dan rentangnya di bawah --templat\");\n  return siswa.map(({ absen, nama }) => {\n    const nn = String(absen).padStart(2, \"0\");\n    return {\n      absen, nama, vmid: basis + absen,\n      vm: `${kelas}-${nn}-${namaDepan(nama)}`,\n      pool: `${kelas}-${nn}`,\n      user: `${kelas}-${nn}@pve`,\n      sandiWeb: sandi(), sandiVm: sandi(),\n    };\n  });\n}\n\nfunction skripBuat(baris, { kelas, templat, tanggal }) {\n  return `#!/usr/bin/env bash\n# buat-lab.sh - dibuat buat-skrip-lab.mjs ${tanggal} untuk kelas ${kelas}.\n# Jangan disunting tangan: ubah siswa.csv lalu buat ulang. Berisi sandi, jangan masuk Git.\n# Jalankan di host Proxmox VE sebagai root: bash buat-lab.sh\nset -euo pipefail\nTEMPLAT=${templat}\nPERAN=SiswaLab\nGRUP_GURU=guru-tkj\n\ncommand -v qm >/dev/null || { echo \"qm tidak ada: jalankan di host Proxmox VE\"; exit 1; }\nqm config \"$TEMPLAT\" | grep -q '^template: 1' || { echo \"VM $TEMPLAT belum dijadikan template\"; exit 1; }\nPOOLS=$(pveum pool list --output-format json)\nUSERS=$(pveum user list --output-format json)\nada() { grep -q \"\\\\\"$1\\\\\":\\\\\"$2\\\\\"\" <<<\"$3\"; }\n\nsiswa() { # vmid nama-vm pool userid sandi-web sandi-vm keterangan\n  local id=$1 vm=$2 pool=$3 user=$4 pweb=$5 pvm=$6 ket=$7\n  if qm status \"$id\" >/dev/null 2>&1; then echo \"LEWAT $id $vm sudah ada\"; return; fi\n  ada poolid \"$pool\" \"$POOLS\" || pveum pool add \"$pool\" --comment \"$ket\"\n  ada userid \"$user\" \"$USERS\" || pveum user add \"$user\" --password \"$pweb\" --comment \"$ket\"\n  qm clone \"$TEMPLAT\" \"$id\" --name \"$vm\" --pool \"$pool\"\n  qm set \"$id\" --cipassword \"$pvm\" --tags \"siswa;${kelas}\"\n  pveum acl modify \"/pool/$pool\" --users \"$user\" --roles \"$PERAN\"\n  pveum acl modify \"/pool/$pool\" --groups \"$GRUP_GURU\" --roles PVEVMAdmin\n  echo \"OK    $id $vm\"\n}\n\n${baris.map((b) => `siswa ${b.vmid} ${b.vm} ${b.pool} ${b.user} ${kutip(b.sandiWeb)} ${kutip(b.sandiVm)} ${kutip(`${b.nama}, ${kelas}`)}`).join(\"\\n\")}\n\necho \"Selesai: ${baris.length} siswa. Nyalakan nanti dengan qm start atau dari web.\"\n`;\n}\n\nfunction skripHapus(baris, { kelas, tanggal }) {\n  return `#!/usr/bin/env bash\n# hapus-lab.sh - dibuat buat-skrip-lab.mjs ${tanggal} untuk kelas ${kelas}.\n# MENGHAPUS VM, akun, dan pool kelas ini. Pastikan backup akhir semester sudah ada.\nset -euo pipefail\n[ \"\\${1:-}\" = \"YA-HAPUS\" ] || { echo \"Ketik: bash hapus-lab.sh YA-HAPUS\"; exit 1; }\nPOOLS=$(pveum pool list --output-format json)\nUSERS=$(pveum user list --output-format json)\nada() { grep -q \"\\\\\"$1\\\\\":\\\\\"$2\\\\\"\" <<<\"$3\"; }\n\nhapus() { # vmid pool userid\n  local id=$1 pool=$2 user=$3\n  if qm status \"$id\" >/dev/null 2>&1; then\n    if qm status \"$id\" | grep -q running; then qm stop \"$id\"; fi\n    qm destroy \"$id\" --purge 1\n  fi\n  if ada userid \"$user\" \"$USERS\"; then pveum user delete \"$user\"; fi\n  if ada poolid \"$pool\" \"$POOLS\"; then pveum pool delete \"$pool\"; fi\n  echo \"DIHAPUS $id\"\n}\n\n${baris.map((b) => `hapus ${b.vmid} ${b.pool} ${b.user}`).join(\"\\n\")}\n`;\n}\n\n// Sandi lama dipakai ulang: siswa yang VM-nya sudah dibuat tetap memakai sandi di kertasnya.\nfunction sandiLama(berkas) {\n  if (!existsSync(berkas)) return new Map();\n  return new Map(readFileSync(berkas, \"utf8\").trim().split(\"\\n\").slice(1)\n    .map((b) => b.split(\",\")).map((k) => [k[1], { sandiWeb: k[3], sandiVm: k[5] }]));\n}\n\nexport function tulis(siswa, opsi, folder = \"keluaran\") {\n  const lama = sandiLama(`${folder}/kredensial.csv`);\n  const baris = rencana(siswa, opsi).map((b) => ({ ...b, ...lama.get(b.vm) }));\n  const tanggal = new Date().toISOString().slice(0, 10);\n  mkdirSync(folder, { recursive: true });\n  writeFileSync(`${folder}/buat-lab.sh`, skripBuat(baris, { ...opsi, tanggal }));\n  writeFileSync(`${folder}/hapus-lab.sh`, skripHapus(baris, { ...opsi, tanggal }));\n  writeFileSync(`${folder}/kredensial.csv`, \"absen,vm,login_web,sandi_web,login_vm,sandi_vm,nama\\n\" +\n    baris.map((b) => [b.absen, b.vm, b.user, b.sandiWeb, \"siswa\", b.sandiVm, b.nama].join(\",\")).join(\"\\n\") + \"\\n\");\n  for (const f of [\"buat-lab.sh\", \"hapus-lab.sh\", \"kredensial.csv\"]) chmodSync(`${folder}/${f}`, 0o600);\n  return baris;\n}\n\nif (import.meta.url === pathToFileURL(process.argv[1]).href) {\n  const { values, positionals } = parseArgs({\n    allowPositionals: true,\n    options: { kelas: { type: \"string\" }, basis: { type: \"string\", default: \"3000\" }, templat: { type: \"string\", default: \"9000\" } },\n  });\n  try {\n    if (!positionals[0] || !values.kelas) throw new Error(\"Pakai: node buat-skrip-lab.mjs siswa.csv --kelas xtkj1\");\n    const baris = tulis(bacaCsv(readFileSync(positionals[0], \"utf8\")),\n      { kelas: values.kelas, basis: Number(values.basis), templat: Number(values.templat) });\n    console.log(`${baris.length} siswa -> keluaran/buat-lab.sh, hapus-lab.sh, kredensial.csv`);\n    console.log(`VMID ${baris[0].vmid}-${baris.at(-1).vmid}, contoh: ${baris[0].vm} / ${baris[0].user}`);\n  } catch (e) {\n    console.error(`GAGAL: ${e.message}`);\n    process.exit(1);\n  }\n}\n"
+        },
+        {
+          "id": "lv-m-generator-uji",
+          "kind": "kode",
+          "name": "buat-skrip-lab.test.mjs",
+          "lang": "javascript",
+          "content": "// node --test\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { mkdtempSync, readFileSync } from \"node:fs\";\nimport { tmpdir } from \"node:os\";\nimport { join } from \"node:path\";\nimport { bacaCsv, rencana, namaDepan, kutip, sandi, tulis } from \"./buat-skrip-lab.mjs\";\n\ntest(\"nama depan aman untuk nama VM\", () => {\n  assert.equal(namaDepan(\"André Wijaya\"), \"andre\");\n  assert.equal(namaDepan(\"Muh. Rizky Maulana\"), \"muh\");\n  assert.equal(namaDepan(\"Nur'aini Zahra\"), \"nuraini\");\n  assert.equal(namaDepan(\"Ni Komang Sari\"), \"komang\");\n});\n\ntest(\"VMID, nama VM, pool, dan user mengikuti nomor absen\", () => {\n  const [a] = rencana([{ absen: 7, nama: \"Gilang Ramadhan\" }], { kelas: \"xtkj1\", basis: 3000, templat: 9000 });\n  assert.equal(a.vmid, 3007);\n  assert.equal(a.vm, \"xtkj1-07-gilang\");\n  assert.equal(a.pool, \"xtkj1-07\");\n  assert.equal(a.user, \"xtkj1-07@pve\");\n});\n\ntest(\"CSV salah ditolak\", () => {\n  assert.throws(() => bacaCsv(\"no,nama\\n1,A\"), /absen,nama/);\n  assert.throws(() => bacaCsv(\"absen,nama\\n1,Andi\\n1,Budi\"), /dobel/);\n  assert.throws(() => bacaCsv(\"absen,nama\\n100,Andi\"), /1-99/);\n});\n\ntest(\"kelas dan basis divalidasi\", () => {\n  assert.throws(() => rencana([], { kelas: \"X TKJ\", basis: 3000, templat: 9000 }), /--kelas/);\n  assert.throws(() => rencana([], { kelas: \"xtkj1\", basis: 8950, templat: 9000 }), /--basis/);\n});\n\ntest(\"sandi 12 karakter tanpa huruf membingungkan, kutip aman untuk bash\", () => {\n  assert.match(sandi(), /^[a-km-zA-HJ-NP-Z2-9]{12}$/);\n  assert.equal(kutip(\"Nur'aini\"), `'Nur'\\\\''aini'`);\n});\n\ntest(\"membuat ulang memakai sandi lama, siswa baru dapat sandi baru\", () => {\n  const folder = mkdtempSync(join(tmpdir(), \"lab-\"));\n  const opsi = { kelas: \"xtkj1\", basis: 3000, templat: 9000 };\n  const [a] = tulis([{ absen: 1, nama: \"Andi Pratama\" }], opsi, folder);\n  const [a2, b] = tulis([{ absen: 1, nama: \"Andi Pratama\" }, { absen: 2, nama: \"Bunga Lestari\" }], opsi, folder);\n  assert.equal(a2.sandiWeb, a.sandiWeb);\n  assert.equal(a2.sandiVm, a.sandiVm);\n  assert.match(b.sandiWeb, /^\\w{12}$/);\n  assert.match(readFileSync(join(folder, \"kredensial.csv\"), \"utf8\"), /^absen,vm,/);\n});\n"
+        },
+        {
+          "id": "lv-m-palsu",
+          "kind": "kode",
+          "name": "pve-palsu.mjs",
+          "lang": "javascript",
+          "content": "#!/usr/bin/env node\n// pve-palsu.mjs - qm, pveum, pvesh, dan zpool TIRUAN untuk uji kering di laptop.\n// Memeriksa subperintah, nama opsi, dan format nilai menurut man page Proxmox VE 9,\n// lalu meniru hasilnya. Status di $PVE_PALSU/status.json, log di $PVE_PALSU/log.txt.\n// Bukan pengganti uji di host sungguhan: hanya menangkap salah ketik dan opsi keliru.\nimport { readFileSync, writeFileSync, appendFileSync, existsSync } from \"node:fs\";\nimport { basename } from \"node:path\";\n\nconst DIR = process.env.PVE_PALSU ?? \".\";\nconst FILE = `${DIR}/status.json`;\nconst cmd = basename(process.argv[1]);\nconst argv = process.argv.slice(2);\nappendFileSync(`${DIR}/log.txt`, `${cmd} ${argv.join(\" \")}\\n`);\n\nconst st = existsSync(FILE) ? JSON.parse(readFileSync(FILE, \"utf8\")) : {\n  vms: { 9000: { name: \"tpl-debian13\", template: 1, status: \"stopped\", tags: \"templat\", pool: \"\", snaps: [] } },\n  pools: [], users: [\"root@pam\"], groups: [], acl: [],\n  roles: [\"Administrator\", \"NoAccess\", \"PVEAdmin\", \"PVEAuditor\", \"PVEDatastoreAdmin\", \"PVEDatastoreUser\",\n    \"PVEPoolAdmin\", \"PVEPoolUser\", \"PVESysAdmin\", \"PVETemplateUser\", \"PVEUserAdmin\", \"PVEVMAdmin\", \"PVEVMUser\"],\n};\nconst simpan = () => writeFileSync(FILE, JSON.stringify(st, null, 1));\nconst gagal = (pesan, kode = 255) => { process.stderr.write(`${cmd}: ${pesan}\\n`); process.exit(kode); };\n\nconst PRIVS = `Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate Datastore.Audit Group.Allocate\nPool.Allocate Pool.Audit SDN.Use Sys.Audit Sys.Console Sys.Modify Sys.PowerMgmt Sys.Syslog User.Modify\nVM.Allocate VM.Audit VM.Backup VM.Clone VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk\nVM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.Console VM.GuestAgent.Audit\nVM.Migrate VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback`.split(/\\s+/);\n\n// Format nilai (nama format dari API Proxmox VE).\nconst F = {\n  str: () => true,\n  int: (v) => /^\\d+$/.test(v),\n  bool: (v) => /^[01]$/.test(v),\n  vmid: (v) => /^\\d+$/.test(v) && +v >= 100 && +v <= 999999999,\n  \"dns-name\": (v) => /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$/.test(v),\n  poolid: (v) => /^[A-Za-z0-9_][A-Za-z0-9_-]+$/.test(v),\n  configid: (v) => /^[a-z][a-z0-9_]+$/i.test(v) && v.length <= 40,\n  userid: (v) => /^[^\\s:/]+@[A-Za-z][A-Za-z0-9._-]+$/.test(v) && v.length <= 64,\n  id: (v) => /^[A-Za-z0-9_][A-Za-z0-9._-]+$/.test(v),\n  password: (v) => v.length >= 8 && v.length <= 64,\n  tags: (v) => /^[a-z0-9_][a-z0-9_+.-]*(;[a-z0-9_][a-z0-9_+.-]*)*$/i.test(v),\n  roles: (v) => v.split(\",\").every((r) => st.roles.includes(r)),\n  privs: (v) => v.split(/[\\s,]+/).every((p) => PRIVS.includes(p)),\n  acl: (v) => /^\\/(vms(\\/\\d+)?|pool\\/[A-Za-z0-9_-]+|storage(\\/[\\w-]+)?)?$/.test(v),\n  format: (v) => [\"json\", \"json-pretty\", \"text\", \"yaml\"].includes(v),\n  net: (v) => /^(virtio|e1000|vmxnet3)(=[0-9A-F:]+)?(,(bridge|firewall|link_down|macaddr|mtu|queues|rate|tag|trunks)=[^,]+)*$/.test(v),\n  prune: (v) => /^keep-(all|last|hourly|daily|weekly|monthly|yearly)=\\d+(,keep-(all|last|hourly|daily|weekly|monthly|yearly)=\\d+)*$/.test(v),\n  mode: (v) => [\"snapshot\", \"suspend\", \"stop\"].includes(v),\n  compress: (v) => [\"0\", \"1\", \"gzip\", \"lzo\", \"zstd\"].includes(v),\n};\nconst FMT = { \"output-format\": \"format\", noborder: \"bool\", noheader: \"bool\", \"human-readable\": \"bool\" };\n\n// Subperintah: [posisi...], {opsi: format}. Hanya opsi yang dipakai proyek ini (semua ada di man page).\nconst SPEC = {\n  qm: {\n    status: [[\"vmid\"], { verbose: \"bool\" }],\n    config: [[\"vmid\"], { current: \"bool\", snapshot: \"configid\" }],\n    clone: [[\"vmid\", \"vmid\"], { name: \"dns-name\", pool: \"poolid\", full: \"bool\", storage: \"id\", description: \"str\", target: \"str\", snapname: \"configid\" }],\n    set: [[\"vmid\"], { cipassword: \"str\", ciuser: \"str\", tags: \"tags\", name: \"dns-name\", memory: \"int\", balloon: \"int\", cores: \"int\", net0: \"net\", ipconfig0: \"str\", ciupgrade: \"bool\", onboot: \"bool\", description: \"str\" }],\n    start: [[\"vmid\"], {}],\n    stop: [[\"vmid\"], { timeout: \"int\", skiplock: \"bool\" }],\n    shutdown: [[\"vmid\"], { timeout: \"int\", force: \"bool\" }],\n    destroy: [[\"vmid\"], { purge: \"bool\", \"destroy-unreferenced-disks\": \"bool\", skiplock: \"bool\" }],\n    snapshot: [[\"vmid\", \"configid\"], { description: \"str\", vmstate: \"bool\" }],\n    delsnapshot: [[\"vmid\", \"configid\"], { force: \"bool\" }],\n    rollback: [[\"vmid\", \"configid\"], { start: \"bool\" }],\n    listsnapshot: [[\"vmid\"], {}],\n  },\n  pveum: {\n    \"pool add\": [[\"poolid\"], { comment: \"str\" }],\n    \"pool delete\": [[\"poolid\"], {}],\n    \"pool list\": [[], { poolid: \"poolid\", type: \"str\", ...FMT }],\n    \"user add\": [[\"userid\"], { password: \"password\", comment: \"str\", email: \"str\", enable: \"bool\", expire: \"int\", firstname: \"str\", lastname: \"str\", groups: \"str\" }],\n    \"user delete\": [[\"userid\"], {}],\n    \"user list\": [[], { enabled: \"bool\", full: \"bool\", ...FMT }],\n    \"group add\": [[\"id\"], { comment: \"str\" }],\n    \"role add\": [[\"id\"], { privs: \"privs\" }],\n    \"acl modify\": [[\"acl\"], { roles: \"roles\", users: \"str\", groups: \"str\", tokens: \"str\", propagate: \"bool\" }],\n    \"acl delete\": [[\"acl\"], { roles: \"roles\", users: \"str\", groups: \"str\", tokens: \"str\", propagate: \"bool\" }],\n  },\n  pvesh: {\n    \"get /cluster/resources\": [[], { type: \"str\", ...FMT }],\n    \"get /nodes/*/status\": [[], FMT],\n    \"get /nodes/*/storage\": [[], { enabled: \"bool\", content: \"str\", storage: \"id\", ...FMT }],\n    \"get /nodes/*/tasks\": [[], { typefilter: \"str\", limit: \"int\", errors: \"bool\", vmid: \"vmid\", source: \"str\", ...FMT }],\n    \"create /cluster/backup\": [[], { schedule: \"str\", storage: \"id\", all: \"bool\", mode: \"mode\", compress: \"compress\", \"prune-backups\": \"prune\", enabled: \"bool\", comment: \"str\", \"notification-mode\": \"str\", pool: \"poolid\", vmid: \"str\", exclude: \"str\", node: \"str\", id: \"str\" }],\n  },\n};\n\nif (cmd === \"zpool\") { console.log(\"all pools are healthy\"); process.exit(0); }\nif (!SPEC[cmd]) gagal(\"perintah tiruan tidak dikenal\");\n\n// Cocokkan subperintah terpanjang, lalu baca posisi dan --opsi nilai.\nlet key = null, rest = [];\nfor (let n = 2; n >= 1 && !key; n--) {\n  let k = argv.slice(0, n).join(\" \");\n  if (cmd === \"pvesh\" && n === 2) k = `${argv[0]} ${(argv[1] ?? \"\").replace(/^\\/nodes\\/[^/]+\\//, \"/nodes/*/\")}`;\n  if (SPEC[cmd][k]) { key = k; rest = argv.slice(n); }\n}\nif (!key) gagal(`subperintah tidak dikenal: ${argv.slice(0, 2).join(\" \")}`);\nconst [posisi, opsiSah] = SPEC[cmd][key];\nconst pos = [], o = {};\nfor (let i = 0; i < rest.length; i++) {\n  const a = rest[i];\n  if (!a.startsWith(\"--\")) { pos.push(a); continue; }\n  const nama = a.slice(2);\n  if (!(nama in opsiSah)) gagal(`400 Parameter verification failed: ${nama}: property is not defined in schema (${cmd} ${key})`);\n  const v = rest[i + 1];\n  if (v === undefined || (v.startsWith(\"--\") && opsiSah[nama] !== \"bool\")) gagal(`--${nama} butuh nilai`);\n  o[nama] = v; i++;\n  if (!F[opsiSah[nama]](v)) gagal(`400 Parameter verification failed: ${nama}: nilai '${v}' tidak sesuai format ${opsiSah[nama]}`);\n}\nif (pos.length !== posisi.length) gagal(`${key}: butuh ${posisi.length} argumen posisi, dapat ${pos.length}`);\npos.forEach((v, i) => { if (!F[posisi[i]](v)) gagal(`400 Parameter verification failed: argumen '${v}' tidak sesuai format ${posisi[i]}`); });\nif (key.startsWith(\"acl\") && !o.roles) gagal(\"400 Parameter verification failed: roles: property is missing and it is not optional\");\n\nconst vm = (id) => st.vms[id] ?? gagal(`Configuration file 'nodes/pve-lab/qemu-server/${id}.conf' does not exist`, 2);\nconst json = (x) => console.log(JSON.stringify(x));\nconst [p0, p1] = pos;\n\nswitch (`${cmd} ${key}`) {\n  case \"qm status\": console.log(`status: ${vm(p0).status}`); break;\n  case \"qm config\": { const v = vm(p0); console.log(`name: ${v.name}${v.template ? \"\\ntemplate: 1\" : \"\"}`); break; }\n  case \"qm clone\":\n    vm(p0);\n    if (st.vms[p1]) gagal(`unable to create VM ${p1}: config file already exists`);\n    if (o.pool && !st.pools.includes(o.pool)) gagal(`pool '${o.pool}' does not exist`);\n    st.vms[p1] = { name: o.name ?? `Copy-of-VM-${p0}`, template: 0, status: \"stopped\", tags: st.vms[p0].tags, pool: o.pool ?? \"\", snaps: [] };\n    break;\n  case \"qm set\": Object.assign(vm(p0), o.tags ? { tags: o.tags } : {}, o.name ? { name: o.name } : {}); break;\n  case \"qm start\": vm(p0).status = \"running\"; break;\n  case \"qm stop\": case \"qm shutdown\": vm(p0).status = \"stopped\"; break;\n  case \"qm destroy\": if (vm(p0).status !== \"stopped\") gagal(\"VM is running - destroy failed\"); delete st.vms[p0]; break;\n  case \"qm snapshot\": if (vm(p0).snaps.includes(p1)) gagal(`snapshot name '${p1}' already used`); vm(p0).snaps.push(p1); break;\n  case \"qm delsnapshot\": if (!vm(p0).snaps.includes(p1)) gagal(`snapshot '${p1}' does not exist`); vm(p0).snaps = vm(p0).snaps.filter((s) => s !== p1); break;\n  case \"qm rollback\": if (!vm(p0).snaps.includes(p1)) gagal(`snapshot '${p1}' does not exist`); break;\n  case \"qm listsnapshot\": vm(p0).snaps.forEach((s) => console.log(`\\`-> ${s}`)); console.log(\"    `-> current\"); break;\n  case \"pveum pool add\": if (st.pools.includes(p0)) gagal(`pool '${p0}' already exists`); st.pools.push(p0); break;\n  case \"pveum pool delete\":\n    if (Object.values(st.vms).some((v) => v.pool === p0)) gagal(`delete pool failed: pool '${p0}' is not empty`);\n    st.pools = st.pools.filter((p) => p !== p0); break;\n  case \"pveum pool list\": json(st.pools.map((poolid) => ({ poolid }))); break;\n  case \"pveum user add\":\n    if (st.users.includes(p0)) gagal(`create user failed: user '${p0}' already exists`);\n    if (o.groups && !st.groups.includes(o.groups)) gagal(`group '${o.groups}' does not exist`);\n    st.users.push(p0); break;\n  case \"pveum user delete\": st.users = st.users.filter((u) => u !== p0); break;\n  case \"pveum user list\": json(st.users.map((userid) => ({ userid, enable: 1 }))); break;\n  case \"pveum group add\": if (st.groups.includes(p0)) gagal(`group '${p0}' already exists`); st.groups.push(p0); break;\n  case \"pveum role add\": if (st.roles.includes(p0)) gagal(`role '${p0}' already exists`); st.roles.push(p0); break;\n  case \"pveum acl modify\":\n    if (p0.startsWith(\"/pool/\") && !st.pools.includes(p0.slice(6))) gagal(`pool '${p0.slice(6)}' does not exist`);\n    for (const u of (o.users ?? \"\").split(\",\").filter(Boolean)) if (!st.users.includes(u)) gagal(`user '${u}' does not exist`);\n    for (const g of (o.groups ?? \"\").split(\",\").filter(Boolean)) if (!st.groups.includes(g)) gagal(`group '${g}' does not exist`);\n    st.acl.push([p0, o.users ?? o.groups, o.roles]); break;\n  case \"pvesh get /cluster/resources\":\n    json(Object.entries(st.vms).map(([id, v]) => ({ id: `qemu/${id}`, type: \"qemu\", vmid: +id, name: v.name, node: \"pve-lab\", pool: v.pool || undefined,\n      status: v.status, tags: v.tags, template: v.template, maxmem: 2147483648, mem: v.status === \"running\" ? 900000000 : 0 })));\n    break;\n  case \"pvesh get /nodes/*/status\": json({ memory: { total: 68719476736, used: 41231686041, free: 27487790695, available: 27487790695 } }); break;\n  case \"pvesh get /nodes/*/storage\":\n    json([{ storage: \"local\", type: \"dir\", active: 1, enabled: 1, used_fraction: 0.08 }, { storage: \"local-zfs\", type: \"zfspool\", active: 1, enabled: 1, used_fraction: 0.31 },\n      { storage: \"cadangan\", type: \"dir\", active: 1, enabled: 1, used_fraction: 0.84 }]);\n    break;\n  case \"pvesh get /nodes/*/tasks\": json([{ type: \"vzdump\", status: \"OK\", endtime: Math.floor(Date.now() / 1000) - 2 * 86400 }]); break;\n  case \"pvesh create /cluster/backup\": if (!o.schedule || !o.storage) gagal(\"schedule dan storage wajib di tiruan ini\"); break;\n}\nsimpan();\n"
+        },
+        {
+          "id": "lv-m-uji-kering",
+          "kind": "kode",
+          "name": "uji-kering.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# uji-kering.sh - jalankan skrip lab di laptop dengan qm/pveum/pvesh/zpool tiruan.\n# Pakai (dari folder proyek, setelah node buat-skrip-lab.mjs ... --kelas xtkj1): bash uji-kering.sh\n# Skrip yang belum kamu buat (snapshot-kelas.sh, cek-host.sh) dilewati.\nset -euo pipefail\nDIR=$(cd \"$(dirname \"$0\")\" && pwd)\nPVE_PALSU=$(mktemp -d)\nexport PVE_PALSU PATH=\"$PVE_PALSU/bin:$PATH\"\nmkdir \"$PVE_PALSU/bin\"\nchmod +x \"$DIR/pve-palsu.mjs\"\nfor c in qm pveum pvesh zpool; do ln -s \"$DIR/pve-palsu.mjs\" \"$PVE_PALSU/bin/$c\"; done\nada() { [ -f \"$DIR/$1\" ] || { echo \"LEWAT $1 belum ada\"; return 1; }; }\n\nfor f in siapkan-izin.sh keluaran/buat-lab.sh keluaran/hapus-lab.sh snapshot-kelas.sh cek-host.sh; do\n  if ada \"$f\"; then bash -n \"$DIR/$f\"; fi\ndone\necho \"== bash -n: cek sintaks lulus\"\n\nSANDI_GURU=contoh-sandi-guru bash \"$DIR/siapkan-izin.sh\"\necho \"== buat-lab.sh (pertama)\";  bash \"$DIR/keluaran/buat-lab.sh\" | tail -n 2\necho \"== buat-lab.sh (kedua, harus LEWAT semua)\"; bash \"$DIR/keluaran/buat-lab.sh\" | grep -c LEWAT\nif ada snapshot-kelas.sh; then echo \"== snapshot\"; bash \"$DIR/snapshot-kelas.sh\" buat xtkj1 pra_p01 \"Sebelum praktik 1\"; fi\nif ada cek-host.sh; then echo \"== cek-host\"; bash \"$DIR/cek-host.sh\" || echo \"(cek-host: $? peringatan)\"; fi\necho \"== hapus\";     bash \"$DIR/keluaran/hapus-lab.sh\" YA-HAPUS | tail -n 1\necho \"== Lulus. $(wc -l < \"$PVE_PALSU/log.txt\") perintah Proxmox tercatat di $PVE_PALSU/log.txt\"\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-gen-tes",
+          "text": "node --test lulus untuk uji perencana dan uji generator."
+        },
+        {
+          "id": "lv-gen-kering",
+          "text": "uji-kering.sh lulus, dan putaran kedua buat-lab.sh mencetak LEWAT untuk 30 siswa."
+        },
+        {
+          "id": "lv-gen-tangkap",
+          "text": "Aku sudah melihat tiruan menolak opsi yang salah ketik."
+        },
+        {
+          "id": "lv-gen-host",
+          "text": "Di host ada 30 VM xtkj1 dan 30 pool, dan buat-lab.sh sudah kuhapus dari host."
+        },
+        {
+          "id": "lv-gen-sandi",
+          "text": "kredensial.csv tersimpan aman di luar Git dan tidak pernah disalin ke host."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "lv-snapshot-dan-backup",
+      "title": "Snapshot massal dan backup terjadwal 3-2-1",
+      "est_minutes": 60,
+      "body": "## Snapshot massal sebelum praktik berisiko\n\nPraktik minggu depan adalah firewall `nftables`. Separuh kelas pasti mengunci dirinya sendiri di luar VM. Daripada memperbaiki 15 VM satu per satu, potret semua VM sebelum praktik dimulai.\n\n`snapshot-kelas.sh` dari Bahan mencari semua VM bertag kelas (misalnya `xtkj1`) lewat API, lalu menjalankan `qm snapshot` untuk setiap VM. Template dilewati karena bukan VM siswa.\n\nSimpan skrip itu di folder proyek, lalu jalankan `bash uji-kering.sh` di laptop. Bagian `== snapshot` kini ikut diuji dan harus mencetak `buat: 30 VM, gagal 0`. Uji kering ini butuh `jq` di laptop juga (`sudo apt install jq` atau `brew install jq`). Setelah lulus, salin ke host dengan `scp snapshot-kelas.sh root@10.99.0.10:/root/lab/`. Di host, skrip ini butuh `jq`:\n\n```bash\napt install -y jq\ncd /root/lab\nbash snapshot-kelas.sh buat xtkj1 pra_p05 \"Sebelum praktik 5: nftables\"\nbash snapshot-kelas.sh daftar xtkj1 | head\n```\n\nSiswa yang terkunci cukup membuka **Snapshots > pra_p05 > Rollback** dari akunnya sendiri. Peran SiswaLab memang memberi hak itu.\n\n### Batasan ZFS: rollback hanya ke snapshot terbaru\n\nZFS hanya bisa rollback ke snapshot **paling baru**. Kalau VM punya `pra_p04` dan `pra_p05`, rollback ke `pra_p04` ditolak selama `pra_p05` masih ada. Karena itu, biasakan pola berikut: setelah praktik dinyatakan selesai, hapus snapshot lama sebelum membuat yang baru.\n\n```bash\nbash snapshot-kelas.sh hapus xtkj1 pra_p04\n```\n\nAda alasan kedua. Snapshot yang dibiarkan berminggu-minggu menahan blok lama di pool, sehingga `local-zfs` makin penuh walaupun siswa tidak menambah data.\n\nIngat juga: **snapshot bukan backup**. Snapshot tinggal di NVMe yang sama dengan VM.\n\n## Backup terjadwal: aturan 3-2-1\n\n| Salinan | Tempat | Media | Lokasi |\n| --- | --- | --- | --- |\n| 1 (asli) | local-zfs | NVMe | ruang server |\n| 2 | cadangan | HDD | ruang server |\n| 3 | nas-tu | NAS | gedung TU |\n\nTambahkan NAS sebagai storage NFS. Minta admin NAS mengekspor sebuah folder untuk IP `10.99.0.10` terlebih dahulu:\n\n```bash\npvesm add nfs nas-tu --server 10.99.0.20 --export /volume1/proxmox --content backup\npvesm status\n```\n\nSebelum membuat jadwal, uji satu backup dengan tangan:\n\n```bash\nvzdump 3001 --storage cadangan --mode snapshot --compress zstd\n```\n\nMode `snapshot` membiarkan VM tetap menyala. Karena template berisi `qemu-guest-agent`, Proxmox membekukan filesystem VM sejenak agar data konsisten. Lalu buat dua job mingguan lewat API:\n\n```bash\npvesh create /cluster/backup --schedule \"sat 13:00\" --storage cadangan --all 1 \\\n  --mode snapshot --compress zstd --prune-backups keep-last=2,keep-weekly=4 \\\n  --comment \"Mingguan ke HDD\"\npvesh create /cluster/backup --schedule \"sat 15:00\" --storage nas-tu --all 1 \\\n  --mode snapshot --compress zstd --prune-backups keep-weekly=4,keep-monthly=3 \\\n  --comment \"Mingguan ke NAS TU\"\npvesh get /cluster/backup\n```\n\nHasilnya sama dengan membuat job lewat **Datacenter > Backup > Add**, dan kedua job juga muncul di sana. Pilihannya:\n\n- **Sabtu siang**, saat tidak ada praktik. Backup 30 VM membebani disk, jadi jangan dijalankan di jam pelajaran.\n- `--all 1` mencadangkan semua tamu di host, termasuk template 9000. Backup VM siswa berisi disk utuh, jadi bisa di-restore tanpa template. Template tetap ikut dicadangkan supaya kelas baru bisa dibuat lagi kalau rpool hilang.\n- **Retensi berbeda per tempat.** HDD menyimpan 2 backup terakhir dan 4 mingguan. NAS menyimpan 4 mingguan dan 3 bulanan untuk sejarah yang lebih panjang.\n\nNotifikasi kegagalan backup dikirim ke email `root@pam` yang kamu isi saat instalasi. Periksa **Datacenter > Notifications**, lalu kirim email uji dengan tombol *Test*.\n",
+      "materials": [
+        {
+          "id": "lv-m-snapshot",
+          "kind": "kode",
+          "name": "snapshot-kelas.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# snapshot-kelas.sh - snapshot massal semua VM yang bertag kelas.\n#   bash snapshot-kelas.sh buat   xtkj1 pra_p03 \"Sebelum praktik 3: DNS\"\n#   bash snapshot-kelas.sh hapus  xtkj1 pra_p02\n#   bash snapshot-kelas.sh daftar xtkj1\n# Kode keluar = jumlah VM yang gagal.\nset -euo pipefail\nAKSI=${1:?buat, hapus, atau daftar}\nKELAS=${2:?tag kelas, misalnya xtkj1}\nNAMA=${3:-}\nKET=${4:-$NAMA}\nif [ \"$AKSI\" != daftar ] && ! [[ $NAMA =~ ^[a-zA-Z][a-zA-Z0-9_]{1,39}$ ]]; then\n  echo \"Nama snapshot: diawali huruf, lalu huruf/angka/_ (tanpa tanda -), maksimal 40\"; exit 1\nfi\n\nmapfile -t VMS < <(pvesh get /cluster/resources --type vm --output-format json | jq -r --arg k \"$KELAS\" \\\n  '.[] | select(.type == \"qemu\" and .template != 1 and .template != true and ((.tags // \"\") | split(\";\") | any(. == $k))) | .vmid' | sort -n)\n[ \"${#VMS[@]}\" -gt 0 ] || { echo \"Tidak ada VM bertag $KELAS\"; exit 1; }\n\ngagal=0\nfor id in \"${VMS[@]}\"; do\n  case $AKSI in\n    buat)   qm snapshot \"$id\" \"$NAMA\" --description \"$KET\" || gagal=$((gagal + 1)) ;;\n    hapus)  qm delsnapshot \"$id\" \"$NAMA\" || gagal=$((gagal + 1)) ;;\n    daftar) echo \"== $id\"; qm listsnapshot \"$id\" ;;\n    *)      echo \"Aksi tidak dikenal: $AKSI\"; exit 1 ;;\n  esac\ndone\necho \"$AKSI: ${#VMS[@]} VM, gagal $gagal\"\nexit \"$gagal\"\n"
+        },
+        {
+          "id": "lv-m-doc-vzdump",
+          "kind": "tautan",
+          "name": "Proxmox VE: backup dan retensi",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-vzdump.html#vzdump_retention"
+        },
+        {
+          "id": "lv-m-api",
+          "kind": "tautan",
+          "name": "Proxmox VE API viewer (/cluster/backup)",
+          "url": "https://pve.proxmox.com/pve-docs/api-viewer/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-snap-buat",
+          "text": "snapshot-kelas.sh membuat snapshot di semua VM xtkj1 dengan gagal 0."
+        },
+        {
+          "id": "lv-snap-zfs",
+          "text": "Aku tahu kenapa snapshot lama harus dihapus sebelum membuat yang baru di ZFS."
+        },
+        {
+          "id": "lv-bak-job",
+          "text": "pvesh get /cluster/backup menampilkan dua job Sabtu: ke cadangan dan ke nas-tu."
+        },
+        {
+          "id": "lv-bak-nas",
+          "text": "Storage nas-tu aktif dan satu backup manual VM 3001 berhasil."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "lv-uji-beban-izin-restore",
+      "title": "Uji beban, uji izin, dan uji restore",
+      "est_minutes": 90,
+      "body": "## Tiga uji sebelum serah terima\n\nHost yang belum pernah diuji dengan 30 VM menyala, dua akun siswa, dan satu restore belum siap dipakai. Kerjakan ketiga uji di bawah, lalu catat hasilnya di README.\n\n## 1. Uji beban: 30 VM menyala\n\nNyalakan semua VM siswa dengan jeda supaya disk tidak dibanjiri boot bersamaan:\n\n```bash\nfor id in $(seq 3001 3030); do qm start \"$id\"; sleep 10; done\n```\n\nSimpan `cek-host.sh` dari Bahan di folder proyek, lalu jalankan `bash uji-kering.sh` di laptop. Bagian `== cek-host` dengan data tiruan sengaja menampilkan satu `PERINGATAN` (storage `cadangan` terisi 84%) supaya kamu melihat bentuknya. Setelah lulus, salin skrip itu ke `/root/lab/` di host.\n\nTunggu lima menit setelah VM terakhir menyala, lalu jalankan di host:\n\n```bash\ncd /root/lab\nbash cek-host.sh\n```\n\nContoh keluaran yang sehat:\n\n```text\nOK          storage local terisi 4%\nOK          storage local-zfs terisi 12%\nOK          storage cadangan terisi 3%\nOK          storage nas-tu terisi 41%\nOK          ZFS: all pools are healthy\nOK          RAM host terpakai 63%\nOK          backup terakhir 0 hari lalu\nINFO        30 VM sedang menyala\n```\n\nSkrip membaca data lewat API (`pvesh get /nodes/<node>/storage`, `/status`, `/tasks`, dan `/cluster/resources`), ditambah `zpool status -x`. Setiap baris yang bukan OK dihitung sebagai PERINGATAN, dan kode keluarnya adalah jumlah peringatan. Batas 80% sama dengan aturan di perencana kapasitas.\n\nCatat angka RAM host di README. Bandingkan dengan perencana: VM yang menganggur memakai jauh di bawah 2 GiB, jadi RAM host seharusnya masih di bawah 80%. Bila sudah di atas 80% padahal VM menganggur, cek apakah agen dan ballooning berjalan di semua VM (`qm config 3001 | grep -E 'agent|balloon'`).\n\n## 2. Uji izin: dua siswa\n\nAmbil dua baris dari `kredensial.csv`, misalnya absen 1 dan 2. Buka dua jendela private di browser yang berbeda, lalu login sebagai `xtkj1-01` dan `xtkj1-02` (realm *Proxmox VE authentication server*). Periksa:\n\n- Setiap siswa hanya melihat VM-nya sendiri.\n- Konsol terbuka, dan login `siswa` dengan sandi VM dari kertasnya berhasil.\n- Di dalam VM, `hostname` mencetak nama VM (`xtkj1-01-andi`), dan `ip -4 addr` menunjukkan `10.30.0.x`.\n- Dari VM siswa, `ping -c 2 10.99.0.10` harus **gagal** (router menolak VLAN 30 ke 99), sedangkan `ping -c 2 deb.debian.org` berhasil.\n- Login sebagai `guru1`: semua VM siswa dan template terlihat, dan guru bisa mematikan VM siswa.\n\n## 3. Uji restore: backup yang terbukti\n\nBackup yang belum pernah di-restore belum bisa dipercaya. Buka konsol VM 3001, login sebagai `siswa` dengan sandi VM absen 1, lalu buat berkas penanda: `echo uji-restore > ~/bukti.txt`. Setelah itu backup VM tersebut dan pulihkan sebagai VM baru 8999:\n\n```bash\nvzdump 3001 --storage cadangan --mode snapshot --compress zstd\npvesm list cadangan --vmid 3001\nqmrestore \"$(pvesm path cadangan:backup/vzdump-qemu-3001-WAKTU.vma.zst)\" 8999 --storage local-zfs --unique 1\nqm set 8999 --net0 virtio,bridge=vmbr0,tag=30,link_down=1\nqm start 8999\nqm terminal 8999\n```\n\nGanti `WAKTU` dengan nama berkas persis dari keluaran `pvesm list`. Ada dua pengaman di sini:\n\n- `--unique 1` memberi MAC address baru.\n- `link_down=1` mencabut \"kabel\" NIC VM hasil restore. Hostname dan IP-nya masih sama dengan VM 3001, jadi VM ini tidak boleh ikut berebut IP di VLAN siswa.\n\nLogin di konsol, lalu pastikan `~/bukti.txt` ada dan isinya benar. Setelah itu hapus VM uji:\n\n```bash\nqm stop 8999\nqm destroy 8999 --purge 1\n```\n\nCatat tanggal, VM, dan lamanya restore di README. Ulangi setiap bulan dengan VM yang dipilih acak.\n",
+      "materials": [
+        {
+          "id": "lv-m-cek-host",
+          "kind": "kode",
+          "name": "cek-host.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# cek-host.sh - pemeriksaan harian host lab. Kode keluar = jumlah PERINGATAN.\n# Jalankan di host sebagai root: bash cek-host.sh\nset -uo pipefail\nNODE=$(hostname)\nBATAS=80          # persen isi storage dan RAM sebelum diberi peringatan\nUMUR_BACKUP=8     # hari; backup mingguan + 1 hari kelonggaran\nperingatan=0\nlapor() { printf '%-11s %s\\n' \"$1\" \"$2\"; [ \"$1\" = OK ] || peringatan=$((peringatan + 1)); }\n\nwhile read -r nama persen aktif; do\n  if [ \"$aktif\" != 1 ]; then lapor PERINGATAN \"storage $nama tidak aktif\"\n  elif [ \"$persen\" -ge \"$BATAS\" ]; then lapor PERINGATAN \"storage $nama terisi $persen%\"\n  else lapor OK \"storage $nama terisi $persen%\"; fi\ndone < <(pvesh get \"/nodes/$NODE/storage\" --enabled 1 --output-format json |\n  jq -r '.[] | \"\\(.storage) \\((.used_fraction // 0) * 100 | floor) \\(if .active == 1 or .active == true then 1 else 0 end)\"')\n\nz=$(zpool status -x)\nif [ \"$z\" = \"all pools are healthy\" ]; then lapor OK \"ZFS: $z\"; else lapor PERINGATAN \"ZFS: $z\"; fi\n\nread -r pakai total < <(pvesh get \"/nodes/$NODE/status\" --output-format json | jq -r '\"\\(.memory.used) \\(.memory.total)\"')\npersen=$((pakai * 100 / total))\nif [ \"$persen\" -ge \"$BATAS\" ]; then lapor PERINGATAN \"RAM host terpakai $persen%\"; else lapor OK \"RAM host terpakai $persen%\"; fi\n\nread -r status selesai < <(pvesh get \"/nodes/$NODE/tasks\" --typefilter vzdump --limit 1 --output-format json |\n  jq -r '.[0] // {} | \"\\(.status // \"BELUM-ADA\") \\(.endtime // 0)\"')\numur=$(( ($(date +%s) - selesai) / 86400 ))\nif [ \"$status\" = OK ] && [ \"$umur\" -le \"$UMUR_BACKUP\" ]; then lapor OK \"backup terakhir $umur hari lalu\"\nelse lapor PERINGATAN \"backup terakhir: status $status, $umur hari lalu\"; fi\n\njalan=$(pvesh get /cluster/resources --type vm --output-format json | jq '[.[] | select(.status == \"running\")] | length')\nprintf '%-11s %s\\n' INFO \"$jalan VM sedang menyala\"\nexit \"$peringatan\"\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-uji-beban",
+          "text": "30 VM menyala dan cek-host.sh tidak memberi PERINGATAN RAM. Angkanya kucatat."
+        },
+        {
+          "id": "lv-uji-izin",
+          "text": "Dua akun siswa hanya melihat VM masing-masing, dan VM siswa tidak bisa ping 10.99.0.10."
+        },
+        {
+          "id": "lv-uji-restore",
+          "text": "VM 8999 hasil restore berisi bukti.txt, lalu sudah kuhapus."
+        },
+        {
+          "id": "lv-uji-catat",
+          "text": "Tanggal dan hasil ketiga uji sudah tercatat di README."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "lv-firewall-dan-hari-pertama",
+      "title": "Firewall host, cek harian, dan hari pertama kelas",
+      "est_minutes": 60,
+      "body": "## Firewall host\n\nRouter sudah memisahkan VLAN. Firewall Proxmox menambah lapisan kedua di host itu sendiri: kalau suatu hari aturan router berubah, port SSH host tetap tertutup untuk PC lab.\n\nFirewall Datacenter **mati secara bawaan**. Begitu diaktifkan dengan `policy_in: DROP`, semua koneksi masuk ditolak, **kecuali** dari *management hosts*. Itu mencakup jaringan lokal host (alias `local_network`, di sini `10.99.0.0/24`) ke port 8006 dan 22. Pastikan dulu Proxmox mendeteksi jaringan yang benar:\n\n```bash\npve-firewall localnet\n```\n\nBaris `using detected local_network` harus `10.99.0.0/24`. Kalau PC admin-mu berada di luar subnet itu, **jangan lanjut**. Kamu akan terkunci di luar.\n\nTulis `/etc/pve/firewall/cluster.fw` dari Bahan. Satu-satunya aturan tambahan mengizinkan PC lab (VLAN 20) membuka port 8006:\n\n```bash\nnano /etc/pve/firewall/cluster.fw\npve-firewall compile | head -n 40\npve-firewall status\n```\n\n`pve-firewall compile` mencetak aturan iptables hasil terjemahan tanpa menerapkannya. Cari baris berisi `10.20.0.0/24` dan `8006`, dan pastikan tidak ada pesan galat. `pve-firewall status` harus menunjukkan firewall *enabled/running*. Lalu uji dari dua sisi:\n\n- Dari PC lab: `https://10.99.0.10:8006` terbuka dan konsol VM berjalan. Namun `ssh root@10.99.0.10` harus *timeout*.\n- Dari PC admin: web dan SSH tetap berjalan.\n\nKalau ternyata terkunci, masuk dari konsol fisik server lalu jalankan `pve-firewall stop`, perbaiki berkasnya, dan aktifkan lagi.\n\n## Akun admin dengan 2FA\n\nSiapa pun yang menguasai `root@pam` menguasai 30 VM siswa dan semua backup-nya. Aktifkan **TOTP** untuk `root@pam` dan `guru1@pve` di **Datacenter > Permissions > Two Factor > Add > TOTP**, lalu pindai kodenya dengan aplikasi authenticator. Simpan *recovery key* di tempat yang sama dengan sandi root.\n\n## Cek otomatis setiap pagi\n\n`cek-host.sh` sudah ada di `/root/lab/` sejak langkah uji. Salin juga `cek-host.cron` dari Bahan (`scp cek-host.cron root@10.99.0.10:/root/lab/`), lalu pasang jadwalnya di host:\n\n```bash\nchmod +x /root/lab/cek-host.sh\ncp /root/lab/cek-host.cron /etc/cron.d/cek-host\n```\n\nBaris `PATH=` di berkas cron itu penting. Cron berjalan dengan PATH yang sangat pendek, sehingga `zpool` di `/usr/sbin` tidak akan ditemukan tanpanya. Besok pagi, baca `/var/log/cek-host.log`.\n\n## Hari pertama di kelas\n\n1. Cetak `kredensial.csv` menjadi 30 kertas kecil, satu per siswa: login web, sandi web, login VM, dan sandi VM.\n2. Tunjukkan alur di proyektor: buka `https://10.99.0.10:8006`, pilih realm *Proxmox VE authentication server*, **Start**, lalu **Console**.\n3. Minta siswa mengganti sandi web lewat menu nama akun di kanan atas > **Password**, dan sandi VM lewat perintah `passwd` di dalam VM.\n4. Jelaskan aturan main: snapshot sebelum eksperimen, matikan VM (**Shutdown**, bukan Stop) setelah pelajaran, dan VM yang dibiarkan menyala semalaman akan dimatikan guru.\n\nSiswa yang lupa sandi web direset oleh admin (`root@pam`) di **Datacenter > Permissions > Users > Password**. Guru tidak punya hak mengubah akun, dan memang sebaiknya begitu.\n",
+      "materials": [
+        {
+          "id": "lv-m-cluster-fw",
+          "kind": "kode",
+          "name": "/etc/pve/firewall/cluster.fw",
+          "lang": "text",
+          "content": "[OPTIONS]\nenable: 1\npolicy_in: DROP\n\n[RULES]\n# PC lab (VLAN 20) hanya boleh membuka web dan konsol Proxmox di 8006.\n# Jaringan manajemen 10.99.0.0/24 sudah diizinkan otomatis (alias local_network).\nIN ACCEPT -source 10.20.0.0/24 -p tcp -dport 8006 -log nolog\n"
+        },
+        {
+          "id": "lv-m-cron",
+          "kind": "kode",
+          "name": "/etc/cron.d/cek-host",
+          "lang": "text",
+          "content": "# /etc/cron.d/cek-host - cek host setiap hari sekolah pukul 06.30, sebelum jam pertama.\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\n30 6 * * 1-5 root /root/lab/cek-host.sh > /var/log/cek-host.log 2>&1\n"
+        },
+        {
+          "id": "lv-m-doc-firewall",
+          "kind": "tautan",
+          "name": "Proxmox VE: firewall",
+          "url": "https://pve.proxmox.com/pve-docs/chapter-pve-firewall.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-dep-fw",
+          "text": "Dari PC lab hanya 8006 yang terbuka, SSH timeout. Dari PC admin web dan SSH tetap jalan."
+        },
+        {
+          "id": "lv-dep-2fa",
+          "text": "root@pam dan guru1@pve memakai TOTP."
+        },
+        {
+          "id": "lv-dep-cron",
+          "text": "/var/log/cek-host.log terisi oleh jadwal pagi."
+        },
+        {
+          "id": "lv-dep-kelas",
+          "text": "Kertas kredensial siap dibagikan dan alur login sudah kucoba dari PC lab."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "lv-readme-dan-kirim",
+      "title": "README serah terima dan kirim hasil",
+      "est_minutes": 45,
+      "body": "## Untuk admin berikutnya\n\nTahun depan Bu Ratna mungkin dibantu teknisi lain, atau kamu sendiri sudah lulus. README adalah satu-satunya pegangan untuk membuat kelas baru, menghapus kelas lama, dan memulihkan VM yang rusak.\n\n## Susunan repositori\n\n```text\nlab-proxmox/\n  README.md  .gitignore\n  brief.md  keputusan.md  rencana.md\n  lab.json  rencana-kapasitas.mjs  rencana-kapasitas.test.mjs\n  siswa-contoh.csv  buat-skrip-lab.mjs  buat-skrip-lab.test.mjs\n  pve-palsu.mjs  uji-kering.sh\n  siapkan-izin.sh  snapshot-kelas.sh  cek-host.sh\n  host/\n    interfaces  proxmox.sources  cluster.fw  cek-host.cron\n  bukti/         <- tangkapan layar uji izin, cek-host, restore\n```\n\nGanti nama `siswa.csv` fiktif menjadi `siswa-contoh.csv`. Daftar siswa **asli** berisi nama anak di bawah umur, jadi tidak boleh masuk repositori, apalagi repositori publik. `.gitignore` di Bahan menolak semua `siswa*.csv` kecuali contoh, dan menolak folder `keluaran/` yang berisi sandi.\n\nSebelum commit pertama, buktikan bahwa berkas rahasia memang diabaikan:\n\n```bash\ngit init\ngit check-ignore -v keluaran/kredensial.csv siswa.csv\ngit status --short\n```\n\n`git check-ignore` harus menyebut kedua berkas beserta baris `.gitignore` yang menolaknya. `git status` tidak boleh menampilkan `keluaran/` atau `siswa.csv`.\n\n## README\n\nPakai template `README.md` dari Bahan, lalu lengkapi dengan angka nyata dari host:\n\n- Keluaran `node rencana-kapasitas.mjs lab.json`, ditambah RAM host saat uji beban 30 VM.\n- Tabel pekerjaan rutin: snapshot sebelum praktik, membaca hasil backup setiap Senin, update bulanan dengan `apt full-upgrade` di luar jam praktik, dan uji restore bulanan.\n- Cara membuat kelas baru: `node buat-skrip-lab.mjs siswa-baru.csv --kelas xtkj2 --basis 3100`. Basis berbeda membuat VMID kelas tidak bertabrakan.\n- Hasil tiga uji beserta tanggalnya.\n- Daftar akun **tanpa** sandi.\n\n## Kirim hasilmu\n\nPush ke GitHub, lalu tempel tautan repositori di kolom pengumpulan di halaman ringkasan proyek ini. Kalau kamu merekam video singkat (maksimal 5 menit) yang menunjukkan siswa login, snapshot, dan rollback, sertakan tautannya di README.\n",
+      "materials": [
+        {
+          "id": "lv-m-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Lab Virtualisasi TKJ - SMK Karya Bangsa (fiktif)\n\nSatu host Proxmox VE 9.3 (pve-lab.sekolah.test, 10.99.0.10) yang memberi\nsetiap siswa X TKJ 1 satu VM Debian 13 pribadi, dibuka lewat browser.\n\n## Ringkasan\n| Hal | Nilai |\n| --- | --- |\n| Host | 16 core / 32 thread, RAM 64 GB, 2 x NVMe 1 TB (ZFS mirror), HDD 4 TB |\n| Web | https://10.99.0.10:8006 (dari VLAN 20 dan 99 saja) |\n| Jaringan | vmbr0 VLAN-aware: 99 manajemen (vmbr0.99), 30 VM siswa |\n| Template | VM 9000 tpl-debian13 (cloud-init, qemu-guest-agent) |\n| VM siswa | 3001-3030, linked clone, 2 vCPU, RAM 1-2 GiB (balloon), disk 12 GiB |\n| Akses | akun xtkj1-NN@pve, pool xtkj1-NN, peran SiswaLab; grup guru-tkj PVEVMAdmin per pool |\n| Backup | Sabtu 13.00 ke cadangan (HDD), Sabtu 15.00 ke nas-tu (gedung TU) |\n\n## Kapasitas (rencana-kapasitas.mjs)\nTempel keluaran `node rencana-kapasitas.mjs lab.json` di sini, ditambah angka nyata\ndari uji beban: RAM host saat 30 VM menyala, dan pemakaian local-zfs.\n\n## Pekerjaan rutin\n| Kapan | Apa | Perintah |\n| --- | --- | --- |\n| Setiap pagi (otomatis) | Cek host | /var/log/cek-host.log |\n| Sebelum praktik berisiko | Snapshot massal | bash snapshot-kelas.sh buat xtkj1 pra_pNN \"...\" |\n| Setelah praktik aman | Hapus snapshot lama | bash snapshot-kelas.sh hapus xtkj1 pra_pNN |\n| Setiap Senin | Baca hasil backup Sabtu | Datacenter > Backup, email notifikasi |\n| Setiap bulan | Uji restore satu VM acak | lihat bagian Uji restore |\n| Setiap bulan, di luar jam praktik | Update host | apt update && apt full-upgrade, reboot bila kernel baru |\n| Akhir semester | Backup akhir lalu hapus kelas | bash keluaran/hapus-lab.sh YA-HAPUS |\n| Awal semester | Kelas baru | node buat-skrip-lab.mjs siswa-baru.csv --kelas xtkj2 --basis 3100 |\n\n## Uji restore\n1. pvesm list cadangan --vmid <vmid>\n2. qmrestore \"$(pvesm path cadangan:backup/<berkas>)\" 8999 --storage local-zfs --unique 1\n3. qm set 8999 --net0 virtio,bridge=vmbr0,tag=30,link_down=1 (jangan berebut IP dengan aslinya)\n4. qm start 8999, periksa isinya lewat qm terminal 8999\n5. qm stop 8999 && qm destroy 8999 --purge 1\n\n## Hasil uji\n- [ ] uji-kering.sh lulus di laptop\n- [ ] Siswa xtkj1-01 hanya melihat VM 3001\n- [ ] 30 VM menyala bersamaan, RAM host ... %\n- [ ] Restore VM ... berhasil pada tanggal ...\n\n## Akun\n| Akun | Realm | Untuk |\n| --- | --- | --- |\n| root | pam | admin host (2FA TOTP aktif) |\n| guru1 | pve | guru TKJ |\n| xtkj1-01 ... xtkj1-30 | pve | siswa |\n\nSandi tidak disimpan di repositori ini. kredensial.csv hanya ada di laptop admin,\ndi luar folder Git, sampai akhir semester (generator memakainya ulang untuk siswa pindahan).\nHost tidak menyimpan daftar sandi: buat-lab.sh dihapus dengan shred setelah dijalankan.\n"
+        },
+        {
+          "id": "lv-m-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "gitignore",
+          "content": "# Berisi sandi siswa: jangan pernah masuk Git\nkeluaran/\nkredensial*.csv\n# Daftar siswa asli berisi data pribadi anak; hanya contoh fiktif yang boleh masuk\nsiswa*.csv\n!siswa-contoh.csv\n*.qcow2\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "lv-dok-rahasia",
+          "text": "git check-ignore membuktikan keluaran/ dan siswa.csv asli tidak ikut ke Git."
+        },
+        {
+          "id": "lv-dok-readme",
+          "text": "README-ku berisi angka kapasitas nyata, pekerjaan rutin, cara membuat kelas baru, dan hasil uji."
+        },
+        {
+          "id": "lv-dok-kirim",
+          "text": "Tautan repositori sudah kukirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,539 @@
+{
+  "slug": "pbx-kantor-asterisk",
+  "title": "PBX Kantor dengan Asterisk",
+  "summary": "Ganti PABX analog kantor 15 staf dengan IP-PBX Asterisk 22 LTS di Debian 13: akun PJSIP dibuat otomatis dari daftar staf dengan sandi acak, ring group, menu IVR tekan 1, voicemail, softphone di PC dan HP, rencana bandwidth dan QoS, firewall nftables dan fail2ban, lalu uji dengan skrip dan serah terima ke staf IT.",
+  "level": "lanjut",
+  "est_hours": 13,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "pb-pabx-tua-tirta-kencana",
+      "title": "Baca permintaan kantor",
+      "est_minutes": 20,
+      "body": "## PABX tua yang sudah menyerah\n\nKlienmu kali ini Bu Ani, manajer kantor **PT Tirta Kencana** (fiktif), distributor air minum di Bandung. Kantornya punya 15 staf dan satu gudang di belakang. Teleponnya masih **PABX analog** 8 port berumur 12 tahun: dua port mati, suku cadangnya sudah tidak dijual, dan staf baru tidak kebagian pesawat. Kalau ada pelanggan menelepon saat semua orang sibuk, teleponnya hilang begitu saja.\n\nBu Ani ingin sentral telepon baru yang murah: satu PC bekas sebagai server, dan staf menelepon lewat **softphone** di PC atau HP. Itulah pekerjaan sebuah **IP-PBX**, dan proyek ini membangunnya dengan **Asterisk** di Debian 13.\n\nProyek ini melanjutkan kelas **VoIP & Telekomunikasi**. Di kelas kamu belajar SIP, RTP, codec, bandwidth, QoS, dialplan, dan keamanan satu per satu. Di sini kamu merangkainya menjadi PBX yang benar-benar bisa dipakai kantor: akun dibuat otomatis dari daftar staf, ada ring group, menu suara, voicemail, firewall, uji, dan catatan serah terima.\n\n## Yang diminta\n\nBaca `brief.md` di Bahan. Ringkasnya:\n\n1. Setiap staf punya **nomor 3 digit** dan bisa dipakai dari softphone di PC atau HP.\n2. **Ring group**: penjualan, keuangan, dan gudang. Semua anggota berdering bersamaan.\n3. **Menu suara (IVR)**: \"tekan 1 penjualan, 2 keuangan, 3 gudang, 0 resepsionis\".\n4. **Voicemail** untuk tiap staf dan tiap grup.\n5. **Aman** dari pembobolan akun dan tagihan telepon liar.\n6. **Dokumen serah terima** untuk Teguh, staf IT kantor.\n\n## Batas proyek\n\nSambungan ke operator (SIP trunk), telepon IP fisik, dan VLAN suara masuk **fase 2**. Tanpa trunk, PBX ini hanya melayani panggilan di dalam kantor. Itu justru cara yang aman untuk memulai: kamu memastikan semuanya benar dulu sebelum PBX bisa menelepon ke luar dan menimbulkan tagihan.\n\n## Yang kamu kerjakan\n\n1. Buat folder proyek `pbx-kantor/` di laptopmu, lalu simpan `brief.md` di sana.\n2. Tandai bagian **di luar lingkup**, supaya kamu tidak tergoda mengerjakannya sekarang.\n3. Tulis tiga pertanyaan untuk Bu Ani, misalnya: siapa yang menjawab telepon saat resepsionis istirahat, atau berapa lama pesan suara harus disimpan.\n",
+      "materials": [
+        {
+          "id": "pb-m-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief: PBX baru PT Tirta Kencana\n\nKlien     : PT Tirta Kencana (fiktif), distributor air minum, Bandung\nKontak    : Bu Ani, manajer kantor\nPengguna  : 15 staf di satu lantai, plus gudang di belakang\nSekarang  : PABX analog 8 port, 1 line PSTN, telepon meja kabel telepon\n\n## Masalah\n- PABX sudah 12 tahun, dua port mati, suku cadang tidak ada.\n- Staf baru tidak kebagian telepon. Gudang harus berteriak ke kantor.\n- Tidak ada voicemail: telepon pelanggan yang tidak diangkat hilang begitu saja.\n\n## Yang diminta\n1. Setiap staf punya nomor sendiri (3 digit), dipakai lewat softphone di PC\n   atau di HP lewat Wi-Fi kantor.\n2. Nomor grup: penjualan, keuangan, gudang. Semua anggota grup berdering bersamaan.\n3. Menu suara: \"tekan 1 penjualan, 2 keuangan, 3 gudang, 0 resepsionis\".\n   Untuk sekarang dicoba dari dalam; nanti dipasang di line masuk.\n4. Voicemail untuk tiap staf dan tiap grup.\n5. Aman: pernah dengar kantor lain kena tagihan telepon puluhan juta.\n6. Ada catatan serah terima untuk staf IT (Teguh).\n\n## Di luar lingkup (fase 2)\n- Sambungan ke operator (SIP trunk) dan nomor telepon publik.\n- Telepon IP fisik, VLAN suara, dan PoE.\n- Rekaman semua panggilan, laporan CDR, antrean panggilan (queue).\n\n## Anggaran dan waktu\n- Server: PC bekas (4 GB RAM, SSD 120 GB) dengan Debian 13.\n- Softphone gratis. Headset USB dibeli terpisah.\n- Pindah dari PABX lama dalam satu akhir pekan.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-brief-enam",
+          "text": "Aku bisa menyebut enam kebutuhan Bu Ani tanpa melihat brief."
+        },
+        {
+          "id": "pb-brief-lingkup",
+          "text": "Aku tahu kenapa SIP trunk sengaja ditunda ke fase 2."
+        },
+        {
+          "id": "pb-brief-tanya",
+          "text": "Tiga pertanyaan untuk klien sudah kutulis di brief.md."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "pb-rencana-nomor-dan-alur",
+      "title": "Rencana nomor dan alur panggilan",
+      "est_minutes": 35,
+      "body": "## Nomor dulu, konfigurasi kemudian\n\nSebelum menyentuh server, putuskan **nomor apa melakukan apa**. Rencana penomoran yang rapi membuat dialplan pendek: satu pola `_1XX` melayani semua staf, satu pola `_60[1-9]` melayani semua grup.\n\nAturan yang dipakai di `rencana-nomor.md`:\n\n- **1XX untuk orang.** 101 resepsionis, 102-115 staf, 116-199 cadangan. Staf baru tidak perlu mengubah dialplan.\n- **60X untuk grup.** Mudah diingat dan tidak bertabrakan dengan nomor staf.\n- **700 untuk IVR.** Sekarang dipanggil dari dalam untuk uji. Di fase 2, panggilan masuk dari trunk diarahkan ke sini.\n- **Kode bintang untuk layanan**: `*97` pesan sendiri, `*98` pesan grup, `*43` uji gema, `*77` rekam salam IVR.\n\n## Alur yang akan kamu bangun\n\n![Alur panggilan di dialplan: nomor staf, ring group, dan IVR. Perhatikan semua jalan yang tidak dijawab berakhir di voicemail atau resepsionis, tidak ada panggilan yang hilang.](/studio/pbx-kantor-asterisk/alur-dialplan.svg)\n\nIngat dari kelas: `Dial()` selesai dengan variabel `${DIALSTATUS}`. Nilai `BUSY` berarti tujuan sedang bicara, sedangkan `NOANSWER` berarti tidak diangkat. Kamu memakai keduanya untuk memilih salam voicemail \"sibuk\" atau \"tidak ada\".\n\n## Yang sengaja tidak ada\n\nKeamanan dimulai dari rencana. Tidak ada pola `_0X.` (nomor luar) atau `_00X.` (internasional) di dialplan, karena belum ada trunk. Telepon yang dibobol pun tidak bisa menelepon ke mana-mana selain extension kantor. Ketika trunk dipasang nanti, panggilan keluar diberi context sendiri dan hanya diberikan ke akun yang perlu.\n\n## Yang kamu kerjakan\n\n1. Salin `rencana-nomor.md` ke folder proyek.\n2. Cocokkan dengan `brief.md`: semua kebutuhan harus punya nomor atau alur.\n3. Tulis jawabanmu sendiri: apa yang terjadi bila penelepon IVR menekan 9? Bila diam saja? Bila 601 tidak ada yang mengangkat? Di langkah uji kamu akan membuktikan jawaban ini.\n",
+      "materials": [
+        {
+          "id": "pb-m-rencana-nomor",
+          "kind": "kode",
+          "name": "rencana-nomor.md",
+          "lang": "markdown",
+          "content": "# Rencana penomoran\n\n| Nomor | Fungsi | Catatan |\n| --- | --- | --- |\n| 101 | Resepsionis (Rina) | Tujuan tekan 0 dan bila IVR tidak dijawab |\n| 102-115 | Staf | Dari staf.csv, satu nomor satu orang |\n| 116-199 | Cadangan | Staf baru cukup ditambah di staf.csv |\n| 601 | Grup penjualan | 102, 103, 104, 105 |\n| 602 | Grup keuangan | 106, 107, 108 |\n| 603 | Grup gudang | 109, 110, 111 |\n| 700 | Menu IVR | Nanti tujuan line masuk |\n| *97 | Kotak suara sendiri | Minta PIN |\n| *98 | Kotak suara lain (grup) | Minta nomor kotak dan PIN |\n| *43 | Uji gema | Dengar suaramu sendiri |\n| *77 | Rekam salam IVR | Hanya dari 101 |\n\n## Alur panggilan\n- Ke staf: berdering 20 detik. Tidak diangkat: voicemail salam \"tidak ada\".\n  Sedang bicara: voicemail salam \"sibuk\".\n- Ke grup: semua anggota berdering 25 detik, lalu voicemail grup.\n- IVR: salam diputar, tunggu 5 detik. Tombol salah: ulangi (maksimal 3 kali),\n  lalu ke resepsionis. Diam saja: ke resepsionis.\n\n## Yang sengaja TIDAK ada\n- Pola 0X. dan 00X. (nomor luar dan internasional): belum ada trunk.\n- Context default/public berisi extension.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-ide-pola",
+          "text": "Aku tahu kenapa nomor staf dibuat 1XX dan grup 60X: satu pola dialplan untuk tiap kelompok."
+        },
+        {
+          "id": "pb-ide-alur",
+          "text": "Aku bisa menjelaskan nasib panggilan yang tidak diangkat, sibuk, dan salah tombol di IVR."
+        },
+        {
+          "id": "pb-ide-luar",
+          "text": "Aku tahu kenapa pola 0X. dan 00X. sengaja tidak ada di dialplan."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pb-pasang-asterisk-22",
+      "title": "Pasang Asterisk 22 LTS di Debian 13",
+      "est_minutes": 100,
+      "body": "## Kenapa tidak `apt install asterisk`\n\nCoba dulu di Debian 13 (trixie):\n\n```bash\napt policy asterisk\n```\n\nHasilnya `Candidate: (none)`. Asterisk **tidak ada di repositori Debian 13**: paketnya hanya ada di *unstable* (sid), dan tidak lolos ke rilis stabil. Mencampur repositori sid ke server kantor adalah resep server yang rusak saat update. Cara resmi yang dipakai proyek Asterisk sendiri adalah **memasang dari kode sumber**, dan itu yang kamu lakukan.\n\n## Versi mana\n\nAsterisk punya rilis **LTS** (didukung lama) dan *standard*. Proyek ini memakai **Asterisk 22 LTS** (22.12.0): perbaikan bug sampai Oktober 2028 dan perbaikan keamanan sampai Oktober 2029. Asterisk 24 LTS baru saja rilis pada November 2026. Langkahnya sama persis, tetapi untuk kantor klien, versi LTS yang sudah matang lebih aman. Seperti di kelas, `chan_sip` sudah tidak ada sejak Asterisk 21, jadi semua akun memakai **PJSIP**.\n\n## Siapkan VM\n\nBuat VM Debian 13 tanpa desktop: 2 vCPU, RAM 2 GB (kompilasi butuh RAM; setelah jadi, 1 GB cukup), disk 16 GB. Pilih jaringan **Bridged Adapter** di VirtualBox (atau bridge `vmbr0` di Proxmox), supaya HP di Wi-Fi rumahmu bisa menjangkau PBX.\n\nBeri VM IP statis. Proyek ini memakai LAN kantor `192.168.30.0/24` dengan PBX di `192.168.30.5`. Kalau LAN rumahmu berbeda, misalnya `192.168.1.0/24`, pakai alamatmu sendiri dan ingat untuk mengganti `192.168.30` di `pjsip.conf` dan `nftables.conf` nanti.\n\n## Unduh, periksa, kompilasi\n\nSemua perintah dijalankan sebagai root (`su -` atau `sudo -i`):\n\n```bash\napt update\napt install -y build-essential wget ca-certificates libsystemd-dev\ncd /usr/local/src\nwget https://github.com/asterisk/asterisk/releases/download/22.12.0/asterisk-22.12.0.tar.gz\nwget https://github.com/asterisk/asterisk/releases/download/22.12.0/asterisk-22.12.0.sha256\nsha256sum -c asterisk-22.12.0.sha256\n```\n\nBaris terakhir harus mencetak `asterisk-22.12.0.tar.gz: OK`. Berkas yang sama juga ada di `downloads.asterisk.org`; GitHub dipakai karena biasanya lebih cepat dari Indonesia.\n\n```bash\ntar xzf asterisk-22.12.0.tar.gz\ncd asterisk-22.12.0\ncontrib/scripts/install_prereq install\n./configure\nmake menuselect.makeopts\nmake -j2\nmake install\nmake samples\nmake install-logrotate\nldconfig\n```\n\n| Perintah | Gunanya |\n| --- | --- |\n| `libsystemd-dev` | Supaya Asterisk bisa memberi tahu systemd bahwa ia sudah siap (unit `Type=notify`); `install_prereq` tidak memasangnya |\n| `install_prereq install` | Memasang semua pustaka yang dibutuhkan lewat apt |\n| `./configure` | Memeriksa sistem; akhirnya mencetak logo Asterisk |\n| `make menuselect.makeopts` | Memilih modul bawaan: PJSIP, voicemail, dan suara bahasa Inggris |\n| `make -j2` | Kompilasi, 20-40 menit di VM 2 vCPU |\n| `make install` | Memasang program dan mengunduh berkas suara |\n| `make samples` | Menyalin contoh konfigurasi ke `/etc/asterisk` |\n| `make install-logrotate` | Merotasi log di `/var/log/asterisk` supaya disk tidak penuh |\n\n`make samples` sengaja dipakai: contoh `rtp.conf`-nya mengatur RTP di port **10000-20000** (`rtpstart`/`rtpend`), sama dengan aturan firewall nanti. Tanpa berkas itu, bawaan programnya 5000-31000. Tiga berkas utama (`pjsip.conf`, `extensions.conf`, `voicemail.conf`) akan kamu ganti seluruhnya.\n\n## Layanan systemd, bukan root\n\nAsterisk yang dibobol tidak boleh langsung memegang root. Buat user khusus, lalu pasang unit systemd resmi yang ada di kode sumber (`contrib/systemd/asterisk.service`). Unit itu sudah berisi `User=asterisk`. Satu baris perlu diaktifkan: `RuntimeDirectory=asterisk`, supaya systemd membuat `/run/asterisk` (tempat soket kontrol untuk `asterisk -rx`) setiap boot, karena `/run` dikosongkan saat reboot.\n\n```bash\nadduser --system --group --home /var/lib/asterisk --no-create-home asterisk\nchown -R asterisk:asterisk /etc/asterisk /var/lib/asterisk /var/log/asterisk /var/spool/asterisk\ninstall -m 644 contrib/systemd/asterisk.service /etc/systemd/system/asterisk.service\nsed -i 's/^#RuntimeDirectory=asterisk/RuntimeDirectory=asterisk/' /etc/systemd/system/asterisk.service\nsystemctl daemon-reload\nsystemctl enable --now asterisk\nasterisk -rx \"core show version\"\nps -o user=,cmd= -C asterisk\n```\n\n`core show version` harus mencetak `Asterisk 22.12.0`, dan `ps` harus menunjukkan `asterisk /usr/sbin/asterisk -mqf ...`, bukan `root`. Tutorial lama memakai `make config`, yang di Debian memasang skrip SysV `/etc/init.d/asterisk`. Proyek ini memakai unit systemd asli karena dukungan skrip SysV di systemd sudah usang.\n\nAmbil snapshot VM bernama `asterisk-terpasang`. Kalau konfigurasi nanti kacau, kamu kembali ke sini tanpa kompilasi ulang.\n",
+      "materials": [
+        {
+          "id": "pb-m-kelas",
+          "kind": "tautan",
+          "name": "Kelas VoIP & Telekomunikasi di Ruang Materi",
+          "url": "/belajar/voip-dan-telekomunikasi"
+        },
+        {
+          "id": "pb-m-rilis",
+          "kind": "tautan",
+          "name": "Asterisk 22.12.0 di GitHub (tarball dan sha256)",
+          "url": "https://github.com/asterisk/asterisk/releases/tag/22.12.0"
+        },
+        {
+          "id": "pb-m-doc-source",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: memasang dari kode sumber",
+          "url": "https://docs.asterisk.org/Getting-Started/Installing-Asterisk/Installing-Asterisk-From-Source/"
+        },
+        {
+          "id": "pb-m-doc-versi",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: jadwal dukungan versi",
+          "url": "https://docs.asterisk.org/About-the-Project/Asterisk-Versions/"
+        },
+        {
+          "id": "pb-m-debian",
+          "kind": "tautan",
+          "name": "Debian: status paket asterisk",
+          "url": "https://tracker.debian.org/pkg/asterisk"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-tek-apt",
+          "text": "apt policy asterisk di Debian 13-ku memang menunjukkan Candidate: (none)."
+        },
+        {
+          "id": "pb-tek-sha",
+          "text": "sha256sum -c mencetak OK sebelum aku mengekstrak tarball."
+        },
+        {
+          "id": "pb-tek-versi",
+          "text": "core show version menampilkan Asterisk 22.12.0."
+        },
+        {
+          "id": "pb-tek-user",
+          "text": "ps menunjukkan proses asterisk berjalan sebagai user asterisk, bukan root."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "pb-topologi-bandwidth-qos",
+      "title": "Topologi, bandwidth, dan QoS",
+      "est_minutes": 60,
+      "body": "## Gambar jaringannya\n\n![Topologi kantor: semua telepon dan PBX ada di satu LAN. Perhatikan suara (RTP) juga lewat PBX karena direct_media=no, dan tidak ada port yang dibuka ke internet.](/studio/pbx-kantor-asterisk/topologi-kantor.svg)\n\nKantor ini kecil: satu router ke internet, satu switch, Wi-Fi kantor, dan satu server. PC staf memakai MicroSIP atau Zoiper, HP staf memakai Linphone lewat Wi-Fi. Isi `rencana-jaringan.md` dari Bahan dengan alamat jaringanmu.\n\n## Hitung bandwidth dengan alat sendiri\n\nKamu sudah menghitung bandwidth dengan tangan di kelas. Sekarang buat alatnya: `hitung-bandwidth.py` memakai asumsi yang sama persis dengan kelas: 40 byte IP/UDP/RTP, 18 byte Ethernet (header 14 + FCS 4), 4 byte tambahan untuk tag VLAN, dan bandwidth **per arah**. Alat ini hanya butuh Python 3 tanpa pustaka tambahan, jadi bisa dijalankan di laptop atau di server (`apt install -y python3`). Jalankan dulu uji bawaannya:\n\n```bash\npython3 hitung-bandwidth.py --uji\n```\n\nHarus mencetak `uji lulus`. Uji itu memeriksa angka kelas: G.711 87,2 kbps, G.729 31,2 kbps, ptime 10 ms 110,4 kbps, dan seterusnya. Lalu hitung kebutuhan kantor:\n\n```bash\npython3 hitung-bandwidth.py --codec g722 --panggilan 16\npython3 hitung-bandwidth.py --codec g711 --panggilan 4 --link 10000 --porsi 30\n```\n\nKenapa 16? Lima belas staf paling banyak membuat 7 panggilan berpasangan, plus satu orang di IVR atau voicemail: 8 panggilan. Karena `direct_media=no`, setiap panggilan punya **dua kaki** di PBX (penelepon ke PBX dan PBX ke tujuan), jadi kartu jaringan server membawa 16 aliran. Hasilnya 1.395,2 kbps per arah, kecil untuk LAN 100 Mbps.\n\nBaris kedua menyiapkan fase 2: 4 line SIP trunk G.711 lewat upload ISP 10 Mbps, dengan suara dibatasi 30%. G.722 tidak dipakai untuk trunk karena operator umumnya hanya menerima G.711.\n\nOpus tidak ada di daftar codec PBX ini. Modul `codec_opus` untuk Asterisk adalah unduhan biner terpisah dari Sangoma, jadi kantor ini memakai G.722 (wideband) dan G.711 yang sudah ada di Asterisk. Angka Opus di kalkulator (32 kbps) hanya asumsi, karena bitrate-nya berubah-ubah.\n\n## QoS: tandai dari sumbernya\n\nLAN kantor longgar, tetapi Wi-Fi dan upload internet tidak. Suara harus ditandai supaya router dan AP yang mendukung WMM/DSCP mendahulukannya:\n\n| Lalu lintas | DSCP | Byte ToS di Wireshark | Opsi di `pjsip.conf` |\n| --- | --- | --- | --- |\n| Suara RTP | EF (46) | 0xB8 | `tos_audio=ef` di endpoint |\n| Signaling SIP | CS3 (24) | 0x60 | `tos=cs3` di transport |\n\nSeperti dibahas di kelas, banyak vendor menandai SIP dengan CS3, sedangkan RFC 4594 menyarankan CS5. Pilih satu dan pakai di seluruh jaringan; proyek ini memakai CS3. Di langkah uji kamu membuktikan tanda ini benar-benar ada di paket.\n",
+      "materials": [
+        {
+          "id": "pb-m-hitung",
+          "kind": "kode",
+          "name": "hitung-bandwidth.py",
+          "lang": "python",
+          "content": "#!/usr/bin/env python3\n\"\"\"Kalkulator bandwidth VoIP (per arah), asumsi sama dengan kelas VoIP & Telekomunikasi.\n\nPakai:  python3 hitung-bandwidth.py --codec g722 --panggilan 8 --link 20000 --porsi 50\n        python3 hitung-bandwidth.py --uji\n\"\"\"\nimport argparse\nimport math\n\nKBPS = {\"g711\": 64, \"g722\": 64, \"g729\": 8, \"opus\": 32}  # opus: VBR 6-510 kbps, 32 kbps hanya asumsi\nIP_UDP_RTP = 40  # 20 + 8 + 12 byte\nETHERNET = 18    # header 14 + FCS 4\nVLAN = 4         # tag 802.1Q\n\n\ndef per_panggilan(codec, ptime=20, vlan=False, layer2=True):\n    \"\"\"Bandwidth satu panggilan satu arah, dalam kbps.\"\"\"\n    payload = KBPS[codec] * ptime / 8          # kbps x ms / 8 = byte\n    paket = payload + IP_UDP_RTP + (ETHERNET + (VLAN if vlan else 0) if layer2 else 0)\n    return paket * 8 * (1000 / ptime) / 1000\n\n\ndef uji():\n    assert round(per_panggilan(\"g711\"), 1) == 87.2\n    assert round(per_panggilan(\"g711\", layer2=False), 1) == 80.0\n    assert round(per_panggilan(\"g729\"), 1) == 31.2\n    assert round(per_panggilan(\"g729\", layer2=False), 1) == 24.0\n    assert round(per_panggilan(\"g722\"), 1) == 87.2\n    assert round(per_panggilan(\"g711\", ptime=10), 1) == 110.4\n    assert round(per_panggilan(\"g711\", ptime=30), 1) == 79.5\n    assert round(per_panggilan(\"g729\", ptime=40), 1) == 19.6\n    assert round(per_panggilan(\"g711\", vlan=True), 1) == 88.8\n    assert math.floor(1000 / per_panggilan(\"g711\")) == 11\n    print(\"uji lulus\")\n\n\ndef main():\n    p = argparse.ArgumentParser(description=\"Bandwidth VoIP per arah\")\n    p.add_argument(\"--codec\", choices=sorted(KBPS), default=\"g711\")\n    p.add_argument(\"--ptime\", type=int, default=20, help=\"ms, bawaan 20\")\n    p.add_argument(\"--vlan\", action=\"store_true\", help=\"tambah tag 802.1Q 4 byte\")\n    p.add_argument(\"--panggilan\", type=int, default=1, help=\"jumlah panggilan bersamaan\")\n    p.add_argument(\"--link\", type=float, help=\"kapasitas link per arah (kbps), misalnya upload ISP\")\n    p.add_argument(\"--porsi\", type=float, default=100, help=\"persen link yang boleh dipakai suara\")\n    p.add_argument(\"--uji\", action=\"store_true\")\n    a = p.parse_args()\n    if a.uji:\n        return uji()\n    bw = per_panggilan(a.codec, a.ptime, a.vlan)\n    print(f\"{a.codec} ptime {a.ptime} ms: {per_panggilan(a.codec, a.ptime, layer2=False):.1f} kbps di layer 3, {bw:.1f} kbps di Ethernet{' + VLAN' if a.vlan else ''} (per arah)\")\n    print(f\"{a.panggilan} panggilan: {bw * a.panggilan:.1f} kbps per arah\")\n    if a.link:\n        jatah = a.link * a.porsi / 100\n        muat = math.floor(jatah / bw)\n        print(f\"jatah suara {jatah:.0f} kbps ({a.porsi:g}% dari {a.link:g}): muat {muat} panggilan -> {'CUKUP' if muat >= a.panggilan else 'KURANG'}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+        },
+        {
+          "id": "pb-m-rencana-jaringan",
+          "kind": "kode",
+          "name": "rencana-jaringan.md",
+          "lang": "markdown",
+          "content": "# Rencana jaringan dan bandwidth\n\n## Alamat\n| Perangkat | IP | Catatan |\n| --- | --- | --- |\n| Router kantor | 192.168.30.1 | Gateway, DHCP .100-.200 |\n| Server PBX (srv-pbx) | 192.168.30.5 | IP statis, Debian 13 |\n| PC staf (softphone) | DHCP | MicroSIP / Zoiper |\n| HP staf (Wi-Fi) | DHCP | Linphone |\n\n## Port\n| Port | Protokol | Dari | Fungsi |\n| --- | --- | --- | --- |\n| 5060 | UDP | LAN | SIP |\n| 10000-20000 | UDP | LAN | RTP (rtp.conf) |\n| 22 | TCP | LAN | SSH admin |\nTidak ada port yang diteruskan dari internet.\n\n## Bandwidth (hasil hitung-bandwidth.py)\n- G.722 / G.711, ptime 20 ms: 87,2 kbps per arah per kaki panggilan.\n- Terburuk: 7 panggilan bersamaan (15 staf berpasangan, satu lagi di IVR/voicemail\n  = 8 kaki). Semua suara lewat PBX (direct_media=no), jadi NIC server membawa\n  2 kaki per panggilan: 16 x 87,2 = 1.395,2 kbps per arah. LAN 100 Mbps longgar.\n- Fase 2 (SIP trunk, 4 line G.711): 4 x 87,2 = 348,8 kbps upload ISP.\n\n## QoS\n| Lalu lintas | DSCP | Diatur di |\n| --- | --- | --- |\n| Suara (RTP) | EF (46), ToS 0xB8 | pjsip.conf tos_audio=ef |\n| Signaling SIP | CS3 (24), ToS 0x60 | pjsip.conf transport tos=cs3 |\nRFC 4594 menyarankan CS5 untuk signaling; kantor ini memilih CS3 seperti\nkebanyakan vendor. Satu kebijakan untuk seluruh jaringan.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-ran-uji",
+          "text": "python3 hitung-bandwidth.py --uji mencetak uji lulus."
+        },
+        {
+          "id": "pb-ran-kaki",
+          "text": "Aku bisa menjelaskan kenapa 8 panggilan berarti 16 aliran di kartu jaringan PBX."
+        },
+        {
+          "id": "pb-ran-qos",
+          "text": "Aku tahu nilai ToS yang harus terlihat untuk RTP (0xB8) dan SIP (0x60)."
+        },
+        {
+          "id": "pb-ran-ip",
+          "text": "rencana-jaringan.md sudah berisi alamat LAN-ku sendiri."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "pb-generator-akun-csv",
+      "title": "Generator akun dari daftar staf",
+      "est_minutes": 60,
+      "body": "## Lima belas akun tanpa salin-tempel\n\nSatu akun PJSIP terdiri dari tiga bagian (endpoint, auth, aor). Lima belas staf berarti 45 bagian, ditambah 18 kotak suara dan 3 ring group. Menulisnya dengan tangan mengundang salah ketik, dan yang lebih berbahaya: godaan memakai sandi gampang seperti `102102`.\n\n`buat-pjsip.py` membaca `staf.csv` dan menulis semuanya, dengan **sandi acak 20 karakter** dari modul `secrets` Python (bukan `random`, yang tidak aman untuk sandi).\n\n```text\nstaf.csv  ->  buat-pjsip.py  ->  pjsip_staf.conf      akun PJSIP (endpoint, auth, aor)\n                              ->  voicemail_staf.conf  kotak suara + PIN 6 digit\n                              ->  grup_staf.conf       GRUP_601=PJSIP/102&PJSIP/103...\n                              ->  sandi-staf.csv       untuk dibagikan ke staf, rahasia\n```\n\nHal yang dijaga generator:\n\n- **Validasi**: ext harus 101-199, grup 601-609, nama tanpa karakter yang bisa merusak `.conf` (`\"`, `;`, `[`). Nomor dobel ditolak.\n- **Sandi lama dipakai ulang.** Bila `sandi-staf.csv` sudah ada, sandi di dalamnya dipertahankan. Menambah satu staf tidak memaksa 14 orang lain memasang ulang softphone.\n- **Izin berkas 600** (`os.umask(0o077)`): hanya pemilik yang bisa membaca hasilnya.\n- **Template**: setiap akun hanya menyebut `(staf)`, `(auth-staf)`, dan `(aor-staf)`. Pengaturan bersama (codec, QoS, context, ACL) ditulis sekali di `pjsip.conf` pada langkah berikutnya.\n\n## Jalankan\n\nKerjakan di server, di folder kerja root:\n\n```bash\napt install -y python3\nmkdir -p /root/pbx && cd /root/pbx\nnano staf.csv         # isi dari Bahan\nnano buat-pjsip.py     # isi dari Bahan\npython3 buat-pjsip.py staf.csv\nls -l\nhead -15 pjsip_staf.conf\ncat grup_staf.conf\n```\n\nHarus tercetak `15 akun, 3 ring group, 18 kotak suara`, dan `ls -l` menunjukkan `-rw-------` untuk keempat berkas. Coba jalankan sekali lagi lalu bandingkan sandi 101 di `sandi-staf.csv`: harus sama.\n\nUji validasinya juga. Tambahkan baris `250,Coba,` di `staf.csv`, jalankan, dan pastikan generator berhenti dengan pesan `ext '250' harus 101-199`. Hapus lagi barisnya.\n",
+      "materials": [
+        {
+          "id": "pb-m-staf",
+          "kind": "kode",
+          "name": "staf.csv",
+          "lang": "csv",
+          "content": "ext,nama,grup\n101,Rina Resepsionis,\n102,Dodi Penjualan,601\n103,Sekar Penjualan,601\n104,Yusuf Penjualan,601\n105,Maya Penjualan,601\n106,Agus Keuangan,602\n107,Lestari Keuangan,602\n108,Bima Keuangan,602\n109,Hendra Gudang,603\n110,Wulan Gudang,603\n111,Fajar Gudang,603\n112,Citra Admin,\n113,Pak Rudi Direktur,\n114,Bu Ani Manajer,\n115,Teguh IT,\n"
+        },
+        {
+          "id": "pb-m-generator",
+          "kind": "kode",
+          "name": "buat-pjsip.py",
+          "lang": "python",
+          "content": "#!/usr/bin/env python3\n\"\"\"Buat akun PJSIP, kotak suara, dan ring group dari staf.csv.\n\nPakai:  python3 buat-pjsip.py staf.csv\nHasil:  pjsip_staf.conf, voicemail_staf.conf, grup_staf.conf, sandi-staf.csv\n\nSandi lama di sandi-staf.csv dipakai ulang, jadi menambah satu staf\ntidak mengganti sandi telepon yang sudah terpasang.\n\"\"\"\nimport csv\nimport os\nimport re\nimport secrets\nimport string\nimport sys\n\nALFABET = string.ascii_letters + string.digits  # tanpa simbol: aman di .conf dan mudah diketik di HP\nSANDI = \"sandi-staf.csv\"\n\n\ndef sandi_baru(n=20):\n    return \"\".join(secrets.choice(ALFABET) for _ in range(n))\n\n\ndef pin_baru(n=6):\n    return \"\".join(secrets.choice(string.digits) for _ in range(n))\n\n\ndef baca_staf(path):\n    staf, grup = [], {}\n    with open(path, newline=\"\", encoding=\"utf-8\") as f:\n        for baris, r in enumerate(csv.DictReader(f), start=2):\n            ext, nama, g = r[\"ext\"].strip(), r[\"nama\"].strip(), (r[\"grup\"] or \"\").strip()\n            if not re.fullmatch(r\"1\\d\\d\", ext) or ext == \"100\":\n                sys.exit(f\"baris {baris}: ext {ext!r} harus 101-199\")\n            if not re.fullmatch(r\"[A-Za-z0-9 .'-]{2,40}\", nama):\n                sys.exit(f\"baris {baris}: nama {nama!r} hanya boleh huruf, angka, spasi, titik, petik, strip\")\n            if g and not re.fullmatch(r\"60[1-9]\", g):\n                sys.exit(f\"baris {baris}: grup {g!r} harus 601-609 atau kosong\")\n            if any(s[\"ext\"] == ext for s in staf):\n                sys.exit(f\"baris {baris}: ext {ext} dobel\")\n            staf.append({\"ext\": ext, \"nama\": nama})\n            if g:\n                grup.setdefault(g, []).append(ext)\n    return staf, grup\n\n\ndef baca_sandi_lama():\n    if not os.path.exists(SANDI):\n        return {}\n    with open(SANDI, newline=\"\", encoding=\"utf-8\") as f:\n        return {r[\"ext\"]: r for r in csv.DictReader(f)}\n\n\ndef main():\n    if len(sys.argv) != 2:\n        sys.exit(\"pakai: python3 buat-pjsip.py staf.csv\")\n    staf, grup = baca_staf(sys.argv[1])\n    lama = baca_sandi_lama()\n    kotak = staf + [{\"ext\": g, \"nama\": f\"Grup {g}\"} for g in sorted(grup)]\n    for s in kotak:\n        s[\"sandi\"] = lama.get(s[\"ext\"], {}).get(\"sandi_sip\") or sandi_baru()\n        s[\"pin\"] = lama.get(s[\"ext\"], {}).get(\"pin_voicemail\") or pin_baru()\n\n    os.umask(0o077)  # semua berkas hasil hanya bisa dibaca pemiliknya\n    kepala = \"; Dibuat oleh buat-pjsip.py dari staf.csv. Jangan diedit manual.\\n\"\n    with open(\"pjsip_staf.conf\", \"w\", encoding=\"utf-8\") as f:\n        f.write(kepala)\n        for s in staf:\n            e = s[\"ext\"]\n            f.write(f'\\n[{e}](staf)\\ncallerid=\"{s[\"nama\"]}\" <{e}>\\nauth=auth{e}\\naors={e}\\nmailboxes={e}@kantor\\n')\n            f.write(f\"\\n[auth{e}](auth-staf)\\nusername={e}\\npassword={s['sandi']}\\n\")\n            f.write(f\"\\n[{e}](aor-staf)\\n\")\n    with open(\"voicemail_staf.conf\", \"w\", encoding=\"utf-8\") as f:\n        f.write(kepala)\n        f.writelines(f\"{s['ext']} => {s['pin']},{s['nama']}\\n\" for s in kotak)\n    with open(\"grup_staf.conf\", \"w\", encoding=\"utf-8\") as f:\n        f.write(kepala)\n        f.writelines(f\"GRUP_{g}={'&'.join('PJSIP/' + e for e in anggota)}\\n\" for g, anggota in sorted(grup.items()))\n    with open(SANDI, \"w\", newline=\"\", encoding=\"utf-8\") as f:\n        w = csv.writer(f)\n        w.writerow([\"ext\", \"nama\", \"sandi_sip\", \"pin_voicemail\"])\n        w.writerows([s[\"ext\"], s[\"nama\"], s[\"sandi\"], s[\"pin\"]] for s in kotak)\n    print(f\"{len(staf)} akun, {len(grup)} ring group, {len(kotak)} kotak suara. Sandi di {SANDI} (jangan di-commit).\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+        },
+        {
+          "id": "pb-m-doc-secrets",
+          "kind": "tautan",
+          "name": "Python: modul secrets",
+          "url": "https://docs.python.org/3/library/secrets.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-gen-jalan",
+          "text": "Generator mencetak 15 akun, 3 ring group, 18 kotak suara."
+        },
+        {
+          "id": "pb-gen-izin",
+          "text": "Keempat berkas hasil berizin -rw------- (600)."
+        },
+        {
+          "id": "pb-gen-ulang",
+          "text": "Menjalankan ulang generator tidak mengubah sandi yang sudah ada."
+        },
+        {
+          "id": "pb-gen-tolak",
+          "text": "Baris dengan ext 250 ditolak dengan pesan yang jelas."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "pb-pjsip-dan-softphone",
+      "title": "pjsip.conf dan softphone pertama",
+      "est_minutes": 75,
+      "body": "## Satu transport, tiga template\n\n`pjsip.conf` dari Bahan menggantikan berkas contoh seluruhnya. Isinya pendek karena akun ada di `pjsip_staf.conf`:\n\n| Bagian | Isi penting |\n| --- | --- |\n| `[global]` | `user_agent=PBX Kantor`, supaya pemindai tidak langsung tahu versi Asterisk |\n| `[transport-udp]` | UDP 5060 di semua antarmuka, signaling ditandai CS3 |\n| `[staf](!)` | Template endpoint: `context=kantor`, codec G.722 lalu A-law lalu u-law, DTMF RFC 4733, `direct_media=no`, `tos_audio=ef`, dan ACL hanya LAN |\n| `[auth-staf](!)` | Template auth jenis `userpass` (Digest) |\n| `[aor-staf](!)` | Satu perangkat per akun, `qualify_frequency=60` |\n\nTanda `(!)` membuat bagian itu template saja, bukan akun. Baris `deny=0.0.0.0/0.0.0.0` lalu `permit=192.168.30.0/255.255.255.0` berarti: tolak semua alamat, kecuali LAN kantor. Ganti `192.168.30.0` dengan LAN-mu bila berbeda.\n\n## Pasang\n\n```bash\ncd /root/pbx\ncp /etc/asterisk/pjsip.conf /etc/asterisk/pjsip.conf.contoh\nnano /etc/asterisk/pjsip.conf        # isi dari Bahan\ninstall -m 640 -o asterisk -g asterisk pjsip_staf.conf /etc/asterisk/\nsystemctl restart asterisk\nasterisk -rx \"pjsip show endpoints\" | grep -c \"^ Endpoint:  1\"\nasterisk -rx \"pjsip show endpoint 102\" | grep -E \"^ (context|allow|tos_audio|direct_media) \"\n```\n\n`grep -c` harus mencetak `15`. Endpoint `staf`, `auth-staf`, atau `aor-staf` tidak boleh muncul di daftar. Untuk perubahan akun berikutnya cukup `asterisk -rx \"module reload res_pjsip.so\"`; restart dipakai di sini supaya transport baru pasti terpasang.\n\n## Softphone\n\nAmbil sandi dari `sandi-staf.csv` (`grep ^102, sandi-staf.csv`). Isian di semua aplikasi sama:\n\n| Isian | Nilai |\n| --- | --- |\n| Username / User ID / Login | `102` |\n| Domain / SIP server | `192.168.30.5` (IP PBX-mu) |\n| Password | sandi dari `sandi-staf.csv` |\n| Transport | UDP |\n\n- **MicroSIP** (Windows): Menu > Add account.\n- **Zoiper 5** (Windows, macOS, Linux, Android, iOS): pilih akun SIP, lalu isi username `102@192.168.30.5`.\n- **Linphone** (Android, iOS, desktop): Assistant > Use SIP account.\n\nPasang dua softphone, misalnya MicroSIP di laptop sebagai 101 dan Linphone di HP sebagai 102. Di server:\n\n```bash\nasterisk -rx \"pjsip show contacts\"\n```\n\nKedua kontak harus berstatus `Avail` dengan angka RTT dalam milidetik. Status `Avail` datang dari OPTIONS yang dikirim PBX tiap 60 detik (`qualify_frequency`).\n\nBila registrasi gagal, buka konsol `asterisk -rvvv` lalu daftar ulang. `Failed to authenticate` berarti sandi salah. `No matching endpoint found` berarti username salah. Tidak ada log sama sekali berarti paketnya tidak sampai: cek IP dan permit.\n\n**Catatan HP:** Android dan iOS menidurkan aplikasi di latar belakang, sehingga panggilan masuk bisa terlewat. Di pengaturan baterai, matikan optimasi untuk Linphone atau Zoiper.\n",
+      "materials": [
+        {
+          "id": "pb-m-pjsip",
+          "kind": "kode",
+          "name": "/etc/asterisk/pjsip.conf",
+          "lang": "ini",
+          "content": "; /etc/asterisk/pjsip.conf - PBX PT Tirta Kencana (fiktif)\n; Akun staf ada di pjsip_staf.conf, dibuat oleh buat-pjsip.py.\n\n[global]\ntype=global\nuser_agent=PBX Kantor          ; jangan umumkan versi Asterisk ke pemindai\n\n[transport-udp]\ntype=transport\nprotocol=udp\nbind=0.0.0.0:5060\ntos=cs3                         ; DSCP signaling SIP (CS3 = 24)\ncos=3\n\n; ---------- template, tanda (!) berarti bukan akun sungguhan ----------\n\n[staf](!)\ntype=endpoint\ncontext=kantor                  ; hanya boleh memakai dialplan [kantor]\ndisallow=all\nallow=g722,alaw,ulaw            ; urutan = preferensi\ndtmf_mode=rfc4733\ndirect_media=no                 ; suara selalu lewat PBX\ntos_audio=ef                    ; DSCP media suara (EF = 46)\ncos_audio=5\nallow_subscribe=yes             ; lampu pesan suara (MWI)\ndeny=0.0.0.0/0.0.0.0\npermit=192.168.30.0/255.255.255.0   ; hanya LAN kantor\n\n[auth-staf](!)\ntype=auth\nauth_type=userpass\n\n[aor-staf](!)\ntype=aor\nmax_contacts=1\nremove_existing=yes             ; HP yang daftar ulang menggantikan kontak lama\nqualify_frequency=60            ; cek telepon tiap 60 detik (OPTIONS)\n\n#include pjsip_staf.conf\n"
+        },
+        {
+          "id": "pb-m-doc-pjsip",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: konfigurasi res_pjsip",
+          "url": "https://docs.asterisk.org/Configuration/Channel-Drivers/SIP/Configuring-res_pjsip/"
+        },
+        {
+          "id": "pb-m-microsip",
+          "kind": "tautan",
+          "name": "MicroSIP (Windows)",
+          "url": "https://www.microsip.org/"
+        },
+        {
+          "id": "pb-m-zoiper",
+          "kind": "tautan",
+          "name": "Zoiper 5",
+          "url": "https://www.zoiper.com/en/voip-softphone/download/current"
+        },
+        {
+          "id": "pb-m-linphone",
+          "kind": "tautan",
+          "name": "Linphone",
+          "url": "https://www.linphone.org/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-sip-15",
+          "text": "pjsip show endpoints menunjukkan tepat 15 endpoint 1XX, tanpa template."
+        },
+        {
+          "id": "pb-sip-ep",
+          "text": "pjsip show endpoint 102 menunjukkan context kantor, codec g722 dulu, dan tos_audio ef."
+        },
+        {
+          "id": "pb-sip-avail",
+          "text": "Dua softphone terdaftar dan berstatus Avail di pjsip show contacts."
+        },
+        {
+          "id": "pb-sip-log",
+          "text": "Aku sudah melihat sendiri log Failed to authenticate saat sengaja salah sandi."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "pb-dialplan-grup-voicemail",
+      "title": "Dialplan: staf, ring group, dan voicemail",
+      "est_minutes": 90,
+      "body": "## Dua context, tanpa pintu belakang\n\n`extensions.conf` dari Bahan berisi dua context:\n\n- **`[kantor]`**: semua yang boleh dipakai staf. Pola `_1XX` (staf), `_60[1-9]` (grup), 700 (IVR), dan kode bintang.\n- **`[ivr-depan]`**: menu suara. Dibahas di langkah berikutnya.\n\nBaris pertama setelah `NoOp` memeriksa `${VM_INFO(${EXTEN}@kantor,exists)}`: nomor yang tidak punya kotak suara (misalnya 199, belum dipakai siapa pun) langsung dijawab `pbx-invalid`, bukan dibiarkan gagal di tengah jalan.\n\nSebelum `Dial`, dialplan juga bertanya `${DEVICE_STATE(PJSIP/${EXTEN})}`. Bila hasilnya `INUSE` (sedang bicara), penelepon langsung mendapat salam sibuk. Tanpa baris ini, salam sibuk hanya muncul bila softphone tujuan menjawab `486 Busy Here`, padahal kebanyakan softphone punya **call waiting** dan membunyikan panggilan kedua sebagai panggilan tunggu. Pemeriksaan `${DIALSTATUS}` = `BUSY` tetap ada untuk telepon yang menolak sendiri, misalnya saat mode jangan ganggu.\n\nRing group memakai variabel global dari generator. `${GRUP_${EXTEN}}` adalah variabel bersarang: saat nomor 601 ditekan, `${EXTEN}` menjadi `601`, lalu `${GRUP_601}` berisi `PJSIP/102&PJSIP/103&PJSIP/104&PJSIP/105`. Tanda `&` di `Dial()` membunyikan semuanya bersamaan dan menyambungkan yang pertama mengangkat. Grup yang tidak ada di `grup_staf.conf` (misalnya 609) langsung dijawab `pbx-invalid`.\n\n`voicemail.conf` sengaja `attach=no`: kantor belum punya server email, jadi pesan didengar lewat `*97`. `maxlogins=3` memutus panggilan setelah tiga kali PIN salah.\n\n## Buang dialplan contoh yang tersembunyi\n\nMengganti `extensions.conf` saja **belum cukup**. `make samples` juga memasang `extensions.lua` dan `extensions.ael`, dua dialplan contoh dalam bahasa lain yang dimuat modul `pbx_lua` dan `pbx_ael`. Keduanya membuat context `default`, `public`, `demo`, dan puluhan context `ael-*`, beberapa berisi pola ke trunk. Endpoint staf memakai context `kantor`, jadi tidak bisa menjangkaunya, tetapi pintu cadangan seperti itu tidak boleh ada di PBX klien. Cek sendiri:\n\n```bash\nasterisk -rx \"dialplan show\" | grep \"^\\[ Context\"\nss -ulpn | grep asterisk\n```\n\nSelain context contoh, `ss` juga menunjukkan port yang tidak dipakai kantor ini: IAX2 (4569), DUNDi (4520), dan UNISTIM (5000). Matikan semuanya dengan menambahkan `modules-tambahan.conf` dari Bahan ke **akhir** `/etc/asterisk/modules.conf` (di bawah bagian `[modules]`).\n\n## Pasang\n\n```bash\ncd /root/pbx\nfor f in extensions voicemail; do cp /etc/asterisk/$f.conf /etc/asterisk/$f.conf.contoh; done\nnano /etc/asterisk/extensions.conf   # isi dari Bahan\nnano /etc/asterisk/voicemail.conf    # isi dari Bahan\nnano /etc/asterisk/modules.conf      # tempel modules-tambahan.conf di akhir berkas\ninstall -m 640 -o asterisk -g asterisk voicemail_staf.conf grup_staf.conf /etc/asterisk/\nchown asterisk:asterisk /etc/asterisk/*.conf\nsystemctl restart asterisk\nasterisk -rx \"dialplan show\" | grep \"^\\[ Context\"\nss -ulpn | grep asterisk\nasterisk -rx \"dialplan show kantor\"\nasterisk -rx \"dialplan show globals\"\nasterisk -rx \"voicemail show users for kantor\"\n```\n\nDaftar context sekarang hanya `kantor`, `ivr-depan`, dan dua context internal Asterisk (`parkedcalls` dan `__func_periodic_hook_context__`). `ss` hanya menunjukkan UDP 5060 (ditambah satu atau dua port acak milik pustaka PJSIP). `dialplan show kantor` harus memuat `_1XX`, `_60[1-9]`, `700`, dan keempat kode bintang. `dialplan show globals` harus menampilkan `GRUP_601` sampai `GRUP_603`, dan `voicemail show users` 18 kotak.\n\n## Panggilan pertama\n\nBuka konsol dengan log rinci dan log SIP, lalu telepon dari 101 ke 102:\n\n```text\nasterisk -rvvv\n*CLI> pjsip set logger on\n```\n\n![Tangga panggilan SIP yang akan kamu lihat di konsol: REGISTER, INVITE dengan tantangan 401, 180 Ringing, 200 OK, ACK, RTP lewat PBX, lalu BYE. Perhatikan PBX berada di tengah sebagai B2BUA: ada dua dialog SIP terpisah.](/studio/pbx-kantor-asterisk/tangga-sip.svg)\n\nCocokkan log dengan gambar. Perhatikan `INVITE` pertama dijawab `401 Unauthorized`, lalu softphone mengirim ulang dengan header `Authorization`. Di SDP INVITE dari PBX ke 102, baris `m=audio` menyebut payload `9` (G.722), `8` (PCMA), dan `0` (PCMU) sesuai urutan `allow`, ditambah `101` untuk tombol DTMF (telephone-event). Matikan logger dengan `pjsip set logger off`, lalu cek codec yang benar-benar dipakai saat panggilan berlangsung:\n\n```bash\nasterisk -rx \"core show channels verbose\"\nasterisk -rx \"pjsip show channelstats\"\n```\n\nLalu uji alur lain: telepon 102 dan biarkan 20 detik (voicemail salam \"tidak ada\"), telepon 102 saat ia sedang bicara (salam \"sibuk\"), telepon 601 (empat HP berdering), lalu dengarkan pesan di 102 dengan `*97`.\n",
+      "materials": [
+        {
+          "id": "pb-m-extensions",
+          "kind": "kode",
+          "name": "/etc/asterisk/extensions.conf",
+          "lang": "ini",
+          "content": "; /etc/asterisk/extensions.conf - dialplan PBX kantor\n[general]\nstatic=yes\nwriteprotect=yes                ; CLI tidak boleh menimpa berkas ini\nclearglobalvars=yes\n\n[globals]\n#include grup_staf.conf\n\n; ---------- telepon staf: hanya context ini yang dipakai endpoint ----------\n[kantor]\n; 101-199: berdering 20 detik, lalu voicemail (salam sibuk bila sedang bicara)\nexten => _1XX,1,NoOp(${CALLERID(num)} menelepon ${EXTEN})\n same => n,GotoIf($[${VM_INFO(${EXTEN}@kantor,exists)} = 0]?tidakada)\n same => n,GotoIf($[\"${DEVICE_STATE(PJSIP/${EXTEN})}\" = \"INUSE\"]?sibuk)\n same => n,Dial(PJSIP/${EXTEN},20)\n same => n,GotoIf($[\"${DIALSTATUS}\" = \"BUSY\"]?sibuk)\n same => n,VoiceMail(${EXTEN}@kantor,u)\n same => n,Hangup()\n same => n(sibuk),VoiceMail(${EXTEN}@kantor,b)\n same => n,Hangup()\n same => n(tidakada),Playback(pbx-invalid)     ; nomor belum dipakai, misalnya 199\n same => n,Hangup()\n\n; 601-609: ring group, semua anggota berdering bersamaan 25 detik\nexten => _60[1-9],1,GotoIf($[\"${GRUP_${EXTEN}}\" = \"\"]?tidakada)\n same => n,Dial(${GRUP_${EXTEN}},25)\n same => n,VoiceMail(${EXTEN}@kantor,u)\n same => n,Hangup()\n same => n(tidakada),Playback(pbx-invalid)\n same => n,Hangup()\n\n; 700: menu IVR, nanti juga tujuan panggilan masuk dari luar\nexten => 700,1,Goto(ivr-depan,s,1)\n\n; *97: kotak suara sendiri, *98: kotak mana saja (misalnya grup 601)\nexten => *97,1,VoiceMailMain(${CALLERID(num)}@kantor)\n same => n,Hangup()\nexten => *98,1,VoiceMailMain(@kantor)\n same => n,Hangup()\n\n; *43: uji gema, dengar suaramu sendiri lewat PBX\nexten => *43,1,Answer()\n same => n,Playback(demo-echotest)\n same => n,Echo()\n same => n,Hangup()\n\n; *77: rekam salam IVR, hanya dari meja resepsionis (101)\nexten => *77,1,GotoIf($[\"${CALLERID(num)}\" != \"101\"]?tolak)\n same => n,Answer()\n same => n,Wait(1)\n same => n,Record(custom/menu-kantor.wav,3,30)\n same => n,Wait(1)\n same => n,Playback(custom/menu-kantor)\n same => n,Hangup()\n same => n(tolak),Playback(pbx-invalid)\n same => n,Hangup()\n\n; tidak ada pola 0X. atau 00X.: nomor luar dijawab 404, PBX ini belum punya trunk\n\n; ---------- menu IVR ----------\n[ivr-depan]\nexten => s,1,Answer()\n same => n,Set(COBA=0)\n same => n(menu),Set(COBA=$[${COBA} + 1])\n same => n,GotoIf($[${COBA} > 3]?kantor,101,1)\n same => n,Background(custom/menu-kantor)\n same => n,WaitExten(5)\n\nexten => 1,1,Goto(kantor,601,1)    ; penjualan\nexten => 2,1,Goto(kantor,602,1)    ; keuangan\nexten => 3,1,Goto(kantor,603,1)    ; gudang\nexten => 0,1,Goto(kantor,101,1)    ; resepsionis\n\nexten => i,1,Playback(pbx-invalid)\n same => n,Goto(s,menu)\nexten => t,1,Goto(kantor,101,1)    ; tidak menekan apa pun: ke resepsionis\n"
+        },
+        {
+          "id": "pb-m-voicemail",
+          "kind": "kode",
+          "name": "/etc/asterisk/voicemail.conf",
+          "lang": "ini",
+          "content": "; /etc/asterisk/voicemail.conf\n[general]\nformat=wav49|wav\nattach=no                       ; belum ada server email, pesan didengar lewat *97\nmaxmsg=50\nmaxsecs=180\nminsecs=2\nmaxlogins=3                     ; tiga kali PIN salah, panggilan diputus\nreview=yes\n\n[kantor]\n#include voicemail_staf.conf\n"
+        },
+        {
+          "id": "pb-m-modules",
+          "kind": "kode",
+          "name": "modules-tambahan.conf (tempel di akhir /etc/asterisk/modules.conf)",
+          "lang": "ini",
+          "content": "; --- tambahan PBX kantor: matikan modul yang tidak dipakai ---\nnoload = pbx_lua.so        ; extensions.lua contoh: context default, public, demo\nnoload = pbx_ael.so        ; extensions.ael contoh: puluhan context ael-*\nnoload = pbx_dundi.so      ; UDP 4520\nnoload = chan_iax2.so      ; UDP 4569\nnoload = chan_unistim.so   ; UDP 5000\n"
+        },
+        {
+          "id": "pb-m-doc-dialplan",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: dialplan",
+          "url": "https://docs.asterisk.org/Configuration/Dialplan/"
+        },
+        {
+          "id": "pb-m-doc-dial",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: aplikasi Dial",
+          "url": "https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-dp-show",
+          "text": "dialplan show kantor memuat _1XX, _60[1-9], 700, *97, *98, *43, dan *77."
+        },
+        {
+          "id": "pb-dp-panggil",
+          "text": "101 dan 102 bisa saling menelepon dengan suara dua arah."
+        },
+        {
+          "id": "pb-dp-tangga",
+          "text": "Di log SIP aku menemukan INVITE, 401, 180 Ringing, 200 OK, ACK, dan BYE."
+        },
+        {
+          "id": "pb-dp-vm",
+          "text": "Pesan yang ditinggal di 102 bisa didengar lewat *97 dengan PIN."
+        },
+        {
+          "id": "pb-dp-grup",
+          "text": "Menelepon 601 membuat semua anggota penjualan berdering bersamaan."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "pb-ivr-rekam-salam",
+      "title": "IVR: rekam salam dan uji menu",
+      "est_minutes": 60,
+      "body": "## Cara kerja `[ivr-depan]`\n\n```text\ns,1        Answer()\ns,menu     COBA = COBA + 1; lebih dari 3 kali -> resepsionis\n           Background(custom/menu-kantor)   putar salam sambil mendengar tombol\n           WaitExten(5)                     tunggu 5 detik\n1 2 3 0    Goto ke 601, 602, 603, 101 di context kantor\ni          tombol tidak ada di menu: pbx-invalid, kembali ke s,menu\nt          diam saja: ke resepsionis 101\n```\n\n`Background` berbeda dengan `Playback`: penelepon boleh menekan tombol **sambil** salam berjalan, tidak perlu menunggu salam selesai. Penghitung `COBA` mencegah penelepon iseng terjebak berputar selamanya.\n\nAsterisk tidak punya paket suara resmi berbahasa Indonesia, jadi salam menu direkam sendiri. Itulah gunanya `*77`.\n\n## Rekam salam dari meja resepsionis\n\n`*77` hanya bisa dipakai dari 101. Dialplan membandingkan `${CALLERID(num)}`, yang diisi PBX dari `callerid` di akun PJSIP, bukan dari isian softphone, jadi tidak bisa dipalsukan dengan mengganti nama tampilan di aplikasi.\n\nSiapkan foldernya dulu:\n\n```bash\ninstall -d -o asterisk -g asterisk /var/lib/asterisk/sounds/custom\n```\n\nLalu dari softphone 101, tekan `*77`. Setelah bunyi bip, bacakan `naskah-salam.md` dengan tenang. Tekan `#` atau diam 3 detik untuk selesai. Rekaman langsung diputar ulang. Kalau kurang bagus, ulangi saja; berkas lama tertimpa.\n\n```bash\nls -l /var/lib/asterisk/sounds/custom/\n```\n\nHarus ada `menu-kantor.wav` milik `asterisk`. Coba juga tekan `*77` dari 102: harus ditolak.\n\n## Uji menu\n\nDari 102, telepon 700 dan uji semua cabang:\n\n| Tekan | Yang terjadi |\n| --- | --- |\n| 1 | Grup penjualan 601 berdering |\n| 2 | Grup keuangan 602 berdering |\n| 0 | Resepsionis 101 berdering |\n| 9 | \"invalid\", lalu salam diulang |\n| 9, 9, 9 | Setelah percobaan ketiga, ke resepsionis |\n| diam | Setelah 5 detik, ke resepsionis |\n\nTombol di softphone dikirim sebagai **RFC 4733** (telephone-event), sesuai `dtmf_mode=rfc4733`. Kalau tombol tidak terbaca, cek DTMF di pengaturan softphone: pilih RFC 2833/RFC 4733, bukan SIP INFO atau inband.\n\nDi konsol `asterisk -rvvv` kamu bisa melihat setiap langkah, misalnya `Executing [2@ivr-depan:1] Goto(...)`.\n",
+      "materials": [
+        {
+          "id": "pb-m-naskah",
+          "kind": "kode",
+          "name": "naskah-salam.md",
+          "lang": "markdown",
+          "content": "# Naskah salam IVR (rekam lewat *77 dari 101)\n\nBicara pelan dan jelas, sekitar 15 detik. Beri jeda singkat di antara pilihan.\n\n> Terima kasih telah menghubungi PT Tirta Kencana.\n> Untuk penjualan dan pemesanan, tekan 1.\n> Untuk keuangan dan tagihan, tekan 2.\n> Untuk gudang dan pengiriman, tekan 3.\n> Untuk resepsionis, tekan 0, atau tetap di saluran.\n\nTips:\n- Rekam di ruangan sepi, mulut sejengkal dari mikrofon headset.\n- Kalau ada jam operasional, tambahkan di awal: \"Kami melayani Senin sampai Jumat, pukul delapan sampai empat sore.\"\n- Rekam ulang kapan saja dengan *77. Berkas lama tertimpa.\n"
+        },
+        {
+          "id": "pb-m-doc-background",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: aplikasi Background",
+          "url": "https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/BackGround/"
+        },
+        {
+          "id": "pb-m-doc-record",
+          "kind": "tautan",
+          "name": "Dokumentasi Asterisk: aplikasi Record",
+          "url": "https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Record/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-ivr-rekam",
+          "text": "menu-kantor.wav ada di sounds/custom, milik user asterisk."
+        },
+        {
+          "id": "pb-ivr-tolak",
+          "text": "*77 dari selain 101 ditolak."
+        },
+        {
+          "id": "pb-ivr-cabang",
+          "text": "Semua cabang IVR (1, 2, 3, 0, salah tombol, diam) berakhir sesuai tabel."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "pb-kunci-firewall-fail2ban",
+      "title": "Kunci PBX: nftables dan fail2ban",
+      "est_minutes": 75,
+      "body": "## Kenapa pembobol mengincar PBX\n\nIngat dari kelas: begitu port 5060 terlihat, pemindai otomatis mencoba ribuan sandi. Akun yang jebol dipakai untuk **toll fraud**, menelepon nomor premium atas tagihan korban. PBX ini sudah punya tiga lapis pertahanan: sandi acak 20 karakter, ACL `permit` hanya LAN, dan dialplan tanpa jalan ke luar. Langkah ini menambah dua lapis lagi.\n\n## Lapis 4: firewall nftables\n\nDebian 13 memakai **nftables**. `nftables.conf` dari Bahan menolak semua yang masuk, kecuali SSH, SIP 5060, dan RTP 10000-20000 dari LAN. Rentang RTP-nya harus sama dengan `rtp.conf`:\n\n```bash\ngrep -E '^rtp(start|end)' /etc/asterisk/rtp.conf\n```\n\nHarus `rtpstart=10000` dan `rtpend=20000`. Lalu pasang firewall. Kerjakan dari konsol VM, bukan SSH, karena salah ketik bisa memutus koneksimu:\n\n```bash\napt install -y nftables\ncp /etc/nftables.conf /etc/nftables.conf.asli\nnano /etc/nftables.conf       # isi dari Bahan, sesuaikan LAN\nnft -c -f /etc/nftables.conf  # cek sintaks dulu, tanpa memasang\nsystemctl enable --now nftables\nnft list chain inet filter input\n```\n\nTidak ada port yang diteruskan dari internet di router kantor. Staf yang bekerja dari rumah kelak masuk lewat VPN, bukan dengan membuka 5060 ke internet.\n\n## Lapis 5: fail2ban\n\nfail2ban membaca log Asterisk dan memblokir IP yang berulang kali gagal login. Ini juga menjaga dari dalam: laptop tamu yang terinfeksi di Wi-Fi kantor tetap ada di LAN.\n\nContoh `logger.conf` Asterisk sudah menulis `notice,warning,error` ke `/var/log/asterisk/messages.log`. Baris gagal login PJSIP berlevel NOTICE, jadi sudah tercatat:\n\n```bash\ngrep -E '^messages' /etc/asterisk/logger.conf\napt install -y fail2ban\nnano /etc/fail2ban/jail.d/asterisk.local    # isi dari Bahan\nsystemctl restart fail2ban\nfail2ban-client status asterisk\n```\n\nBaris `logpath` wajib ditulis. Jail `[asterisk]` bawaan fail2ban menunjuk `/var/log/asterisk/messages` (tanpa `.log`), padahal Asterisk 22 menulis `messages.log`; tanpa koreksi ini fail2ban menjaga berkas yang tidak ada. `backend = auto` memastikan jail membaca berkas, bukan journal systemd yang dipakai jail SSH bawaan Debian. Filter `asterisk` bawaan sudah mengenali pesan PJSIP, dan aksi bawaan Debian 13 (`banaction = nftables`) memblokir lewat tabel nftables sendiri bernama `f2b-table`.\n\n## Buktikan\n\nDari HP, ubah sandi akun 102 menjadi salah, lalu daftar ulang beberapa kali. Di server:\n\n```bash\ngrep \"Failed to authenticate\" /var/log/asterisk/messages.log | tail -3\nfail2ban-regex /var/log/asterisk/messages.log /etc/fail2ban/filter.d/asterisk.conf | grep -E '^Lines|matched'\nfail2ban-client status asterisk\n```\n\nSetelah 5 kali gagal, IP HP muncul di `Banned IP list`, dan paket SIP-nya ke port 5060/5061 ditolak, bahkan dengan sandi yang benar. Lihat aturannya dengan `nft list table inet f2b-table`. Lepaskan dengan:\n\n```bash\nfail2ban-client set asterisk unbanip 192.168.30.xx\n```\n\nKembalikan sandi yang benar di HP.\n\n![Uji cepat firewall: pilih paket uji, lalu lihat aturan mana yang pertama cocok. Policy drop di akhir rantai berarti semua yang tidak diizinkan ditolak.](sim:firewall-nat)\n",
+      "materials": [
+        {
+          "id": "pb-m-nftables",
+          "kind": "kode",
+          "name": "/etc/nftables.conf",
+          "lang": "text",
+          "content": "#!/usr/sbin/nft -f\n# /etc/nftables.conf - firewall server PBX\nflush ruleset\n\ndefine LAN = 192.168.30.0/24\n\ntable inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tct state established,related accept\n\t\tct state invalid drop\n\t\tiif \"lo\" accept\n\t\tmeta l4proto { icmp, ipv6-icmp } accept\n\n\t\tip saddr $LAN tcp dport 22 accept                 # SSH admin\n\t\tip saddr $LAN udp dport 5060 accept               # SIP\n\t\tip saddr $LAN udp dport 10000-20000 accept        # RTP, sesuai rtp.conf\n\t}\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n\t}\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n"
+        },
+        {
+          "id": "pb-m-jail",
+          "kind": "kode",
+          "name": "/etc/fail2ban/jail.d/asterisk.local",
+          "lang": "ini",
+          "content": "# /etc/fail2ban/jail.d/asterisk.local\n[asterisk]\nenabled  = true\nbackend  = auto\nlogpath  = /var/log/asterisk/messages.log\nmaxretry = 5\nfindtime = 10m\nbantime  = 1h\nignoreip = 127.0.0.1/8 ::1\n"
+        },
+        {
+          "id": "pb-m-doc-nft",
+          "kind": "tautan",
+          "name": "Debian Wiki: nftables",
+          "url": "https://wiki.debian.org/nftables"
+        },
+        {
+          "id": "pb-m-doc-f2b",
+          "kind": "tautan",
+          "name": "fail2ban: dokumentasi dan filter bawaan",
+          "url": "https://github.com/fail2ban/fail2ban/wiki"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-aman-rtp",
+          "text": "Rentang RTP di rtp.conf (10000-20000) sama dengan aturan nftables."
+        },
+        {
+          "id": "pb-aman-nft",
+          "text": "nft list chain inet filter input menunjukkan policy drop dan tiga port dari LAN."
+        },
+        {
+          "id": "pb-aman-ban",
+          "text": "Sandi salah berulang dari HP membuat IP-nya masuk Banned IP list, lalu kulepas lagi."
+        },
+        {
+          "id": "pb-aman-lapis",
+          "text": "Aku bisa menyebut lima lapis pertahanan PBX ini."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "pb-skrip-cek-dan-uji",
+      "title": "Skrip cek-pbx.sh dan rencana uji",
+      "est_minutes": 75,
+      "body": "## Uji yang bisa diulang\n\nTeguh harus bisa memastikan PBX sehat tanpa mengingat belasan perintah. `cek-pbx.sh` menjalankan pemeriksaan penting dan mencetak `LULUS` atau `GAGAL` per baris:\n\n```bash\ncd /root/pbx\nnano cek-pbx.sh      # isi dari Bahan\nbash cek-pbx.sh\n```\n\nSemua baris harus `LULUS` dan baris terakhir `0 gagal`. Skrip itu juga memeriksa hal yang **tidak boleh** ada: template yang menjadi akun, context `default` atau `public` berisi extension, dan pola `_00` ke luar negeri.\n\nBuktikan skripnya benar-benar menangkap kesalahan. Matikan fail2ban (`systemctl stop fail2ban`), jalankan skripnya, dan pastikan baris fail2ban menjadi `GAGAL`. Nyalakan lagi.\n\n## Rencana uji dari sisi pengguna\n\nSkrip memeriksa konfigurasi. Rencana uji memeriksa **pengalaman** staf. Kerjakan `rencana-uji.md` dengan dua atau tiga softphone, lalu isi kolom hasil. Simpan tangkapan layar untuk README.\n\nDua uji perlu perintah tambahan:\n\n**U10, nomor tidak ada.** Telepon 199 dan 08123456789. Keduanya tidak boleh berdering di mana pun. Nomor 08123456789 tidak cocok dengan pola apa pun di `[kantor]`, jadi PBX menjawab `404 Not Found`. Nomor 199 cocok dengan `_1XX`, tetapi tidak punya kotak suara, jadi `VM_INFO` mengarahkannya ke `pbx-invalid`.\n\n**U13, QoS.** Saat 101 dan 102 bicara, rekam paket di server:\n\n```bash\napt install -y tcpdump\ntcpdump -ni any -v -c 4 udp portrange 10000-20000 | grep -o \"tos 0x[0-9a-f]*\" | sort | uniq -c\ntcpdump -ni any -v -c 2 udp port 5060 and src host 192.168.30.5 | grep -o \"tos 0x[0-9a-f]*\"\n```\n\nPerintah kedua bisa menunggu sampai satu menit, yaitu sampai PBX mengirim OPTIONS (`qualify_frequency=60`) berikutnya. Paket RTP **dari** PBX harus `tos 0xb8` (EF), dan SIP dari PBX `tos 0x60` (CS3). Paket dari softphone bisa saja `tos 0x0`, karena banyak softphone di PC tidak menandai paketnya. Untuk itu, router atau switch yang mendukung QoS bisa menandai ulang berdasarkan port. Catat temuan ini di README.\n",
+      "materials": [
+        {
+          "id": "pb-m-cek",
+          "kind": "kode",
+          "name": "cek-pbx.sh",
+          "lang": "bash",
+          "content": "#!/bin/bash\n# cek-pbx.sh - uji cepat PBX kantor. Jalankan: sudo bash cek-pbx.sh\nCSV=/root/pbx/staf.csv\nLULUS=0; GAGAL=0\ncek() { # cek \"nama\" \"perintah\"\n  if eval \"$2\" >/dev/null 2>&1; then echo \"LULUS  $1\"; LULUS=$((LULUS+1)); else echo \"GAGAL  $1\"; GAGAL=$((GAGAL+1)); fi\n}\nast() { asterisk -rx \"$1\"; }\nSTAF=$(tail -n +2 \"$CSV\" | cut -d, -f1)\nJML=$(echo \"$STAF\" | wc -l)\n\ncek \"Asterisk berjalan sebagai user asterisk\" '[ \"$(ps -o user= -C asterisk | sort -u)\" = \"asterisk\" ]'\ncek \"PJSIP mendengar di UDP 5060\" 'ss -ulnH | grep -q \":5060 \"'\ncek \"IAX2, DUNDi, UNISTIM tidak membuka port\" '! ss -ulnH | grep -qE \":(4569|4520|5000) \"'\ncek \"$JML endpoint staf terbaca\" '[ \"$(ast \"pjsip show endpoints\" | grep -c \"^ Endpoint:  1[0-9][0-9]/\")\" -eq \"$JML\" ]'\ncek \"Template tidak menjadi akun\" '! ast \"pjsip show endpoints\" | grep -qE \"^ Endpoint:  (staf|auth-staf|aor-staf)[/ ]\"'\ncek \"Semua endpoint memakai context kantor\" '[ \"$(for e in $STAF; do ast \"pjsip show endpoint $e\" | grep -E \"^ context +: kantor$\"; done | wc -l)\" -eq \"$JML\" ]'\ncek \"Context kantor dan ivr-depan ada\" 'ast \"dialplan show kantor\" | grep -q \"_1XX\" && ast \"dialplan show ivr-depan\" | grep -q \"'\"'\"'s'\"'\"' =>\"'\ncek \"Tidak ada context default, public, demo\" '! ast \"dialplan show\" | grep -qE \"Context '\"'\"'(default|public|demo)'\"'\"'\"'\ncek \"Tidak ada pola ke luar (0X. / 00X.)\" '! ast \"dialplan show kantor\" | grep -qE \"'\"'\"'_0\"'\ncek \"Ring group terisi\" 'ast \"dialplan show globals\" | grep -q \"GRUP_601=PJSIP/\"'\ncek \"Salam IVR sudah direkam\" '[ -s /var/lib/asterisk/sounds/custom/menu-kantor.wav ]'\ncek \"Kotak suara staf + grup lengkap\" '[ \"$(ast \"voicemail show users for kantor\" | grep -c \"^kantor \")\" -eq \"$(grep -c \"=>\" /etc/asterisk/voicemail_staf.conf)\" ]'\ncek \"Firewall nftables aktif (policy drop)\" 'nft list chain inet filter input | grep -q \"policy drop\"'\ncek \"fail2ban menjaga Asterisk\" 'fail2ban-client status asterisk'\n\necho \"Terdaftar sekarang: $(ast \"pjsip show contacts\" | grep -c \"^  Contact:  [0-9]\") telepon\"\necho \"Hasil: $LULUS lulus, $GAGAL gagal\"\n[ \"$GAGAL\" -eq 0 ]\n"
+        },
+        {
+          "id": "pb-m-uji",
+          "kind": "kode",
+          "name": "rencana-uji.md",
+          "lang": "markdown",
+          "content": "# Rencana uji PBX\n\nTanggal: ............  Penguji: ............\n\n| No | Uji | Langkah | Hasil yang diharapkan | Hasil |\n| --- | --- | --- | --- | --- |\n| U1 | Registrasi | Daftarkan 101, 102, 106 | Ketiganya `Avail` di `pjsip show contacts` | |\n| U2 | Panggilan staf | 101 menelepon 102, bicara 30 detik | Suara dua arah jernih, codec g722 | |\n| U3 | Sibuk | 106 menelepon 102 saat U2 berlangsung | Langsung salam voicemail \"sibuk\", 102 tidak mendengar panggilan tunggu | |\n| U4 | Tidak diangkat | 101 menelepon 106, biarkan | 20 detik, lalu voicemail, pesan tersimpan | |\n| U5 | Baca voicemail | 106 menekan *97 | Minta PIN, pesan U4 terdengar | |\n| U6 | Ring group | 101 menelepon 601 | 102-105 berdering bersamaan | |\n| U7 | IVR | 102 menelepon 700, tekan 2 | Salam IVR, lalu grup keuangan berdering | |\n| U8 | IVR salah tombol | 700, tekan 9 | \"invalid\", menu diulang | |\n| U9 | IVR diam | 700, tidak menekan apa pun | Pindah ke resepsionis 101 | |\n| U10 | Nomor tidak ada | 102 menelepon 199 dan 08123456789 | 199: \"invalid\". 0812...: ditolak 404. Tidak berdering di mana pun | |\n| U11 | Sandi salah | Softphone di HP dengan sandi salah 6 kali | IP HP masuk daftar ban fail2ban | |\n| U12 | Di luar LAN | REGISTER dari subnet lain | Ditolak (firewall/permit) | |\n| U13 | QoS | tcpdump saat panggilan | RTP tos 0xb8, SIP tos 0x60 | |\n| U14 | Setelah reboot | Reboot server | Asterisk, nftables, fail2ban hidup sendiri | |\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-uji-skrip",
+          "text": "bash cek-pbx.sh berakhir dengan 0 gagal."
+        },
+        {
+          "id": "pb-uji-rusak",
+          "text": "Saat fail2ban kumatikan, skrip menandai GAGAL."
+        },
+        {
+          "id": "pb-uji-tabel",
+          "text": "Kolom hasil U1 sampai U14 di rencana-uji.md sudah terisi."
+        },
+        {
+          "id": "pb-uji-tos",
+          "text": "tcpdump menunjukkan RTP dari PBX bertanda tos 0xb8."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "pb-pindah-dari-pabx",
+      "title": "Pindah dari PABX lama dan serah terima",
+      "est_minutes": 60,
+      "body": "## Akhir pekan pindahan\n\nTelepon adalah alat kerja. Pindahan yang gagal di hari Senin pagi berarti pelanggan tidak bisa menghubungi kantor. Rencanakan seperti ini:\n\n1. **Seminggu sebelumnya**: pasang softphone di PC dan HP semua staf, sementara PABX lama tetap jalan. Staf mencoba `*43` dan menelepon rekan lewat PBX baru.\n2. **Jumat sore**: jalankan `cek-pbx.sh`, lalu ambil cadangan pertama.\n3. **Sabtu**: cabut pesawat analog. Rekam salam IVR final. Uji ulang U1-U14.\n4. **Senin pagi**: datang lebih awal dan berjaga di dekat resepsionis.\n\nLine PSTN lama masih tersambung ke PABX lama sampai fase 2 (SIP trunk) dipasang. Jadi PABX lama cukup dibiarkan menyala dengan satu pesawat di resepsionis untuk menerima panggilan dari luar.\n\n## Cadangan\n\n```bash\ntar czf /root/pbx-$(date +%F).tar.gz /etc/asterisk /var/spool/asterisk/voicemail /var/lib/asterisk/sounds/custom /root/pbx\nls -lh /root/pbx-*.tar.gz\n```\n\nSalin arsip ke laptop dengan `scp`, lalu simpan di flashdisk kantor yang dikunci. Arsip ini berisi sandi, jadi perlakukan seperti kunci kantor.\n\n## Pastikan bertahan setelah reboot\n\n```bash\nsystemctl is-enabled asterisk nftables fail2ban\nreboot\n```\n\nSetelah server hidup lagi, tunggu satu menit lalu jalankan `bash /root/pbx/cek-pbx.sh`. Softphone akan mendaftar ulang sendiri dalam beberapa menit.\n\n## Serah terima\n\n`panduan-staf.md` adalah kartu satu halaman untuk ditempel di meja: nomor penting, kode bintang, dan apa yang dilakukan kalau telepon mati. Cetak bersama daftar nomor staf.\n\nBagikan sandi dan PIN dari `sandi-staf.csv` **satu per satu**, di kertas atau pesan pribadi, bukan di grup WhatsApp kantor. Setelah semua staf terpasang, simpan `sandi-staf.csv` hanya di server dan di arsip cadangan.\n",
+      "materials": [
+        {
+          "id": "pb-m-panduan",
+          "kind": "kode",
+          "name": "panduan-staf.md",
+          "lang": "markdown",
+          "content": "# Telepon kantor baru: panduan singkat\n\nNomor kamu ada di kartu dari Teguh (IT). Sandi jangan dibagikan ke siapa pun.\n\n| Tekan | Untuk |\n| --- | --- |\n| 101 | Resepsionis |\n| 102-115 | Rekan kerja (lihat daftar di dinding) |\n| 601 / 602 / 603 | Grup penjualan / keuangan / gudang |\n| *97 | Dengar pesan suara kamu (masukkan PIN, lalu tekan #) |\n| *98 | Dengar pesan grup (masukkan nomor grup, lalu PIN grup) |\n| *43 | Uji suara: dengar suaramu sendiri |\n\nSaat mendengar pesan: 5 ulang, 6 berikutnya, 7 hapus, 9 simpan, # keluar.\n\n## Memindahkan panggilan\nTekan tombol Transfer di aplikasi, ketik nomor tujuan, lalu tekan panggil.\n\n## Kalau telepon tidak bisa dipakai\n1. Cek aplikasi menunjukkan status terdaftar (hijau / Registered / Online).\n2. Pastikan PC atau HP tersambung ke jaringan kantor, bukan data seluler.\n3. Di HP: matikan penghemat baterai untuk aplikasi telepon.\n4. Masih gagal? Hubungi Teguh di 115.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-dep-cadangan",
+          "text": "Arsip cadangan sudah kubuat dan kusalin keluar dari server."
+        },
+        {
+          "id": "pb-dep-reboot",
+          "text": "Setelah reboot, cek-pbx.sh tetap 0 gagal tanpa campur tangan."
+        },
+        {
+          "id": "pb-dep-kartu",
+          "text": "panduan-staf.md sudah kusesuaikan dan siap dicetak."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "pb-readme-dan-kirim",
+      "title": "README dan kirim hasil",
+      "est_minutes": 45,
+      "body": "## Untuk Teguh dan teknisi berikutnya\n\nSetahun lagi, seseorang harus menambah staf, mengganti sandi yang bocor, atau memasang SIP trunk. README adalah satu-satunya pegangannya.\n\n## Susunan repositori\n\n```text\npbx-kantor/\n  README.md\n  .gitignore\n  brief.md  rencana-nomor.md  rencana-jaringan.md  rencana-uji.md  panduan-staf.md\n  staf.csv  buat-pjsip.py  hitung-bandwidth.py  cek-pbx.sh\n  asterisk/   pjsip.conf  extensions.conf  voicemail.conf  grup_staf.conf\n  sistem/     nftables.conf  asterisk.local\n  bukti/      tangkapan layar uji\n```\n\n`.gitignore` dari Bahan menyingkirkan berkas yang berisi rahasia: `sandi-staf.csv`, `pjsip_staf.conf`, dan `voicemail_staf.conf`. `grup_staf.conf` aman di-commit karena hanya berisi nomor. Siapa pun yang punya repositori bisa membuat ulang semuanya dengan `buat-pjsip.py`, tetapi tidak bisa membaca sandi staf.\n\nSebelum push, pastikan tidak ada sandi yang tertinggal:\n\n```bash\ngit status --ignored\ngit add -A\ngit grep --cached -nE \"password=[A-Za-z0-9]{20}|=> [0-9]{6},\"\n```\n\n`git status --ignored` harus menunjukkan ketiga berkas rahasia di bagian *Ignored files*. `git grep --cached` hanya mencari di berkas yang akan di-commit, dan tidak boleh menemukan apa pun: tidak ada sandi 20 karakter dan tidak ada PIN voicemail.\n\n## Kirim hasilmu\n\nTulis README dari template di Bahan dan sesuaikan dengan PBX-mu (IP, versi, hasil uji). Push ke GitHub, lalu tempel tautan repositori di kolom pengumpulan di halaman ringkasan proyek ini. Kalau kamu merekam video demo panggilan, IVR, dan voicemail (maksimal 5 menit), sertakan tautannya di README.\n",
+      "materials": [
+        {
+          "id": "pb-m-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "gitignore",
+          "content": "# hasil buat-pjsip.py: berisi sandi dan PIN\nsandi-staf.csv\npjsip_staf.conf\nvoicemail_staf.conf\n# rekaman dan arsip dari server\n*.wav\n*.tar.gz\n"
+        },
+        {
+          "id": "pb-m-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# PBX Kantor PT Tirta Kencana\n\nIP-PBX Asterisk 22 LTS di Debian 13 pengganti PABX analog: 15 extension PJSIP,\n3 ring group, IVR, dan voicemail. Telepon memakai softphone di LAN kantor.\n\n## Ringkasan\n| Hal | Nilai |\n| --- | --- |\n| Server | srv-pbx, 192.168.30.5, Debian 13, Asterisk 22.12.0 dari kode sumber |\n| Akun | 101-115 (staf.csv), dibuat dengan buat-pjsip.py |\n| Grup | 601 penjualan, 602 keuangan, 603 gudang |\n| IVR | 700 (salam direkam dari 101 lewat *77) |\n| Kode | *97 pesan sendiri, *98 pesan grup, *43 uji gema |\n| Codec | G.722, lalu A-law, lalu u-law |\n| QoS | RTP DSCP EF (46), SIP CS3 (24) |\n| Keamanan | Hanya LAN (permit + nftables), fail2ban 5 kali gagal = ban 1 jam |\n\n## Berkas\n- `pjsip.conf`, `extensions.conf`, `voicemail.conf`: salinan /etc/asterisk\n- `staf.csv`, `buat-pjsip.py`: sumber akun (hasilnya tidak di-commit)\n- `hitung-bandwidth.py`, `rencana-jaringan.md`: perhitungan bandwidth dan QoS\n- `nftables.conf`, `asterisk.local`: firewall dan fail2ban\n- `cek-pbx.sh`, `rencana-uji.md`: uji\n- `panduan-staf.md`: kartu panduan untuk staf\n\n## Pekerjaan rutin\n### Menambah staf\n1. Tambah baris di `staf.csv`, jalankan `python3 buat-pjsip.py staf.csv`\n   (sandi lama tetap, staf baru mendapat sandi baru).\n2. Salin `pjsip_staf.conf`, `voicemail_staf.conf`, `grup_staf.conf` ke /etc/asterisk,\n   lalu `sudo asterisk -rx \"core reload\"`.\n3. Beri staf kartu berisi nomor, sandi, dan PIN dari `sandi-staf.csv`.\n\n### Staf keluar\nHapus barisnya di staf.csv dan di sandi-staf.csv, jalankan ulang generator, reload.\n\n### Membuka IP yang terblokir\n`sudo fail2ban-client set asterisk unbanip 192.168.30.xx`\n\n### Cadangan\n`sudo tar czf pbx-$(date +%F).tar.gz /etc/asterisk /var/spool/asterisk/voicemail /var/lib/asterisk/sounds/custom`\nSimpan di luar server. Berkas ini berisi sandi.\n\n## Uji\n`sudo bash cek-pbx.sh` harus berakhir \"0 gagal\". Rencana uji lengkap di `rencana-uji.md`.\n\n## Fase 2\nSIP trunk dari operator (context `dari-trunk` -> `ivr-depan`), telepon IP dengan\nVLAN suara, dan antrean panggilan.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pb-dok-ignore",
+          "text": "git status --ignored menunjukkan sandi-staf.csv, pjsip_staf.conf, dan voicemail_staf.conf diabaikan."
+        },
+        {
+          "id": "pb-dok-readme",
+          "text": "README-ku berisi ringkasan, berkas, pekerjaan rutin, cara uji, dan fase 2."
+        },
+        {
+          "id": "pb-dok-kirim",
+          "text": "Tautan repositori sudah kukirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
