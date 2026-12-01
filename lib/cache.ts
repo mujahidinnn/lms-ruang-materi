@@ -4,15 +4,32 @@
 // src/lib/cdn.ts).
 // ponytail: per-instance memory, a shared store (Vercel Runtime Cache, Redis) if staleness after publish matters.
 const TTL_MS = 60_000;
+const RETRY_MS = 500;
 const store = new Map<string, { at: number; value: Promise<unknown> }>();
 
 export function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const hit = store.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value as Promise<T>;
-  const value = fn();
-  store.set(key, { at: Date.now(), value });
-  // A failed read is not kept.
-  value.catch(() => store.delete(key));
+  // A busy database (right after a deploy every instance starts cold) can hit
+  // the anon statement timeout: try once more, then serve the last good value.
+  let stale = false;
+  const value = fn()
+    .catch(() => new Promise((r) => setTimeout(r, RETRY_MS)).then(fn))
+    .catch((e) => {
+      if (!hit) throw e;
+      stale = true;
+      return hit.value as Promise<T>;
+    });
+  const entry = { at: Date.now(), value };
+  store.set(key, entry);
+  // A failed read is not kept: drop it, or keep the stale entry's old time so
+  // the next call tries the database again.
+  const forget = () => {
+    if (store.get(key) !== entry) return;
+    if (hit && stale) store.set(key, hit);
+    else store.delete(key);
+  };
+  value.then(() => stale && forget(), forget);
   return value;
 }
 
