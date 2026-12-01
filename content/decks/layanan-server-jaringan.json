@@ -1,0 +1,361 @@
+{
+ "theme": "layanan",
+ "deck": "Layanan Server Jaringan",
+ "kicker": "KELAS",
+ "subtitle": "DHCP, DNS, web, database, mail, FTP, Samba, proxy, dan NTP di Debian 13 gaya UKK TKJ",
+ "slides": [
+  {
+   "title": "Layanan Server Jaringan"
+  },
+  {
+   "title": "Peta layanan server UKK",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Satu server Debian menjalankan DHCP, DNS, web, database, mail, FTP, Samba, proxy, NTP",
+    "Klien Windows atau Linux di LAN menguji tiap layanan",
+    "Urutan aman: jaringan dulu, lalu DNS, lalu layanan yang memakai nama",
+    "Tiap layanan: pasang, konfigurasi, cek sintaks, restart, uji dari klien"
+   ],
+   "note": "Penguji menilai hasil uji dari klien, bukan hanya berkas konfigurasi."
+  },
+  {
+   "title": "Topologi lab dan rencana IP",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Jaringan 192.168.10.0/24, router lab 192.168.10.1",
+    "Server srv.sekolah.test 192.168.10.10 (IP statis)",
+    "Pool DHCP klien 192.168.10.100 sampai 192.168.10.200",
+    "Domain sekolah.test: .test dicadangkan untuk uji (RFC 2606)"
+   ],
+   "note": "Tulis rencana IP di kertas sebelum mengetik konfigurasi apa pun."
+  },
+  {
+   "title": "IP statis di Debian 13",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "Instalasi tanpa desktop memakai ifupdown: /etc/network/interfaces",
+    "Ganti inet dhcp menjadi inet static, isi address dan gateway",
+    "Terapkan: systemctl restart networking, cek ip -4 addr"
+   ],
+   "code": "auto enp0s3\niface enp0s3 inet static\n    address 192.168.10.10/24\n    gateway 192.168.10.1"
+  },
+  {
+   "title": "Hostname, repositori, update",
+   "kicker": "PERSIAPAN",
+   "bullets": [
+    "hostnamectl set-hostname srv, lalu catat di /etc/hosts",
+    "Repositori Debian 13: /etc/apt/sources.list.d/debian.sources",
+    "Selalu apt update lalu apt upgrade sebelum memasang layanan"
+   ],
+   "code": "192.168.10.10  srv.sekolah.test  srv\n\nTypes: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main non-free-firmware"
+  },
+  {
+   "title": "DHCP: DORA dan pilihan server",
+   "kicker": "DHCP",
+   "bullets": [
+    "Discover, Offer, Request, Ack: klien dapat IP, gateway, DNS",
+    "Server UDP 67, klien UDP 68",
+    "ISC DHCP (isc-dhcp-server) sudah tidak dirawat ISC sejak akhir 2022",
+    "ISC menyarankan Kea; Debian 13 menyediakan kea-dhcp4-server"
+   ],
+   "note": "isc-dhcp-server masih ada di repositori, tapi pakai Kea untuk server baru."
+  },
+  {
+   "title": "Konfigurasi Kea DHCPv4",
+   "kicker": "DHCP",
+   "bullets": [
+    "Berkas JSON: /etc/kea/kea-dhcp4.conf",
+    "interfaces-config, subnet4, pools, option-data"
+   ],
+   "code": "\"subnet4\": [{\n  \"id\": 1,\n  \"subnet\": \"192.168.10.0/24\",\n  \"pools\": [{ \"pool\": \"192.168.10.100 - 192.168.10.200\" }],\n  \"option-data\": [\n    { \"name\": \"routers\", \"data\": \"192.168.10.1\" },\n    { \"name\": \"domain-name-servers\", \"data\": \"192.168.10.10\" }\n  ]\n}]"
+  },
+  {
+   "title": "Uji DHCP",
+   "kicker": "DHCP",
+   "bullets": [
+    "Cek sintaks dulu: kea-dhcp4 -t /etc/kea/kea-dhcp4.conf",
+    "systemctl restart kea-dhcp4-server lalu status",
+    "Klien: ipconfig /renew atau restart jaringan, lihat IP dari pool",
+    "Sewa tercatat di /var/lib/kea/kea-leases4.csv"
+   ],
+   "note": "Matikan DHCP lain (router lab) di segmen yang sama agar tidak berebut."
+  },
+  {
+   "title": "DNS dan jenis record",
+   "kicker": "DNS",
+   "bullets": [
+    "A: nama ke IPv4, AAAA: nama ke IPv6, PTR: IP ke nama",
+    "CNAME: alias ke nama lain, MX: server mail domain",
+    "NS: server otoritatif zona, SOA: data induk zona",
+    "Server DNS: BIND9 (paket bind9), port 53 UDP dan TCP"
+   ]
+  },
+  {
+   "title": "Mendaftarkan zona",
+   "kicker": "DNS",
+   "bullets": [
+    "Zona ditulis di /etc/bind/named.conf.local",
+    "Satu zona forward dan satu zona reverse"
+   ],
+   "code": "zone \"sekolah.test\" {\n    type primary;\n    file \"/etc/bind/db.sekolah.test\";\n};\nzone \"10.168.192.in-addr.arpa\" {\n    type primary;\n    file \"/etc/bind/db.192.168.10\";\n};"
+  },
+  {
+   "title": "Zona forward",
+   "kicker": "DNS",
+   "bullets": [
+    "Nama lengkap diakhiri titik: ns1.sekolah.test.",
+    "Nama tanpa titik otomatis ditambah nama zona"
+   ],
+   "code": "$TTL 86400\n@  IN SOA ns1.sekolah.test. admin.sekolah.test. (\n      2026120101 3600 900 604800 86400 )\n@     IN NS     ns1.sekolah.test.\n@     IN MX 10  mail.sekolah.test.\nns1   IN A      192.168.10.10\nsrv   IN A      192.168.10.10\nmail  IN A      192.168.10.10\nwww   IN CNAME  srv"
+  },
+  {
+   "title": "Zona reverse dan serial SOA",
+   "kicker": "DNS",
+   "bullets": [
+    "Oktet jaringan dibalik: 192.168.10 menjadi 10.168.192.in-addr.arpa",
+    "PTR memakai oktet terakhir host: 10 untuk 192.168.10.10",
+    "Serial wajib naik tiap zona diubah, format umum YYYYMMDDnn"
+   ],
+   "code": "@   IN NS   ns1.sekolah.test.\n10  IN PTR  srv.sekolah.test."
+  },
+  {
+   "title": "Cek dan uji DNS",
+   "kicker": "DNS",
+   "bullets": [
+    "named-checkconf: diam berarti sintaks benar",
+    "named-checkzone memeriksa satu berkas zona",
+    "dig dan nslookup menguji dari server dan klien"
+   ],
+   "code": "named-checkzone sekolah.test /etc/bind/db.sekolah.test\nzone sekolah.test/IN: loaded serial 2026120101\nOK\n\ndig @192.168.10.10 www.sekolah.test\ndig -x 192.168.10.10 @192.168.10.10"
+  },
+  {
+   "title": "Apache2 di Debian",
+   "kicker": "WEB APACHE",
+   "bullets": [
+    "Paket apache2, layanan apache2, port 80 dan 443",
+    "sites-available: semua situs, sites-enabled: situs aktif",
+    "mods-available dan mods-enabled untuk modul",
+    "Akar web bawaan /var/www/html"
+   ]
+  },
+  {
+   "title": "Virtual host berbasis nama",
+   "kicker": "WEB APACHE",
+   "bullets": [
+    "Satu IP, banyak situs: dibedakan dari ServerName"
+   ],
+   "code": "<VirtualHost *:80>\n    ServerName www.sekolah.test\n    ServerAlias sekolah.test\n    DocumentRoot /var/www/sekolah\n    ErrorLog ${APACHE_LOG_DIR}/sekolah-error.log\n    CustomLog ${APACHE_LOG_DIR}/sekolah-access.log combined\n</VirtualHost>"
+  },
+  {
+   "title": "Mengaktifkan situs dan modul",
+   "kicker": "WEB APACHE",
+   "bullets": [
+    "a2ensite dan a2dissite membuat atau menghapus tautan di sites-enabled",
+    "a2enmod ssl, a2enmod rewrite untuk modul",
+    "apache2ctl configtest harus Syntax OK sebelum reload"
+   ],
+   "code": "a2ensite sekolah.conf\na2dissite 000-default.conf\napache2ctl configtest\nsystemctl reload apache2"
+  },
+  {
+   "title": "Membaca log Apache",
+   "kicker": "WEB APACHE",
+   "bullets": [
+    "Log di /var/log/apache2: access.log dan error.log",
+    "Format combined: IP, waktu, permintaan, status, ukuran, referer, agen",
+    "Status 404: berkas tidak ada, 403: izin ditolak, 500: galat server"
+   ],
+   "code": "192.168.10.101 - - [01/Dec/2026:09:15:02 +0700]\n  \"GET /index.html HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\"\n\ntail -f /var/log/apache2/sekolah-access.log"
+  },
+  {
+   "title": "Nginx: server block",
+   "kicker": "WEB NGINX",
+   "bullets": [
+    "Debian juga memakai sites-available dan sites-enabled untuk nginx",
+    "Aktifkan dengan tautan simbolik, cek dengan nginx -t",
+    "Apache dan nginx tidak bisa sama-sama mendengar port 80"
+   ],
+   "code": "server {\n    listen 80;\n    server_name www.sekolah.test;\n    root /var/www/sekolah;\n    index index.html;\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}"
+  },
+  {
+   "title": "HTTPS dengan sertifikat self-signed",
+   "kicker": "HTTPS",
+   "bullets": [
+    "Cocok untuk lab: browser akan memberi peringatan",
+    "Apache: a2enmod ssl, VirtualHost *:443, SSLEngine on",
+    "Nginx: listen 443 ssl, ssl_certificate, ssl_certificate_key"
+   ],
+   "code": "openssl req -x509 -nodes -days 365 -newkey rsa:2048 \\\n  -keyout /etc/ssl/private/sekolah.key \\\n  -out /etc/ssl/certs/sekolah.crt \\\n  -subj \"/CN=www.sekolah.test\" \\\n  -addext \"subjectAltName=DNS:www.sekolah.test\""
+  },
+  {
+   "title": "Let's Encrypt dengan certbot",
+   "kicker": "HTTPS",
+   "bullets": [
+    "Butuh domain publik asli dan port 80 yang bisa dijangkau internet",
+    "Paket certbot plus python3-certbot-apache atau python3-certbot-nginx",
+    "Perpanjangan otomatis lewat certbot.timer, uji dengan --dry-run",
+    "Masa berlaku 90 hari, turun ke 64 hari mulai Februari 2027"
+   ],
+   "code": "certbot --apache -d www.contoh-sekolah.sch.id\ncertbot renew --dry-run"
+  },
+  {
+   "title": "MariaDB: pasang dan amankan",
+   "kicker": "DATABASE",
+   "bullets": [
+    "Debian 13 membawa MariaDB 11.8, layanan mariadb",
+    "Root lokal masuk lewat unix_socket: sudo mariadb",
+    "mariadb-secure-installation: hapus user anonim dan database test",
+    "Bawaan hanya mendengar 127.0.0.1 port 3306"
+   ]
+  },
+  {
+   "title": "User dan hak akses",
+   "kicker": "DATABASE",
+   "bullets": [
+    "Satu aplikasi, satu user, hak secukupnya"
+   ],
+   "code": "CREATE DATABASE sekolah_db;\nCREATE USER 'webuser'@'localhost'\n  IDENTIFIED BY 'Rahasia#2026';\nGRANT SELECT, INSERT, UPDATE, DELETE\n  ON sekolah_db.* TO 'webuser'@'localhost';\nSHOW GRANTS FOR 'webuser'@'localhost';"
+  },
+  {
+   "title": "Contoh aplikasi web",
+   "kicker": "DATABASE",
+   "bullets": [
+    "apt install php libapache2-mod-php php-mysql (PHP 8.4 di Debian 13)",
+    "Aplikasi PHP terhubung ke MariaDB lewat PDO",
+    "Jangan pakai root database untuk aplikasi"
+   ],
+   "code": "$db = new PDO(\n  'mysql:host=localhost;dbname=sekolah_db;charset=utf8mb4',\n  'webuser', 'Rahasia#2026');\nforeach ($db->query('SELECT nama FROM siswa') as $r) {\n  echo htmlspecialchars($r['nama']), '<br>';\n}"
+  },
+  {
+   "title": "Komponen dan port mail",
+   "kicker": "MAIL",
+   "bullets": [
+    "Postfix (MTA) mengirim dan menerima lewat SMTP port 25",
+    "Kirim dari klien: submission 587 (STARTTLS) atau 465 (TLS langsung)",
+    "Dovecot melayani IMAP 143/993 dan POP3 110/995",
+    "MX di DNS menunjuk ke mail.sekolah.test"
+   ]
+  },
+  {
+   "title": "Postfix",
+   "kicker": "MAIL",
+   "bullets": [
+    "Pilih Internet Site, mail name sekolah.test",
+    "home_mailbox = Maildir/ agar surat masuk ke ~/Maildir",
+    "postfix check lalu systemctl restart postfix"
+   ],
+   "code": "postconf -e 'myhostname = mail.sekolah.test'\npostconf -e 'mydestination = $myhostname, sekolah.test, localhost'\npostconf -e 'home_mailbox = Maildir/'\npostconf -n"
+  },
+  {
+   "title": "Dovecot 2.4",
+   "kicker": "MAIL",
+   "bullets": [
+    "Debian 13 membawa Dovecot 2.4: format konfigurasi berbeda dari 2.3",
+    "mail_location sudah diganti mail_driver dan mail_path",
+    "Ubah di /etc/dovecot/conf.d/10-mail.conf"
+   ],
+   "code": "mail_driver = maildir\nmail_path = %{home}/Maildir\n#mail_inbox_path = /var/mail/%{user}"
+  },
+  {
+   "title": "Uji mail, webmail, dan DNS mail",
+   "kicker": "MAIL",
+   "bullets": [
+    "Uji SMTP dengan swaks atau telnet port 25, IMAP dengan mail client",
+    "Roundcube: webmail PHP, paket roundcube",
+    "SPF, DKIM, DMARC: record TXT agar surat tidak dianggap palsu"
+   ],
+   "code": "swaks --to siswa1@sekolah.test --server 192.168.10.10\n\n@       IN TXT \"v=spf1 mx -all\"\n_dmarc  IN TXT \"v=DMARC1; p=none\""
+  },
+  {
+   "title": "FTP dengan vsftpd",
+   "kicker": "BERBAGI BERKAS",
+   "bullets": [
+    "FTP port 21, teks polos: kata sandi bisa disadap",
+    "Konfigurasi /etc/vsftpd.conf",
+    "chroot_local_user mengurung user di home"
+   ],
+   "code": "anonymous_enable=NO\nlocal_enable=YES\nwrite_enable=YES\nchroot_local_user=YES\nallow_writeable_chroot=YES"
+  },
+  {
+   "title": "SFTP lewat OpenSSH",
+   "kicker": "BERBAGI BERKAS",
+   "bullets": [
+    "SFTP berjalan di atas SSH port 22, terenkripsi",
+    "Bukan FTP: tidak butuh vsftpd sama sekali",
+    "Direktori chroot harus milik root dan tidak bisa ditulis orang lain"
+   ],
+   "code": "Match Group sftpsiswa\n    ChrootDirectory /srv/sftp/%u\n    ForceCommand internal-sftp\n    AllowTcpForwarding no"
+  },
+  {
+   "title": "Samba untuk berbagi folder",
+   "kicker": "BERBAGI BERKAS",
+   "bullets": [
+    "Klien Windows membuka \\\\192.168.10.10\\guru",
+    "Port 445 (SMB), layanan smbd",
+    "User Linux harus didaftarkan: smbpasswd -a",
+    "testparm memeriksa smb.conf"
+   ],
+   "code": "[guru]\n   path = /srv/samba/guru\n   valid users = @guru\n   read only = no\n   create mask = 0660\n   directory mask = 0770"
+  },
+  {
+   "title": "Squid: ACL dan blokir situs",
+   "kicker": "PROXY",
+   "bullets": [
+    "Port bawaan 3128, Debian membaca /etc/squid/conf.d/*.conf",
+    "Aturan http_access dibaca dari atas: cocok pertama menang",
+    "dstdomain .contoh.com juga mencakup semua subdomain"
+   ],
+   "code": "acl lan src 192.168.10.0/24\nacl blokir dstdomain .judi.test .game.test\nhttp_access deny blokir\nhttp_access allow lan"
+  },
+  {
+   "title": "Menguji Squid",
+   "kicker": "PROXY",
+   "bullets": [
+    "squid -k parse untuk cek sintaks, systemctl reload squid",
+    "Klien: atur proxy 192.168.10.10:3128 di browser",
+    "Situs diblokir: halaman galat Squid, TCP_DENIED/403 di access.log"
+   ],
+   "code": "curl -x http://192.168.10.10:3128 -I http://www.judi.test\ntail -f /var/log/squid/access.log"
+  },
+  {
+   "title": "NTP: jam server harus benar",
+   "kicker": "NTP",
+   "bullets": [
+    "Jam salah merusak log, sertifikat TLS, dan Kerberos",
+    "Debian memakai systemd-timesyncd sebagai klien sederhana",
+    "chrony bisa menjadi server NTP untuk LAN, port UDP 123"
+   ],
+   "code": "# /etc/chrony/chrony.conf\npool 2.debian.pool.ntp.org iburst\nallow 192.168.10.0/24\n\nchronyc sources\ntimedatectl"
+  },
+  {
+   "title": "systemctl dan journalctl",
+   "kicker": "TROUBLESHOOTING",
+   "bullets": [
+    "systemctl status nama: aktif, gagal, baris log terakhir",
+    "journalctl -u nama -e: log lengkap satu layanan",
+    "Debian 13 tanpa rsyslog bawaan: log ada di journal"
+   ],
+   "code": "systemctl status named\njournalctl -u kea-dhcp4-server -e\nsystemctl enable --now apache2"
+  },
+  {
+   "title": "Port dan firewall",
+   "kicker": "TROUBLESHOOTING",
+   "bullets": [
+    "ss -tulpn: port yang mendengar dan program pemiliknya",
+    "0.0.0.0:53 atau [::]:53 berarti mendengar di semua alamat",
+    "Firewall bisa memblokir walau layanan jalan"
+   ],
+   "code": "ss -tulpn | grep -E ':(53|80|443)\\b'\nufw allow 53\nufw allow 80/tcp\nufw status"
+  },
+  {
+   "title": "Checklist UKK",
+   "kicker": "TROUBLESHOOTING",
+   "bullets": [
+    "Ping dulu, lalu DNS, lalu layanan",
+    "Setiap ubah konfigurasi: cek sintaks, restart, lihat status",
+    "Uji dari klien, bukan hanya dari server",
+    "Catat bukti: tangkapan layar dig, browser, mail client"
+   ],
+   "note": "Layanan gagal start hampir selalu meninggalkan petunjuk di journalctl."
+  }
+ ]
+}

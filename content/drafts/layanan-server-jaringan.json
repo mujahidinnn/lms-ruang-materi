@@ -1,0 +1,1823 @@
+{
+ "title": "Layanan Server Jaringan",
+ "description": "Bangun server sekolah lengkap di Debian 13: DHCP Kea, DNS BIND9, Apache dan nginx dengan HTTPS, MariaDB, mail Postfix dan Dovecot, FTP, SFTP, Samba, Squid, dan NTP, gaya praktik UKK TKJ.",
+ "summary": "Kelas ini menuntunmu menyiapkan satu server Debian 13 yang menjalankan semua layanan yang biasa diujikan di UKK TKJ paket administrasi sistem jaringan. Kamu mulai dari IP statis, hostname, dan repositori, lalu memasang DHCP dengan Kea (pengganti ISC DHCP yang sudah tidak dirawat) dan DNS dengan BIND9 lengkap dengan zona forward, reverse, dan serial SOA.\n\nSetelah nama domain berjalan, kamu membuat virtual host di Apache dan nginx, memasang HTTPS dengan sertifikat self-signed serta mengenal Let's Encrypt, menyiapkan MariaDB dengan user berhak minimum, dan menghubungkan aplikasi PHP. Berikutnya mail server Postfix dan Dovecot 2.4 dengan Maildir, berbagi berkas lewat vsftpd, SFTP, dan Samba, proxy Squid dengan ACL, serta NTP dengan chrony.\n\nSetiap bab mengikuti pola kerja yang sama: pasang, konfigurasi, cek sintaks, restart, lalu uji dari klien. Bab terakhir merangkum troubleshooting dengan systemctl, journalctl, ss, dan firewall. Latihan JavaScript melatih logika di balik konfigurasi, misalnya validator pool DHCP, generator record PTR, dan simulasi ACL Squid, dan proyek akhirnya menghasilkan konfigurasi DHCP, DNS, dan virtual host untuk satu sekolah.",
+ "tips": [
+  "Tulis rencana IP, nama host, dan domain di kertas sebelum mengetik konfigurasi apa pun.",
+  "Setiap selesai mengubah berkas, jalankan alat cek sintaksnya (kea-dhcp4 -t, named-checkzone, apache2ctl configtest, nginx -t, testparm, squid -k parse) sebelum restart.",
+  "Buka journalctl -u nama-layanan -f di terminal kedua saat menguji dari klien, supaya galat langsung terlihat.",
+  "Di berkas zona BIND, periksa titik di akhir setiap nama lengkap dan naikkan serial setiap kali zona berubah.",
+  "Bila memasang firewall lewat SSH, izinkan port 22 dulu sebelum ufw enable.",
+  "Modul lama sering memakai isc-dhcp-server dan mail_location Dovecot 2.3. Cocokkan dengan versi Debian yang kamu pakai."
+ ],
+ "flashcards": [
+  {
+   "front": "Versi Debian di kelas ini",
+   "back": "Debian 13 trixie (stabil), rilis titik terbaru 13.8"
+  },
+  {
+   "front": "Berkas IP statis Debian server",
+   "back": "/etc/network/interfaces (ifupdown): iface enp0s3 inet static, address, gateway"
+  },
+  {
+   "front": "Berkas repositori Debian 13",
+   "back": "/etc/apt/sources.list.d/debian.sources (format deb822)"
+  },
+  {
+   "front": "DORA",
+   "back": "Discover, Offer, Request, Ack: proses klien mendapat IP dari DHCP"
+  },
+  {
+   "front": "Port DHCP",
+   "back": "Server UDP 67, klien UDP 68"
+  },
+  {
+   "front": "Server DHCP di Debian 13",
+   "back": "Kea: paket dan layanan kea-dhcp4-server, berkas /etc/kea/kea-dhcp4.conf (JSON)"
+  },
+  {
+   "front": "Status ISC DHCP",
+   "back": "Tidak dirawat ISC sejak akhir 2022, ISC menyarankan Kea"
+  },
+  {
+   "front": "Cek sintaks Kea",
+   "back": "kea-dhcp4 -t /etc/kea/kea-dhcp4.conf"
+  },
+  {
+   "front": "Record A, AAAA, PTR",
+   "back": "A: nama ke IPv4, AAAA: nama ke IPv6, PTR: IP ke nama"
+  },
+  {
+   "front": "Record CNAME dan MX",
+   "back": "CNAME: alias. MX: server mail domain, angka kecil diutamakan"
+  },
+  {
+   "front": "Nama zona reverse 192.168.10.0/24",
+   "back": "10.168.192.in-addr.arpa"
+  },
+  {
+   "front": "Titik di akhir nama zona",
+   "back": "Nama lengkap. Tanpa titik, nama zona ditambahkan di belakangnya"
+  },
+  {
+   "front": "Serial SOA YYYYMMDDnn",
+   "back": "Tanggal plus nomor urut, wajib naik setiap zona diubah"
+  },
+  {
+   "front": "Cek BIND",
+   "back": "named-checkconf (diam bila benar) dan named-checkzone zona berkas"
+  },
+  {
+   "front": "Aktifkan situs Apache",
+   "back": "a2ensite nama.conf, apache2ctl configtest, systemctl reload apache2"
+  },
+  {
+   "front": "Log Apache Debian",
+   "back": "/var/log/apache2: access.log dan error.log"
+  },
+  {
+   "front": "Cek nginx",
+   "back": "nginx -t, aktifkan situs dengan ln -s ke sites-enabled"
+  },
+  {
+   "front": "Sertifikat self-signed",
+   "back": "openssl req -x509 -nodes -days 365 -newkey rsa:2048 plus subjectAltName"
+  },
+  {
+   "front": "Let's Encrypt",
+   "back": "Butuh domain publik, certbot --apache atau --nginx, perpanjangan lewat certbot.timer"
+  },
+  {
+   "front": "Root MariaDB di Debian",
+   "back": "sudo mariadb (autentikasi unix_socket)"
+  },
+  {
+   "front": "User MariaDB",
+   "back": "'nama'@'host', misalnya 'webuser'@'localhost' atau 'guru'@'192.168.10.%'"
+  },
+  {
+   "front": "Port mail",
+   "back": "SMTP 25, submission 587, SMTPS 465, IMAP 143/993, POP3 110/995"
+  },
+  {
+   "front": "Maildir di Postfix",
+   "back": "home_mailbox = Maildir/"
+  },
+  {
+   "front": "Maildir di Dovecot 2.4",
+   "back": "mail_driver = maildir, mail_path = %{home}/Maildir"
+  },
+  {
+   "front": "SFTP terkurung",
+   "back": "Match Group, ChrootDirectory milik root, ForceCommand internal-sftp"
+  },
+  {
+   "front": "Samba",
+   "back": "share di smb.conf, smbpasswd -a user, testparm, port TCP 445"
+  },
+  {
+   "front": "Squid http_access",
+   "back": "Dibaca dari atas, baris pertama yang cocok menang, port 3128"
+  },
+  {
+   "front": "NTP",
+   "back": "UDP 123. timesyncd hanya klien, chrony dengan allow subnet bisa jadi server"
+  },
+  {
+   "front": "ss -tulpn",
+   "back": "Port TCP/UDP yang mendengar beserta prosesnya. 127.0.0.1 berarti hanya lokal"
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kamu baru memasang Debian 13 server dan akan mengerjakan soal UKK. Urutan kerja yang paling aman adalah...",
+   "code": "",
+   "options": [
+    "Web server dulu, lalu IP statis, terakhir DNS",
+    "IP statis dan repositori, lalu DNS, lalu layanan yang memakai nama",
+    "Mail server dulu karena konfigurasinya paling lama, setelah itu baru jaringan dan DNS",
+    "Firewall dulu dengan menutup semua port, lalu layanan"
+   ],
+   "answer": 1,
+   "explanation": "Jaringan harus beres agar apt jalan. DNS berikutnya karena web, mail, dan proxy diuji dengan nama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk memeriksa berkas Kea tanpa menjalankan servernya adalah...",
+   "code": "",
+   "options": [
+    "named-checkconf /etc/kea/kea-dhcp4.conf",
+    "systemctl check kea-dhcp4-server",
+    "kea-dhcp4 -t /etc/kea/kea-dhcp4.conf",
+    "dhcpd -t -cf /etc/kea/kea-dhcp4.conf"
+   ],
+   "answer": 2,
+   "explanation": "kea-dhcp4 -t memuat dan memeriksa berkas lalu keluar. dhcpd adalah server ISC lama, named-checkconf untuk BIND."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Record yang dipakai untuk mencari nama dari alamat IP adalah...",
+   "code": "",
+   "options": [
+    "CNAME",
+    "MX",
+    "PTR",
+    "AAAA"
+   ],
+   "answer": 2,
+   "explanation": "PTR ada di zona reverse dan memetakan IP ke nama."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Hasil named-checkzone berikut menunjukkan...",
+   "code": "zone sekolah.test/IN: loaded serial 2026120101\nOK",
+   "options": [
+    "Berkas zona benar dan bisa dimuat dengan serial 2026120101",
+    "Zona sudah dimuat ke server dan layanan named sudah restart",
+    "Serial terlalu kecil sehingga perlu dinaikkan",
+    "Zona reverse untuk sekolah.test sudah dibuat otomatis"
+   ],
+   "answer": 0,
+   "explanation": "named-checkzone hanya memeriksa berkas. Ia tidak merestart named dan tidak membuat zona lain."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Record MX boleh menunjuk ke nama yang merupakan CNAME, asalkan CNAME itu mengarah ke record A.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. Target MX dan NS harus nama yang punya record A atau AAAA, bukan alias."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Lokasi log Apache bawaan di Debian adalah...",
+   "code": "",
+   "options": [
+    "/etc/apache2/logs",
+    "/var/log/apache2",
+    "/var/www/logs",
+    "/usr/share/apache2/log"
+   ],
+   "answer": 1,
+   "explanation": "${APACHE_LOG_DIR} bernilai /var/log/apache2."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi openssl yang membuat kunci privat tanpa kata sandi sehingga web server bisa start tanpa ditanya adalah...",
+   "code": "",
+   "options": [
+    "-x509",
+    "-nodes",
+    "-days",
+    "-subj"
+   ],
+   "answer": 1,
+   "explanation": "-nodes berarti kunci tidak dienkripsi. -x509 membuat sertifikat langsung, -days masa berlaku, -subj data subjek."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nama skrip pengaman MariaDB yang benar di Debian 13 adalah...",
+   "code": "",
+   "options": [
+    "mariadb-secure-installation",
+    "mysql-hardening",
+    "mariadb-setup-root",
+    "secure-mariadb-server"
+   ],
+   "answer": 0,
+   "explanation": "Skrip resminya mariadb-secure-installation. Nama lama mysql_secure_installation masih muncul di modul lama."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa fungsi baris konfigurasi Postfix berikut?",
+   "code": "home_mailbox = Maildir/",
+   "options": [
+    "Menyimpan surat satu berkas per surat di folder Maildir milik user",
+    "Menyimpan semua surat semua user di satu berkas besar /var/mail/Maildir",
+    "Mengirim surat keluar hanya lewat folder Maildir di server lain",
+    "Mengaktifkan IMAP di port 143"
+   ],
+   "answer": 0,
+   "explanation": "Garis miring di akhir menandakan format Maildir di ~/Maildir/. IMAP dilayani Dovecot, bukan Postfix."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Kode balasan SMTP yang diawali angka 5 menandakan galat permanen.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. 2xx berhasil, 4xx galat sementara, 5xx galat permanen seperti 550 user tidak ada."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk memeriksa sintaks smb.conf adalah...",
+   "code": "",
+   "options": [
+    "smbclient -L",
+    "smbpasswd -a",
+    "testparm",
+    "sshd -t"
+   ],
+   "answer": 2,
+   "explanation": "testparm membaca smb.conf dan melaporkan galat. smbclient untuk menguji akses, smbpasswd untuk user."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di Debian, aturan Squid buatanmu sebaiknya ditulis di...",
+   "code": "",
+   "options": [
+    "Paling bawah squid.conf, sesudah baris http_access deny all yang bawaan",
+    "/var/log/squid/access.log agar langsung tercatat",
+    "/etc/hosts dengan format acl",
+    "/etc/squid/conf.d/, yang dibaca sebelum http_access deny all"
+   ],
+   "answer": 3,
+   "explanation": "Debian menaruh include /etc/squid/conf.d/*.conf tepat sebelum deny all. Aturan setelah deny all tidak pernah tercapai."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "NTP berjalan di...",
+   "code": "",
+   "options": [
+    "TCP port 123",
+    "UDP port 67",
+    "TCP port 3128",
+    "UDP port 123"
+   ],
+   "answer": 3,
+   "explanation": "NTP memakai UDP 123. UDP 67 adalah DHCP server, 3128 Squid."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Layanan active, ss menunjukkan 0.0.0.0:80, dan curl dari server berhasil, tetapi klien timeout. Kemungkinan terbesar...",
+   "code": "",
+   "options": [
+    "Apache belum dipasang di server",
+    "Virtual host salah menulis DocumentRoot",
+    "DNS klien mengembalikan NXDOMAIN",
+    "Firewall di server belum mengizinkan port 80"
+   ],
+   "answer": 3,
+   "explanation": "Layanan dan port sehat, uji lokal berhasil, tetapi akses dari luar timeout: ciri khas firewall. DocumentRoot salah memberi 404, bukan timeout."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "systemctl reload apache2 membaca ulang konfigurasi tanpa memutus koneksi yang sedang berjalan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. Untuk perubahan konfigurasi biasa, reload cukup. Restart lebih aman saat mengaktifkan modul baru."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Debian versi stabil yang dipakai di kelas ini adalah...",
+   "code": "",
+   "options": [
+    "Debian 13 trixie",
+    "Debian 12 bookworm",
+    "Debian 11 bullseye",
+    "Debian 14 forky"
+   ],
+   "answer": 0,
+   "explanation": "Kelas ini memakai Debian 13 trixie, versi stabil saat kelas ditulis."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Domain sekolah.test dipakai di kelas ini karena...",
+   "code": "",
+   "options": [
+    "Akhiran .test wajib dipakai untuk semua sekolah di Indonesia",
+    "Akhiran .test dicadangkan untuk pengujian, jadi tak bentrok dengan domain asli",
+    "Akhiran .test otomatis mendapat sertifikat Let's Encrypt gratis tanpa verifikasi apa pun",
+    "Akhiran .test lebih cepat diterjemahkan oleh DNS publik"
+   ],
+   "answer": 1,
+   "explanation": "RFC 2606 mencadangkan .test untuk pengujian."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Setelah mengubah /etc/network/interfaces, perintah untuk menerapkan perubahan adalah...",
+   "code": "",
+   "options": [
+    "systemctl restart network-manager-ui",
+    "apt reload network",
+    "systemctl restart networking",
+    "hostnamectl apply"
+   ],
+   "answer": 2,
+   "explanation": "Layanan ifupdown di Debian bernama networking."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk mengganti hostname server menjadi srv adalah...",
+   "code": "",
+   "options": [
+    "hostnamectl set-hostname srv",
+    "hostname --save srv",
+    "sethost srv permanent",
+    "nmcli hostname srv --all"
+   ],
+   "answer": 0,
+   "explanation": "hostnamectl set-hostname menyimpan nama secara permanen. Jangan lupa menyesuaikan /etc/hosts."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port yang dipakai server dan klien DHCP berturut-turut adalah...",
+   "code": "",
+   "options": [
+    "TCP 67 dan TCP 68",
+    "UDP 67 dan UDP 68",
+    "UDP 53 dan UDP 54",
+    "UDP 68 dan UDP 67"
+   ],
+   "answer": 1,
+   "explanation": "Server mendengar di UDP 67, klien di UDP 68."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berkas konfigurasi server DHCPv4 Kea di Debian adalah...",
+   "code": "",
+   "options": [
+    "/etc/dhcp/dhcpd.conf",
+    "/etc/kea/kea-dhcp4.conf",
+    "/etc/default/isc-dhcp-server",
+    "/etc/kea/dhcp.json"
+   ],
+   "answer": 1,
+   "explanation": "dhcpd.conf milik ISC DHCP lama. Kea memakai /etc/kea/kea-dhcp4.conf."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa fungsi bagian konfigurasi Kea berikut?",
+   "code": "\"option-data\": [\n  { \"name\": \"routers\", \"data\": \"192.168.10.1\" },\n  { \"name\": \"domain-name-servers\", \"data\": \"192.168.10.10\" }\n]",
+   "options": [
+    "Memberi tahu klien gateway 192.168.10.1 dan DNS 192.168.10.10",
+    "Membuat Kea menjadi router dan server DNS sekaligus",
+    "Membatasi pool hanya dari 192.168.10.1 sampai 192.168.10.10 untuk klien",
+    "Menyimpan sewa klien di dua server berbeda"
+   ],
+   "answer": 0,
+   "explanation": "option-data berisi opsi yang dikirim ke klien. Kea tidak menjadi router atau DNS."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Reservasi Kea memetakan alamat MAC tertentu ke alamat IP tetap.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. reservations dengan hw-address dan ip-address memberi perangkat seperti printer alamat yang selalu sama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di klien Windows, baris yang membuktikan bahwa alamat diberikan oleh server Kea, bukan router, ada di keluaran...",
+   "code": "",
+   "options": [
+    "ping 192.168.10.10 pada baris TTL",
+    "nslookup pada baris Non-authoritative answer",
+    "tracert pada lompatan pertama",
+    "ipconfig /all pada baris DHCP Server"
+   ],
+   "answer": 3,
+   "explanation": "ipconfig /all menampilkan alamat server DHCP yang memberi sewa."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Record DNS untuk alias www yang menunjuk ke srv adalah...",
+   "code": "",
+   "options": [
+    "www IN CNAME srv",
+    "www IN PTR srv",
+    "www IN MX srv",
+    "www IN NS srv"
+   ],
+   "answer": 0,
+   "explanation": "CNAME membuat nama menjadi alias dari nama lain."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di antara dua record MX dengan angka 10 dan 20, server yang diutamakan adalah...",
+   "code": "",
+   "options": [
+    "Yang berangka 20",
+    "Dipilih acak tanpa memperhatikan angka",
+    "Yang namanya lebih pendek",
+    "Yang berangka 10"
+   ],
+   "answer": 3,
+   "explanation": "Angka MX lebih kecil berarti prioritas lebih tinggi."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Pada SOA berikut, admin.sekolah.test. berarti...",
+   "code": "@ IN SOA ns1.sekolah.test. admin.sekolah.test. ( 2026120101 3600 900 604800 86400 )",
+   "options": [
+    "Server DNS sekunder bernama admin",
+    "Host admin yang wajib punya record A",
+    "Alamat email admin@sekolah.test",
+    "Nama zona reverse untuk admin"
+   ],
+   "answer": 2,
+   "explanation": "Kolom kedua SOA adalah email penanggung jawab, dengan titik menggantikan @."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa serial SOA perlu dinaikkan setiap kali zona diubah?",
+   "code": "",
+   "options": [
+    "BIND menolak membaca zona yang serialnya bernilai genap atau berakhiran nol",
+    "Serial menentukan TTL setiap record di zona",
+    "Serial dipakai klien untuk memilih server MX",
+    "Server sekunder hanya mengambil zona baru bila serialnya lebih besar"
+   ],
+   "answer": 3,
+   "explanation": "Serial adalah versi zona. Tanpa kenaikan, sekunder menganggap zonanya sudah terbaru."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Dengan zona reverse 10.168.192.in-addr.arpa, record berikut memetakan alamat...",
+   "code": "25  IN PTR  lab.sekolah.test.",
+   "options": [
+    "10.168.192.25 ke lab.sekolah.test",
+    "25.10.168.192 ke lab.sekolah.test",
+    "192.168.10.25 ke lab.sekolah.test",
+    "192.168.25.10 ke lab.sekolah.test"
+   ],
+   "answer": 2,
+   "explanation": "25 di zona 10.168.192.in-addr.arpa adalah 25.10.168.192.in-addr.arpa, yaitu alamat 192.168.10.25."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah dig untuk menanyakan nama dari alamat 192.168.10.10 ke server 192.168.10.10 adalah...",
+   "code": "",
+   "options": [
+    "dig @192.168.10.10 PTR srv",
+    "dig @192.168.10.10 -x 192.168.10.10",
+    "dig -r 192.168.10.10",
+    "dig @192.168.10.10 192.168.10.10 A +short"
+   ],
+   "answer": 1,
+   "explanation": "Opsi -x membuat kueri reverse dan membalik oktet secara otomatis."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "type primary di named.conf.local adalah nama baru untuk type master, dan keduanya diterima BIND 9.20.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. Istilah primary dan secondary menggantikan master dan slave."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Paket Debian yang berisi perintah dig dan nslookup adalah...",
+   "code": "",
+   "options": [
+    "bind9-dnsutils",
+    "bind9-doc",
+    "kea-common",
+    "resolvconf"
+   ],
+   "answer": 0,
+   "explanation": "dig dan nslookup ada di bind9-dnsutils."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Direktori Apache yang berisi tautan ke situs yang aktif adalah...",
+   "code": "",
+   "options": [
+    "/etc/apache2/sites-available",
+    "/etc/apache2/mods-enabled",
+    "/etc/apache2/sites-enabled",
+    "/var/www/html"
+   ],
+   "answer": 2,
+   "explanation": "sites-available berisi semua situs, sites-enabled hanya tautan ke yang aktif."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Direktif Apache yang menambahkan nama lain untuk virtual host yang sama adalah...",
+   "code": "",
+   "options": [
+    "DocumentRoot",
+    "ServerAlias",
+    "ServerAdmin",
+    "CustomLog"
+   ],
+   "answer": 1,
+   "explanation": "ServerAlias menambahkan nama selain ServerName."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Modul Apache yang harus diaktifkan sebelum memakai SSLEngine on adalah...",
+   "code": "",
+   "options": [
+    "rewrite, dengan a2enmod rewrite",
+    "ssl, dengan a2enmod ssl",
+    "php, dengan a2enmod php",
+    "headers, dengan a2enmod headers"
+   ],
+   "answer": 1,
+   "explanation": "SSLEngine berasal dari mod_ssl."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Kode status 403 di access log berarti berkas yang diminta tidak ada di server.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. 403 berarti akses ditolak. Berkas tidak ada adalah 404."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk memeriksa sintaks konfigurasi nginx adalah...",
+   "code": "",
+   "options": [
+    "nginx --check-all",
+    "apache2ctl configtest",
+    "systemctl verify nginx",
+    "nginx -t"
+   ],
+   "answer": 3,
+   "explanation": "nginx -t memeriksa sintaks dan mencetak syntax is ok bila benar."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa opsi -addext subjectAltName perlu ditambahkan saat membuat sertifikat self-signed?",
+   "code": "",
+   "options": [
+    "Tanpa SAN sertifikat tidak bisa dienkripsi",
+    "SAN membuat sertifikat dipercaya browser tanpa peringatan",
+    "Browser modern memeriksa nama di SAN, bukan hanya CN",
+    "SAN diperlukan agar kunci privat punya kata sandi"
+   ],
+   "answer": 2,
+   "explanation": "SAN berisi nama domain yang dicocokkan browser. Sertifikat tetap self-signed sehingga peringatan tetap ada."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk menguji perpanjangan sertifikat Let's Encrypt tanpa benar-benar memperbarui adalah...",
+   "code": "",
+   "options": [
+    "certbot delete --test",
+    "openssl renew --simulate",
+    "certbot renew --dry-run",
+    "systemctl renew certbot"
+   ],
+   "answer": 2,
+   "explanation": "--dry-run mensimulasikan perpanjangan ke server staging."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Konfigurasi nginx yang mengalihkan semua pengunjung HTTP ke HTTPS adalah...",
+   "code": "",
+   "options": [
+    "listen 443 redirect;",
+    "ssl_redirect on;",
+    "rewrite http https permanent off always;",
+    "return 301 https://$host$request_uri;"
+   ],
+   "answer": 3,
+   "explanation": "return 301 mengirim pengalihan permanen ke alamat HTTPS dengan host dan path yang sama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Debian 13 membawa MariaDB versi...",
+   "code": "",
+   "options": [
+    "10.3",
+    "11.8",
+    "8.0",
+    "5.7"
+   ],
+   "answer": 1,
+   "explanation": "Debian 13 trixie membawa MariaDB 11.8."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa efek perintah berikut?",
+   "code": "GRANT SELECT ON nilai.* TO 'guru'@'192.168.10.%';",
+   "options": [
+    "User guru bisa membaca semua database di server dari alamat mana saja di internet",
+    "User guru bisa menghapus tabel di database nilai",
+    "Database nilai hanya bisa dibuka dari localhost",
+    "User guru dari LAN 192.168.10.x hanya bisa membaca tabel di database nilai"
+   ],
+   "answer": 3,
+   "explanation": "Host 192.168.10.% mencakup LAN, nilai.* semua tabel database nilai, dan SELECT hanya membaca."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Paket yang dibutuhkan agar PHP di Apache bisa terhubung ke MariaDB adalah...",
+   "code": "",
+   "options": [
+    "php-mariadb-server",
+    "php-mysql",
+    "mariadb-client-php",
+    "libapache2-mod-mysql"
+   ],
+   "answer": 1,
+   "explanation": "php-mysql berisi driver PDO MySQL dan mysqli yang juga dipakai untuk MariaDB."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Peran Dovecot di mail server kelas ini adalah...",
+   "code": "",
+   "options": [
+    "Melayani IMAP dan POP3 agar klien bisa membaca surat",
+    "Mengirim surat antar server lewat SMTP port 25 seperti Postfix",
+    "Menerjemahkan record MX di DNS",
+    "Menyaring spam dengan SPF"
+   ],
+   "answer": 0,
+   "explanation": "Postfix adalah MTA untuk SMTP, Dovecot melayani IMAP dan POP3."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port submission untuk klien mengirim surat dengan STARTTLS adalah...",
+   "code": "",
+   "options": [
+    "587",
+    "25",
+    "110",
+    "143"
+   ],
+   "answer": 0,
+   "explanation": "587 untuk submission dengan STARTTLS, 465 untuk TLS langsung, 25 antar server."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Record SPF v=spf1 mx -all berarti hanya server yang tercantum di MX domain itu yang boleh mengirim surat atas nama domain tersebut.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. mx mengizinkan server MX, dan -all menolak sisanya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dalam DMARC, kebijakan p=none berarti...",
+   "code": "",
+   "options": [
+    "Semua surat yang gagal SPF atau DKIM langsung ditolak",
+    "Surat gagal dimasukkan ke folder spam",
+    "Hanya memantau dan melaporkan, surat tidak ditolak",
+    "DMARC dimatikan dan record diabaikan"
+   ],
+   "answer": 2,
+   "explanation": "p=none untuk memantau, quarantine ke spam, reject menolak."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi vsftpd yang mengurung user lokal di folder home-nya adalah...",
+   "code": "",
+   "options": [
+    "chroot_local_user=YES",
+    "local_enable=YES",
+    "write_enable=YES",
+    "anonymous_enable=NO"
+   ],
+   "answer": 0,
+   "explanation": "chroot_local_user mengurung user di home."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kelemahan utama FTP polos dibanding SFTP adalah...",
+   "code": "",
+   "options": [
+    "FTP sama sekali tidak bisa dipakai untuk mengunggah berkas ke server",
+    "FTP hanya bisa dipakai dari klien Linux",
+    "User, kata sandi, dan isi berkas dikirim sebagai teks polos",
+    "FTP membutuhkan database MariaDB"
+   ],
+   "answer": 2,
+   "explanation": "FTP tidak mengenkripsi apa pun. SFTP berjalan di atas SSH yang terenkripsi."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Pada share Samba berikut, siapa yang boleh mengakses?",
+   "code": "[guru]\n   path = /srv/samba/guru\n   valid users = @guru\n   read only = no",
+   "options": [
+    "Hanya user bernama guru, karena tanda @ menunjuk satu akun",
+    "Semua orang tanpa login",
+    "Hanya root dari server itu sendiri",
+    "Anggota grup guru yang sudah terdaftar di Samba"
+   ],
+   "answer": 3,
+   "explanation": "Tanda @ menandakan grup. User tetap harus didaftarkan dengan smbpasswd -a."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port utama Samba modern untuk SMB adalah...",
+   "code": "",
+   "options": [
+    "TCP 21",
+    "UDP 123",
+    "TCP 445",
+    "TCP 3128"
+   ],
+   "answer": 2,
+   "explanation": "SMB modern memakai TCP 445. 139 hanya untuk NetBIOS lama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Baris acl jam_belajar time MTWHF 07:00-15:00 di Squid cocok untuk...",
+   "code": "",
+   "options": [
+    "Setiap hari kecuali Kamis",
+    "Senin sampai Jumat pukul 07.00 sampai 15.00",
+    "Senin sampai Sabtu sepanjang hari, termasuk malam hari",
+    "Hanya hari Kamis dan Jumat"
+   ],
+   "answer": 1,
+   "explanation": "M Senin, T Selasa, W Rabu, H Kamis, F Jumat."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Squid dengan dstdomain tetap bisa memblokir situs HTTPS tanpa membongkar TLS, karena nama domain terlihat di permintaan CONNECT.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. Yang tidak bisa tanpa membongkar TLS adalah memblokir berdasarkan path atau isi halaman."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di access.log Squid, TCP_DENIED/403 berarti...",
+   "code": "",
+   "options": [
+    "Permintaan ditolak oleh aturan http_access",
+    "Halaman diambil dari cache",
+    "Situs tujuan sedang mati",
+    "Klien berhasil mengunduh berkas"
+   ],
+   "answer": 0,
+   "explanation": "TCP_DENIED/403 menandakan permintaan ditolak proxy."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi journalctl yang hanya menampilkan pesan galat atau lebih parah sejak boot terakhir adalah...",
+   "code": "",
+   "options": [
+    "journalctl -f -u all",
+    "journalctl --vacuum-size",
+    "journalctl -k --since tomorrow",
+    "journalctl -p err -b"
+   ],
+   "answer": 3,
+   "explanation": "-p err menyaring prioritas, -b membatasi ke boot terakhir."
+  }
+ ],
+ "prerequisites": [
+  "linux-dan-terminal",
+  "administrasi-server-dan-keamanan"
+ ],
+ "chapters": [
+  {
+   "slug": "persiapan-server-debian",
+   "title": "Persiapan Server Debian 13",
+   "est_minutes": 40,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Memahami peta layanan yang biasa diujikan di UKK administrasi sistem jaringan.\n- Menyusun rencana alamat IP dan nama sebelum mengetik konfigurasi.\n- Memasang IP statis di Debian 13 lewat `/etc/network/interfaces`.\n- Mengatur hostname, repositori, dan memperbarui sistem.\n\n## Satu server, banyak layanan\n\nDi UKK TKJ paket administrasi sistem jaringan, kamu biasanya diberi satu mesin (fisik atau virtual) yang harus dijadikan server untuk sebuah sekolah atau kantor kecil. Server itu menjalankan banyak layanan sekaligus: DHCP membagi alamat ke klien, DNS menerjemahkan nama, web server menampilkan situs, database menyimpan data aplikasi, mail server mengantar surat, FTP atau Samba dipakai berbagi berkas, proxy menyaring akses internet, dan NTP menjaga jam tetap tepat.\n\nPenguji jarang hanya membaca berkas konfigurasimu. Yang dinilai adalah hasil uji dari komputer klien: apakah klien mendapat IP otomatis, apakah `www.sekolah.test` bisa dibuka, apakah surat bisa dikirim dan dibaca. Karena itu, biasakan pola yang sama untuk setiap layanan:\n\n1. Pasang paket.\n2. Ubah konfigurasi.\n3. Cek sintaks dengan alat bawaan layanan itu.\n4. Restart atau reload, lalu lihat `systemctl status`.\n5. Uji dari server, lalu uji dari klien.\n\nUrutan antar layanan juga penting. Jaringan harus beres dulu (IP statis, gateway, internet untuk `apt`). Setelah itu DNS, karena web, mail, dan proxy akan diuji memakai nama. Layanan lain menyusul.\n\n## Kelas ini memakai Debian 13\n\nSemua contoh di kelas ini memakai **Debian 13 \"trixie\"**, versi stabil Debian saat kelas ini ditulis (rilis titik terbarunya 13.8). Versi paket yang akan kamu temui antara lain BIND 9.20, Apache 2.4, nginx 1.26, MariaDB 11.8, Postfix 3.10, Dovecot 2.4, Samba 4.22, dan Squid 6. Kalau sekolahmu masih memakai Debian 12, sebagian besar langkah sama, tetapi beberapa hal berbeda (misalnya format konfigurasi Dovecot). Selalu cek versi dengan `cat /etc/debian_version`.\n\n## Rencana IP dan nama\n\nSebelum mengetik apa pun, tulis rencana di kertas. Rencana yang dipakai di seluruh kelas ini:\n\n| Komponen | Nilai |\n| --- | --- |\n| Jaringan LAN | 192.168.10.0/24 |\n| Router lab (gateway) | 192.168.10.1 |\n| Server | 192.168.10.10, nama `srv.sekolah.test` |\n| Pool DHCP klien | 192.168.10.100 sampai 192.168.10.200 |\n| Domain | `sekolah.test` |\n\nDomain `.test` sengaja dipilih karena RFC 2606 mencadangkannya untuk pengujian, sehingga tidak akan bentrok dengan domain sungguhan di internet. Di UKK kamu mungkin diminta memakai nama lain, misalnya nama sekolahmu. Polanya tetap sama.\n\nMengapa server harus memakai IP statis? Klien akan diberi tahu \"DNS-mu ada di 192.168.10.10\". Kalau alamat server berubah karena ia sendiri meminta IP lewat DHCP, semua klien kehilangan DNS. Begitu juga record DNS `srv` dan `mail` yang menunjuk ke alamat itu.\n\n## IP statis dengan ifupdown\n\nDebian 13 yang dipasang tanpa desktop mengatur jaringan dengan **ifupdown**, yaitu berkas `/etc/network/interfaces`. (Bila kamu memasang desktop, biasanya NetworkManager yang aktif. Ada juga systemd-networkd sebagai pilihan lain, tetapi bukan bawaan installer untuk server.) Pertama, cari nama antarmuka:\n\n```text\n$ ip -br link\nlo               UNKNOWN        00:00:00:00:00:00\nenp0s3           UP             08:00:27:3a:51:c2\n```\n\nNama seperti `enp0s3` muncul di VirtualBox. Di mesin lain bisa `ens18`, `eno1`, atau lainnya, jadi jangan menyalin nama dari contoh mentah-mentah. Setelah instalasi, isi berkasnya biasanya meminta DHCP:\n\n```text\nallow-hotplug enp0s3\niface enp0s3 inet dhcp\n```\n\nUbah menjadi statis:\n\n```text\nsource /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\nauto enp0s3\niface enp0s3 inet static\n    address 192.168.10.10/24\n    gateway 192.168.10.1\n```\n\n`address` boleh ditulis dengan prefix CIDR seperti di atas. `gateway` harus berada di jaringan yang sama dengan alamat server, kalau tidak rute bawaan tidak bisa dipasang. Terapkan dengan:\n\n```text\nsudo systemctl restart networking\nip -4 addr show enp0s3\nip route\n```\n\nHati-hati bila kamu mengatur server lewat SSH: salah ketik di berkas ini bisa memutus sesi. Kerjakan dari konsol bila memungkinkan. Kalau networking gagal naik, lihat `journalctl -u networking -b`.\n\n### DNS resolver server itu sendiri\n\nDi Debian 13, alamat DNS yang didapat dari DHCP ditulis oleh klien DHCP (`dhcpcd`) ke `/etc/resolv.conf`. Setelah statis, isi berkas itu sendiri:\n\n```text\nnameserver 192.168.10.1\nsearch sekolah.test\n```\n\nNanti, setelah BIND9 berjalan, kamu bisa mengganti `nameserver` menjadi `127.0.0.1` atau `192.168.10.10`. Opsi `dns-nameservers` di dalam `/etc/network/interfaces` hanya berlaku bila paket `resolvconf` terpasang, jadi jangan heran bila baris itu tidak berpengaruh di instalasi bersih.\n\n![Rencana IP lab sekolah](slide:3)\n\n## Hostname dan /etc/hosts\n\n```text\nsudo hostnamectl set-hostname srv\n```\n\nLalu sesuaikan `/etc/hosts`. Untuk server dengan IP tetap, petakan nama lengkap ke IP aslinya:\n\n```text\n127.0.0.1       localhost\n192.168.10.10   srv.sekolah.test  srv\n```\n\nCek dengan `hostname` dan `hostname -f`. Yang kedua harus mencetak `srv.sekolah.test`. Postfix dan beberapa layanan lain memakai nama lengkap ini.\n\n## Repositori dan update\n\nDebian 13 menyarankan format **deb822** di `/etc/apt/sources.list.d/debian.sources`. Instalasi lama atau instalasi dari DVD mungkin masih memakai `/etc/apt/sources.list`. Contoh isi `debian.sources`:\n\n```text\nTypes: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: http://security.debian.org/debian-security\nSuites: trixie-security\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n```\n\nBila kamu memasang dari DVD dan masih ada baris `deb cdrom:` di `sources.list`, beri tanda `#` di depannya supaya `apt` tidak terus meminta DVD. Perintah `apt modernize-sources` bisa mengubah format lama ke deb822. Setelah itu:\n\n```text\nsudo apt update\nsudo apt upgrade\n```\n\nDi lab tanpa internet, sekolah biasanya menyediakan mirror lokal. Ganti saja `URIs` ke alamat mirror itu.\n\n## Rangkuman\n\n- Kerjakan layanan berurutan: jaringan, DNS, lalu layanan yang memakai nama, dan uji setiap layanan dari klien.\n- Server wajib IP statis. Di Debian 13 tanpa desktop, ubah `/etc/network/interfaces` dari `inet dhcp` ke `inet static` dengan `address` dan `gateway`.\n- Atur resolver di `/etc/resolv.conf`, hostname dengan `hostnamectl`, dan nama lengkap di `/etc/hosts`.\n- Repositori Debian 13 ada di `/etc/apt/sources.list.d/debian.sources` (format deb822). Jalankan `apt update` dan `apt upgrade` sebelum memasang layanan.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa server di lab UKK harus memakai IP statis, bukan meminta IP lewat DHCP?",
+     "code": "",
+     "options": [
+      "Debian 13 tidak bisa menjalankan layanan apa pun bila antarmukanya memakai DHCP dari router lab",
+      "IP statis membuat kecepatan jaringan server menjadi dua kali lipat dibanding DHCP",
+      "Klien dan record DNS menunjuk ke IP server, jadi alamatnya tidak boleh berubah",
+      "Paket apt hanya bisa diunduh oleh mesin yang memakai alamat IP statis"
+     ],
+     "answer": 2,
+     "explanation": "Alamat server dipakai oleh klien (sebagai DNS, gateway layanan) dan oleh record DNS. Bila berubah, semua yang menunjuk ke alamat lama ikut rusak."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Server tidak bisa mengakses internet setelah konfigurasi berikut diterapkan. Apa kesalahannya?",
+     "code": "auto enp0s3\niface enp0s3 inet static\n    address 192.168.10.10/24\n    gateway 192.168.1.1",
+     "options": [
+      "Gateway 192.168.1.1 tidak berada di jaringan 192.168.10.0/24",
+      "Kata static harus diganti dengan kata manual agar alamat terpasang",
+      "Alamat harus ditulis tanpa /24 dan mask ditulis di baris netmask",
+      "Baris auto enp0s3 membuat antarmuka mati saat server dinyalakan"
+     ],
+     "answer": 0,
+     "explanation": "Gateway harus bisa dijangkau langsung, artinya berada di jaringan yang sama dengan alamat server. 192.168.1.1 ada di jaringan lain."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di Debian 13 tanpa desktop, opsi dns-nameservers di /etc/network/interfaces selalu berlaku walaupun paket resolvconf tidak terpasang.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Opsi dns-nameservers dibaca oleh resolvconf. Tanpa paket itu, atur DNS server di /etc/resolv.conf."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Di mana berkas repositori dengan format deb822 yang disarankan Debian 13?",
+     "code": "",
+     "options": [
+      "/etc/apt/apt.conf.d/debian.list",
+      "/etc/apt/sources.list.d/debian.sources",
+      "/var/lib/apt/lists/debian.sources",
+      "/etc/debian_version/sources.list.deb822"
+     ],
+     "answer": 1,
+     "explanation": "Debian 13 menyarankan format deb822 di /etc/apt/sources.list.d/debian.sources. Instalasi lama mungkin masih memakai /etc/apt/sources.list."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Validator IP statis /etc/network/interfaces",
+     "prompt": "Tulis fungsi `cekInterfaces(teks)` yang membaca isi `/etc/network/interfaces` dan memeriksa satu antarmuka statis.\n\n- Cari baris `iface <nama> inet static`. Ambil nama antarmukanya.\n- Ambil nilai baris `address` (bentuk `IP/prefix`) dan `gateway` yang muncul setelahnya. Spasi di awal baris boleh ada.\n- Kembalikan objek `{ iface, address, prefix, gateway, valid }`. `prefix` berupa angka.\n- `valid` bernilai `true` hanya bila: prefix 8 sampai 30, gateway berada di jaringan yang sama dengan address, dan gateway tidak sama dengan address.\n- Bila tidak ada antarmuka `inet static`, kembalikan `null`.\n\nFungsi `ipKeAngka` sudah disediakan.\n\nContoh: teks dengan `address 192.168.10.10/24` dan `gateway 192.168.10.1` menghasilkan `{ iface: \"enp0s3\", address: \"192.168.10.10\", prefix: 24, gateway: \"192.168.10.1\", valid: true }`.",
+     "starter": {
+      "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction cekInterfaces(teks) {\n  // tulis kode di sini\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction cekInterfaces(teks) {\n  let hasil = null;\n  for (const baris of teks.split(\"\\n\").map((b) => b.trim())) {\n    const kata = baris.split(/\\s+/);\n    if (kata[0] === \"iface\" && kata[2] === \"inet\" && kata[3] === \"static\") {\n      hasil = { iface: kata[1], address: null, prefix: null, gateway: null, valid: false };\n    } else if (hasil && kata[0] === \"address\") {\n      const [ip, p] = kata[1].split(\"/\");\n      hasil.address = ip;\n      hasil.prefix = Number(p);\n    } else if (hasil && kata[0] === \"gateway\") {\n      hasil.gateway = kata[1];\n    }\n  }\n  if (!hasil) return null;\n  const { address, prefix, gateway } = hasil;\n  if (address && gateway && prefix >= 8 && prefix <= 30) {\n    const mask = (0xFFFFFFFF << (32 - prefix)) >>> 0;\n    const sama = ((ipKeAngka(address) & mask) >>> 0) === ((ipKeAngka(gateway) & mask) >>> 0);\n    hasil.valid = sama && address !== gateway;\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "const BENAR = \"source /etc/network/interfaces.d/*\\n\\nauto lo\\niface lo inet loopback\\n\\nauto enp0s3\\niface enp0s3 inet static\\n    address 192.168.10.10/24\\n    gateway 192.168.10.1\\n\";",
+     "tests": [
+      {
+       "name": "konfigurasi benar terbaca lengkap dan valid",
+       "check": "(() => { const h = cekInterfaces(BENAR); return h.iface === \"enp0s3\" && h.address === \"192.168.10.10\" && h.prefix === 24 && h.gateway === \"192.168.10.1\" && h.valid === true; })()"
+      },
+      {
+       "name": "gateway di jaringan lain tidak valid",
+       "check": "cekInterfaces(BENAR.replace(\"192.168.10.1\\n\", \"192.168.20.1\\n\")).valid === false"
+      },
+      {
+       "name": "gateway sama dengan address tidak valid",
+       "check": "cekInterfaces(BENAR.replace(\"gateway 192.168.10.1\", \"gateway 192.168.10.10\")).valid === false"
+      },
+      {
+       "name": "prefix /26: .70 dan gateway .65 valid, gateway .1 tidak",
+       "check": "cekInterfaces(BENAR.replace(\"10.10/24\", \"10.70/26\").replace(\"10.1\\n\", \"10.65\\n\")).valid === true && cekInterfaces(BENAR.replace(\"10.10/24\", \"10.70/26\")).valid === false"
+      },
+      {
+       "name": "tanpa inet static menghasilkan null",
+       "check": "cekInterfaces(\"auto lo\\niface lo inet loopback\\nallow-hotplug enp0s3\\niface enp0s3 inet dhcp\\n\") === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "dhcp-server-kea",
+   "title": "DHCP Server dengan Kea",
+   "est_minutes": 40,
+   "slide_from": 6,
+   "slide_to": 8,
+   "body": "## Tujuan\n\n- Menjelaskan proses DORA dan port yang dipakai DHCP.\n- Mengetahui status ISC DHCP dan alasan memakai Kea di Debian 13.\n- Menulis konfigurasi `kea-dhcp4.conf` lengkap dengan reservasi.\n- Menguji DHCP dari server dan dari klien.\n\n## Cara kerja DHCP\n\nDHCP (Dynamic Host Configuration Protocol) membagikan alamat IP, gateway, DNS, dan nama domain ke klien secara otomatis. Prosesnya empat langkah yang disingkat DORA:\n\n1. **Discover**: klien yang belum punya IP menyiarkan broadcast mencari server.\n2. **Offer**: server menawarkan satu alamat dari pool.\n3. **Request**: klien meminta alamat yang ditawarkan.\n4. **Ack**: server mengonfirmasi dan mencatat sewa (lease).\n\n![Proses DORA antara klien dan server DHCP](gambar:dhcp-dora)\n\nServer mendengar di **UDP 67**, klien di **UDP 68**. Karena Discover adalah broadcast, server DHCP harus berada di segmen (broadcast domain) yang sama dengan klien, kecuali router di tengah menjalankan DHCP relay.\n\nSatu hal yang sering membuat praktik gagal: dua server DHCP di segmen yang sama. Kalau router lab juga membagi IP, klien bisa menerima tawaran dari router, bukan dari servermu. Matikan DHCP di router lab atau pisahkan jaringannya.\n\n## ISC DHCP atau Kea?\n\nBanyak modul lama mengajarkan paket `isc-dhcp-server` dengan berkas `/etc/dhcp/dhcpd.conf`. Paket itu memang masih ada di repositori Debian 13, tetapi ISC, pembuatnya, sudah menghentikan perawatannya di akhir 2022. Catatan rilis Debian 13 juga menyebut suite isc-dhcp sudah usang di hulu dan bahwa ISC menyarankan **Kea** sebagai pengganti server DHCP. Jadi untuk server baru, pakai Kea. Kamu cukup tahu bahwa `dhcpd.conf` itu ada, misalnya bila bertemu server lama.\n\nDi Debian 13, server DHCPv4 Kea ada di paket `kea-dhcp4-server` (versi 2.6). Layanannya bernama `kea-dhcp4-server` dan berkas konfigurasinya `/etc/kea/kea-dhcp4.conf`.\n\n```text\nsudo apt install kea-dhcp4-server\n```\n\n## Konfigurasi Kea\n\nBerbeda dengan `dhcpd.conf`, konfigurasi Kea berbentuk **JSON**. Artinya tanda kurung kurawal, kurung siku, koma, dan tanda kutip harus tepat. Kea mengizinkan komentar, tetapi satu koma berlebih di akhir daftar sudah cukup untuk membuat layanan menolak start. Berkas bawaan Debian berisi contoh panjang. Simpan cadangannya, lalu tulis versi ringkas:\n\n```text\nsudo cp /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp4.conf.asli\n```\n\n```json\n{\n  \"Dhcp4\": {\n    \"interfaces-config\": {\n      \"interfaces\": [ \"enp0s3\" ]\n    },\n    \"lease-database\": {\n      \"type\": \"memfile\",\n      \"persist\": true,\n      \"lfc-interval\": 3600\n    },\n    \"valid-lifetime\": 3600,\n    \"subnet4\": [\n      {\n        \"id\": 1,\n        \"subnet\": \"192.168.10.0/24\",\n        \"pools\": [ { \"pool\": \"192.168.10.100 - 192.168.10.200\" } ],\n        \"option-data\": [\n          { \"name\": \"routers\", \"data\": \"192.168.10.1\" },\n          { \"name\": \"domain-name-servers\", \"data\": \"192.168.10.10\" },\n          { \"name\": \"domain-name\", \"data\": \"sekolah.test\" }\n        ],\n        \"reservations\": [\n          { \"hw-address\": \"08:00:27:aa:bb:cc\", \"ip-address\": \"192.168.10.50\" }\n        ]\n      }\n    ]\n  }\n}\n```\n\nPenjelasan tiap bagian:\n\n| Bagian | Fungsi |\n| --- | --- |\n| `interfaces-config` | Antarmuka tempat Kea mendengar. Harus antarmuka yang menghadap LAN klien. |\n| `lease-database` | `memfile` menyimpan sewa di berkas CSV. |\n| `valid-lifetime` | Lama sewa dalam detik (di sini 1 jam). |\n| `subnet4.id` | Nomor unik dan tetap untuk tiap subnet. |\n| `pools` | Rentang alamat yang dibagikan, ditulis `awal - akhir`. |\n| `option-data` | Opsi untuk klien: `routers` (gateway), `domain-name-servers`, `domain-name`. |\n| `reservations` | Alamat tetap untuk MAC tertentu, misalnya printer. |\n\nBeberapa aturan agar konfigurasi masuk akal:\n\n- Pool harus berada di dalam subnet, dan alamat awal tidak boleh lebih besar dari alamat akhir.\n- Pool tidak boleh memuat network address (`192.168.10.0`) atau broadcast (`192.168.10.255`).\n- Alamat server (`.10`) dan gateway (`.1`) jangan masuk pool, kalau tidak Kea bisa memberikan alamat yang sudah dipakai.\n- Reservasi sebaiknya di luar pool (di sini `.50`), supaya mudah dibaca.\n\n## Cek sintaks dan jalankan\n\nKea punya mode uji yang membaca berkas tanpa menjalankan server:\n\n```text\nsudo kea-dhcp4 -t /etc/kea/kea-dhcp4.conf\n```\n\nKode keluar 0 berarti konfigurasi bisa dimuat. Kalau ada galat, Kea menyebut baris dan kolom JSON yang bermasalah. Setelah lolos:\n\n```text\nsudo systemctl restart kea-dhcp4-server\nsystemctl status kea-dhcp4-server\n```\n\nBila status `failed`, baca log lengkapnya:\n\n```text\njournalctl -u kea-dhcp4-server -e\n```\n\n## Uji dari klien\n\nDi klien Windows, buka Command Prompt:\n\n```text\nipconfig /release\nipconfig /renew\nipconfig /all\n```\n\n`ipconfig /all` harus menampilkan alamat dari pool (misalnya `192.168.10.100`), Default Gateway `192.168.10.1`, DNS Servers `192.168.10.10`, dan DHCP Server `192.168.10.10`. Baris DHCP Server itu bukti bahwa yang menjawab adalah servermu, bukan router.\n\nDi klien Linux, cara paling mudah adalah melepas dan memasang lagi koneksinya, lalu `ip -4 addr`. Di server, sewa yang diberikan tercatat di:\n\n```text\nsudo cat /var/lib/kea/kea-leases4.csv\n```\n\nTiap baris berisi alamat, MAC, waktu berakhir, dan nama host klien.\n\n## Masalah yang sering muncul\n\n| Gejala | Penyebab umum |\n| --- | --- |\n| Layanan gagal start, log menyebut galat parsing | Koma, kurung, atau tanda kutip JSON tidak lengkap |\n| Layanan jalan tetapi klien tidak mendapat IP | Nama antarmuka di `interfaces-config` salah, atau server tidak punya alamat di subnet itu |\n| Klien mendapat IP dari jaringan lain | Ada server DHCP lain (router lab) di segmen yang sama |\n| Klien mendapat IP tetapi tidak bisa membuka nama domain | `domain-name-servers` salah atau DNS belum berjalan |\n\nKea hanya melayani subnet yang cocok dengan alamat antarmuka tempat permintaan masuk. Server dengan alamat `192.168.10.10/24` di `enp0s3` bisa melayani subnet `192.168.10.0/24` di antarmuka itu. Kalau kamu menulis subnet `192.168.20.0/24` tanpa relay, klien tidak akan pernah mendapat tawaran.\n\n### Membandingkan dengan dhcpd.conf lama\n\nBila kamu menemukan server lama dengan ISC DHCP, padanannya kira-kira seperti ini:\n\n| ISC DHCP (`dhcpd.conf`) | Kea (`kea-dhcp4.conf`) |\n| --- | --- |\n| `subnet 192.168.10.0 netmask 255.255.255.0 { }` | `\"subnet\": \"192.168.10.0/24\"` |\n| `range 192.168.10.100 192.168.10.200;` | `\"pool\": \"192.168.10.100 - 192.168.10.200\"` |\n| `option routers 192.168.10.1;` | `{ \"name\": \"routers\", \"data\": \"192.168.10.1\" }` |\n| `default-lease-time 3600;` | `\"valid-lifetime\": 3600` |\n\nKonsepnya sama, hanya bentuk penulisannya yang berbeda.\n\n## Rangkuman\n\n- DHCP memakai DORA, server di UDP 67 dan klien di UDP 68, dan hanya boleh ada satu server DHCP aktif per segmen.\n- ISC DHCP (`isc-dhcp-server`) sudah tidak dirawat ISC sejak akhir 2022. Di Debian 13 pakai Kea: paket dan layanan `kea-dhcp4-server`, berkas `/etc/kea/kea-dhcp4.conf`.\n- Konfigurasi Kea berbentuk JSON: `interfaces-config`, `subnet4` dengan `id`, `pools`, `option-data`, dan `reservations`.\n- Pool harus di dalam subnet, tidak memuat network, broadcast, alamat server, maupun gateway.\n- Cek dengan `kea-dhcp4 -t`, restart layanan, lalu uji dengan `ipconfig /all` di klien dan lihat `kea-leases4.csv`.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Urutan pesan DHCP yang benar saat klien pertama kali meminta alamat adalah...",
+     "code": "",
+     "options": [
+      "Discover, Offer, Request, Ack",
+      "Request, Offer, Discover, Ack",
+      "Discover, Request, Offer, Ack",
+      "Offer, Discover, Ack, Request"
+     ],
+     "answer": 0,
+     "explanation": "Klien mencari (Discover), server menawarkan (Offer), klien meminta (Request), server mengonfirmasi (Ack)."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Untuk server DHCP baru di Debian 13, paket yang disarankan adalah...",
+     "code": "",
+     "options": [
+      "isc-dhcp-server, karena Kea hanya mendukung DHCPv6 untuk jaringan kampus yang besar",
+      "kea-dhcp4-server, karena ISC DHCP sudah tidak dirawat sejak akhir 2022",
+      "dhcpcd-base, karena paket itu adalah server DHCP bawaan Debian 13",
+      "bind9, karena BIND sudah memuat server DHCP di dalamnya"
+     ],
+     "answer": 1,
+     "explanation": "ISC menghentikan perawatan ISC DHCP di akhir 2022 dan menyarankan Kea. dhcpcd-base adalah klien DHCP, bukan server."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Kea gagal start dengan konfigurasi berikut. Penyebab paling mungkin?",
+     "code": "\"pools\": [ { \"pool\": \"192.168.10.100 - 192.168.10.200\" }, ],\n\"option-data\": [\n  { \"name\": \"routers\", \"data\": \"192.168.10.1\" }\n]",
+     "options": [
+      "Nama opsi routers harus ditulis gateway di Kea versi 2.6",
+      "Pool harus ditulis dengan titik dua, bukan tanda strip",
+      "Ada koma berlebih setelah elemen terakhir di daftar pools",
+      "option-data hanya boleh diletakkan di luar subnet4"
+     ],
+     "answer": 2,
+     "explanation": "Konfigurasi Kea adalah JSON. Koma setelah elemen terakhir sebuah array membuat parser menolak berkas. Cek dengan kea-dhcp4 -t."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Bila router lab dan server Kea sama-sama membagikan IP di segmen yang sama, klien bisa saja menerima alamat dari router.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar. Klien menerima tawaran yang datang lebih dulu. Matikan DHCP lain di segmen itu agar hasil uji jelas."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Validator subnet dan pool DHCP",
+     "prompt": "Sebelum menulis `kea-dhcp4.conf`, periksa dulu rencanamu. Tulis fungsi `cekPoolDhcp(rencana)`. `rencana` berbentuk:\n\n```js\n{ subnet: \"192.168.10.0/24\", awal: \"192.168.10.100\", akhir: \"192.168.10.200\", router: \"192.168.10.1\", server: \"192.168.10.10\" }\n```\n\nKembalikan objek `{ ok, jumlah, galat }`:\n\n- `galat`: array kode galat, urut seperti daftar ini, berisi yang berlaku saja:\n  - `\"pool-luar-subnet\"`: `awal` atau `akhir` di luar subnet, atau sama dengan network/broadcast.\n  - `\"pool-terbalik\"`: `awal` lebih besar dari `akhir`.\n  - `\"router-luar-subnet\"`: `router` tidak berada di dalam subnet.\n  - `\"router-di-pool\"`: `router` berada di antara `awal` dan `akhir` (inklusif).\n  - `\"server-di-pool\"`: `server` berada di antara `awal` dan `akhir` (inklusif).\n- `jumlah`: banyak alamat di pool (`akhir - awal + 1`), atau `0` bila pool terbalik.\n- `ok`: `true` bila `galat` kosong.\n\nFungsi `ipKeAngka` sudah disediakan.",
+     "starter": {
+      "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction cekPoolDhcp(rencana) {\n  // tulis kode di sini\n  return { ok: true, jumlah: 0, galat: [] };\n}\n"
+     },
+     "solution": {
+      "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction cekPoolDhcp(rencana) {\n  const [net, p] = rencana.subnet.split(\"/\");\n  const prefix = Number(p);\n  const mask = (0xFFFFFFFF << (32 - prefix)) >>> 0;\n  const network = (ipKeAngka(net) & mask) >>> 0;\n  const broadcast = (network | (~mask >>> 0)) >>> 0;\n  const host = (ip) => { const n = ipKeAngka(ip); return n > network && n < broadcast; };\n  const a = ipKeAngka(rencana.awal);\n  const b = ipKeAngka(rencana.akhir);\n  const diPool = (ip) => { const n = ipKeAngka(ip); return n >= a && n <= b; };\n  const galat = [];\n  if (!host(rencana.awal) || !host(rencana.akhir)) galat.push(\"pool-luar-subnet\");\n  if (a > b) galat.push(\"pool-terbalik\");\n  if (!host(rencana.router)) galat.push(\"router-luar-subnet\");\n  if (diPool(rencana.router)) galat.push(\"router-di-pool\");\n  if (diPool(rencana.server)) galat.push(\"server-di-pool\");\n  return { ok: galat.length === 0, jumlah: a > b ? 0 : b - a + 1, galat };\n}\n"
+     },
+     "setup": "const LAB = { subnet: \"192.168.10.0/24\", awal: \"192.168.10.100\", akhir: \"192.168.10.200\", router: \"192.168.10.1\", server: \"192.168.10.10\" };",
+     "tests": [
+      {
+       "name": "rencana lab benar: ok dengan 101 alamat",
+       "check": "(() => { const h = cekPoolDhcp(LAB); return h.ok === true && h.jumlah === 101 && h.galat.length === 0; })()"
+      },
+      {
+       "name": "pool sampai broadcast .255 ditolak",
+       "check": "cekPoolDhcp({ ...LAB, akhir: \"192.168.10.255\" }).galat.join() === \"pool-luar-subnet\""
+      },
+      {
+       "name": "pool terbalik terdeteksi dan jumlahnya 0",
+       "check": "(() => { const h = cekPoolDhcp({ ...LAB, awal: \"192.168.10.200\", akhir: \"192.168.10.100\" }); return h.galat.join() === \"pool-terbalik\" && h.jumlah === 0 && h.ok === false; })()"
+      },
+      {
+       "name": "server di dalam pool terdeteksi",
+       "check": "cekPoolDhcp({ ...LAB, awal: \"192.168.10.2\" }).galat.join() === \"server-di-pool\""
+      },
+      {
+       "name": "router di subnet lain dan subnet /26 dihitung benar",
+       "check": "cekPoolDhcp({ subnet: \"10.0.0.64/26\", awal: \"10.0.0.70\", akhir: \"10.0.0.126\", router: \"10.0.0.1\", server: \"10.0.0.65\" }).galat.join() === \"router-luar-subnet\" && cekPoolDhcp({ subnet: \"10.0.0.64/26\", awal: \"10.0.0.70\", akhir: \"10.0.0.127\", router: \"10.0.0.65\", server: \"10.0.0.66\" }).galat.join() === \"pool-luar-subnet\""
+      },
+      {
+       "name": "router di pool terdeteksi",
+       "check": "cekPoolDhcp({ ...LAB, router: \"192.168.10.150\" }).galat.join() === \"router-di-pool\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "dns-server-bind9",
+   "title": "DNS Server BIND9",
+   "est_minutes": 55,
+   "slide_from": 9,
+   "slide_to": 13,
+   "body": "## Tujuan\n\n- Mengenal record DNS yang wajib dikuasai: A, AAAA, CNAME, MX, NS, PTR, dan SOA.\n- Membuat zona forward dan reverse di BIND9.\n- Memahami serial SOA dan kapan harus dinaikkan.\n- Memeriksa konfigurasi dengan `named-checkconf` dan `named-checkzone`, lalu menguji dengan `dig` dan `nslookup`.\n\n## DNS dan record\n\nDNS menerjemahkan nama seperti `www.sekolah.test` menjadi alamat IP. Data DNS disimpan per **zona**, dan setiap baris di zona adalah sebuah **record**:\n\n| Record | Isi | Contoh |\n| --- | --- | --- |\n| A | Nama ke alamat IPv4 | `srv IN A 192.168.10.10` |\n| AAAA | Nama ke alamat IPv6 | `srv IN AAAA 2001:db8:10::10` |\n| CNAME | Alias ke nama lain | `www IN CNAME srv` |\n| MX | Server mail untuk domain, dengan prioritas | `@ IN MX 10 mail.sekolah.test.` |\n| NS | Server DNS otoritatif untuk zona | `@ IN NS ns1.sekolah.test.` |\n| PTR | Alamat IP ke nama (di zona reverse) | `10 IN PTR srv.sekolah.test.` |\n| SOA | Data induk zona: server utama, email admin, serial, pewaktu | satu per zona |\n\nBeberapa aturan yang sering keluar di soal:\n\n- Angka MX yang **lebih kecil** lebih diutamakan.\n- Target MX dan NS harus nama yang punya record A atau AAAA, bukan nama CNAME.\n- Nama yang memiliki CNAME tidak boleh punya record lain dengan nama yang sama.\n\n## Memasang BIND9\n\n```text\nsudo apt install bind9 bind9-dnsutils\n```\n\nPaket `bind9-dnsutils` berisi `dig` dan `nslookup`. Layanannya bernama `named` (nama `bind9` juga diterima sebagai alias). DNS memakai **port 53**, UDP untuk kebanyakan kueri dan TCP untuk jawaban besar serta transfer zona.\n\nBerkas konfigurasi Debian ada di `/etc/bind`:\n\n- `named.conf`: berkas utama, hanya meng-include berkas lain.\n- `named.conf.options`: opsi global seperti forwarders.\n- `named.conf.local`: tempat kamu mendaftarkan zona.\n\nDi Debian 13, `named.conf.options` bawaan sangat ringkas. Kamu bisa menambahkan forwarders agar server meneruskan pertanyaan nama internet, dan membatasi siapa yang boleh memakai rekursi:\n\n```text\noptions {\n    directory \"/var/cache/bind\";\n    forwarders { 8.8.8.8; 1.1.1.1; };\n    allow-recursion { 127.0.0.1; 192.168.10.0/24; };\n};\n```\n\n## Mendaftarkan zona\n\nTambahkan dua zona di `/etc/bind/named.conf.local`:\n\n```text\nzone \"sekolah.test\" {\n    type primary;\n    file \"/etc/bind/db.sekolah.test\";\n};\n\nzone \"10.168.192.in-addr.arpa\" {\n    type primary;\n    file \"/etc/bind/db.192.168.10\";\n};\n```\n\n`type primary` adalah nama baru untuk `type master` yang masih banyak ditemui di modul lama. Keduanya diterima BIND 9.20. Nama zona reverse dibentuk dari tiga oktet jaringan yang **dibalik**, ditambah `in-addr.arpa`. Jaringan `192.168.10.0/24` menjadi `10.168.192.in-addr.arpa`.\n\n## Zona forward\n\nBerkas zona dibuat dari nol (Debian 13 tidak lagi membawa contoh `db.local`). Isi `/etc/bind/db.sekolah.test`:\n\n```text\n$TTL 86400\n@   IN  SOA ns1.sekolah.test. admin.sekolah.test. (\n        2026120101 ; serial\n        3600       ; refresh\n        900        ; retry\n        604800     ; expire\n        86400 )    ; negative cache TTL\n\n@     IN NS     ns1.sekolah.test.\n@     IN MX 10  mail.sekolah.test.\n@     IN A      192.168.10.10\nns1   IN A      192.168.10.10\nsrv   IN A      192.168.10.10\nsrv   IN AAAA   2001:db8:10::10\nmail  IN A      192.168.10.10\nwww   IN CNAME  srv\nftp   IN CNAME  srv\n```\n\nHal penting dari berkas ini:\n\n- `@` berarti nama zona itu sendiri, `sekolah.test.`.\n- Nama yang diakhiri **titik** dianggap lengkap. Nama tanpa titik ditambah nama zona. Jadi `srv` berarti `srv.sekolah.test.`. Kalau kamu menulis `mail.sekolah.test` tanpa titik di kolom data, BIND membacanya sebagai `mail.sekolah.test.sekolah.test.`. Ini kesalahan paling sering di UKK.\n- Email admin ditulis dengan titik menggantikan `@`: `admin.sekolah.test.` berarti `admin@sekolah.test`.\n- Alamat `2001:db8::/32` adalah prefix khusus dokumentasi, cocok untuk contoh.\n\n### Serial SOA\n\nAngka serial adalah versi zona. Server DNS sekunder hanya mengambil zona baru bila serialnya **lebih besar** dari yang ia punya. Format yang umum adalah `YYYYMMDDnn`: tanggal ditambah nomor urut dua digit. Perubahan pertama tanggal 1 Desember 2026 menjadi `2026120101`, perubahan kedua di hari yang sama `2026120102`, dan perubahan di hari berikutnya `2026120201`. Biasakan menaikkan serial setiap kali mengubah zona, walaupun di lab kamu belum punya server sekunder.\n\n## Zona reverse\n\nIsi `/etc/bind/db.192.168.10`:\n\n```text\n$TTL 86400\n@   IN  SOA ns1.sekolah.test. admin.sekolah.test. (\n        2026120101 3600 900 604800 86400 )\n@   IN NS   ns1.sekolah.test.\n10  IN PTR  srv.sekolah.test.\n1   IN PTR  router.sekolah.test.\n```\n\nDi zona reverse, nama record cukup oktet terakhir alamat host. `10` di zona `10.168.192.in-addr.arpa` berarti `10.10.168.192.in-addr.arpa`, yaitu alamat `192.168.10.10`. Data PTR **harus** diakhiri titik.\n\n![Contoh zona reverse](slide:12)\n\n## Cek sebelum restart\n\n```text\nsudo named-checkconf\nsudo named-checkzone sekolah.test /etc/bind/db.sekolah.test\nsudo named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10\n```\n\n`named-checkconf` tidak mencetak apa pun bila sintaks benar. `named-checkzone` yang berhasil terlihat seperti ini:\n\n```text\nzone sekolah.test/IN: loaded serial 2026120101\nOK\n```\n\nLalu muat ulang layanan:\n\n```text\nsudo systemctl restart named\nsystemctl status named\n```\n\n## Menguji dengan dig dan nslookup\n\nDari server:\n\n```text\ndig @192.168.10.10 www.sekolah.test\ndig @192.168.10.10 sekolah.test MX\ndig @192.168.10.10 -x 192.168.10.10\n```\n\nBagian yang perlu dibaca dari keluaran `dig` adalah `status: NOERROR`, flag `aa` (jawaban otoritatif dari servermu), dan **ANSWER SECTION**:\n\n```text\n;; ANSWER SECTION:\nwww.sekolah.test.   86400   IN  CNAME  srv.sekolah.test.\nsrv.sekolah.test.   86400   IN  A      192.168.10.10\n```\n\nStatus `NXDOMAIN` berarti nama tidak ada di zona. Status `SERVFAIL` biasanya berarti zona gagal dimuat, dan alasannya ada di `journalctl -u named`.\n\nDari klien Windows, `nslookup www.sekolah.test 192.168.10.10` menanyakan langsung ke servermu. Setelah klien mendapat DNS dari DHCP (bab sebelumnya), `nslookup www.sekolah.test` tanpa alamat server juga harus berhasil.\n\n## Rangkuman\n\n- Record utama: A, AAAA, CNAME, MX (angka kecil diutamakan), NS, PTR, dan SOA. Target MX dan NS tidak boleh CNAME.\n- Zona didaftarkan di `/etc/bind/named.conf.local` dengan `type primary`. Zona reverse memakai oktet jaringan terbalik ditambah `in-addr.arpa`.\n- Nama lengkap di berkas zona diakhiri titik. Tanpa titik, nama zona ditambahkan di belakangnya.\n- Serial SOA harus naik setiap zona berubah, umumnya dengan format `YYYYMMDDnn`.\n- Cek dengan `named-checkconf` dan `named-checkzone`, restart `named`, lalu uji dengan `dig` (lihat `NOERROR` dan ANSWER SECTION) atau `nslookup`.\n",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Record berikut ditulis di zona sekolah.test. Nama apa yang sebenarnya dibentuk BIND untuk target MX?",
+     "code": "@   IN MX 10 mail.sekolah.test",
+     "options": [
+      "mail.sekolah.test. (otomatis diberi titik)",
+      "mail.",
+      "sekolah.test.mail.",
+      "mail.sekolah.test.sekolah.test."
+     ],
+     "answer": 3,
+     "explanation": "Tanpa titik di akhir, BIND menambahkan nama zona. Target MX menjadi mail.sekolah.test.sekolah.test. yang tidak ada."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nama zona reverse untuk jaringan 172.16.5.0/24 adalah...",
+     "code": "",
+     "options": [
+      "172.16.5.in-addr.arpa",
+      "0.5.16.172.in-addr.arpa",
+      "5.16.172.in-addr.arpa",
+      "in-addr.arpa.172.16.5"
+     ],
+     "answer": 2,
+     "explanation": "Tiga oktet jaringan dibalik lalu ditambah in-addr.arpa: 172.16.5 menjadi 5.16.172.in-addr.arpa."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Serial zona sekarang 2026120102. Kamu mengubah zona lagi pada hari yang sama, 1 Desember 2026. Serial baru yang tepat adalah...",
+     "code": "",
+     "options": [
+      "2026120103",
+      "2026120101",
+      "2026120201",
+      "2026120102"
+     ],
+     "answer": 0,
+     "explanation": "Dengan format YYYYMMDDnn, perubahan berikutnya di hari yang sama menaikkan nn: 02 menjadi 03."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "named-checkconf tidak mencetak apa pun bila konfigurasi BIND benar.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar. named-checkconf hanya mencetak pesan bila menemukan galat."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Hasil dig menampilkan status NXDOMAIN untuk www.sekolah.test. Artinya...",
+     "code": "",
+     "options": [
+      "Server DNS mati dan tidak menjawab sama sekali",
+      "Nama itu tidak ada di zona yang dijawab server",
+      "Zona berhasil dimuat dan nama ditemukan",
+      "Port 53 diblokir firewall di sisi server"
+     ],
+     "answer": 1,
+     "explanation": "NXDOMAIN berarti server menjawab bahwa nama tidak ada. Server mati atau diblokir biasanya menghasilkan timeout, dan zona gagal dimuat biasanya SERVFAIL."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Generator record A dan PTR",
+     "prompt": "Tulis fungsi `buatRecord(domain, hosts)` untuk jaringan `/24`. `hosts` adalah array `{ nama, ip }`, misalnya `{ nama: \"srv\", ip: \"192.168.10.10\" }`.\n\nKembalikan objek:\n\n- `forward`: array baris record A, bentuk `\"<nama> IN A <ip>\"`, urut sesuai `hosts`.\n- `zonaReverse`: nama zona reverse dari tiga oktet pertama host **pertama** yang dibalik, ditambah `.in-addr.arpa`. Contoh: `\"10.168.192.in-addr.arpa\"`.\n- `ptr`: array baris PTR bentuk `\"<oktet terakhir> IN PTR <nama>.<domain>.\"` (perhatikan titik di akhir), **diurutkan** menurut oktet terakhir secara angka (bukan teks).\n\nHost yang tiga oktet pertamanya berbeda dari host pertama tidak dimasukkan ke `ptr` (ia milik zona reverse lain), tetapi tetap masuk `forward`.",
+     "starter": {
+      "code": "function buatRecord(domain, hosts) {\n  // tulis kode di sini\n  return { forward: [], zonaReverse: \"\", ptr: [] };\n}\n"
+     },
+     "solution": {
+      "code": "function buatRecord(domain, hosts) {\n  const forward = hosts.map((h) => `${h.nama} IN A ${h.ip}`);\n  const awal = hosts[0].ip.split(\".\").slice(0, 3);\n  const zonaReverse = [...awal].reverse().join(\".\") + \".in-addr.arpa\";\n  const ptr = hosts\n    .filter((h) => h.ip.split(\".\").slice(0, 3).join(\".\") === awal.join(\".\"))\n    .map((h) => ({ oktet: Number(h.ip.split(\".\")[3]), nama: h.nama }))\n    .sort((a, b) => a.oktet - b.oktet)\n    .map((h) => `${h.oktet} IN PTR ${h.nama}.${domain}.`);\n  return { forward, zonaReverse, ptr };\n}\n"
+     },
+     "setup": "const HOSTS = [{ nama: \"srv\", ip: \"192.168.10.10\" }, { nama: \"router\", ip: \"192.168.10.1\" }, { nama: \"lab\", ip: \"192.168.10.100\" }];",
+     "tests": [
+      {
+       "name": "record A dibuat sesuai urutan hosts",
+       "check": "buatRecord(\"sekolah.test\", HOSTS).forward.join(\"|\") === \"srv IN A 192.168.10.10|router IN A 192.168.10.1|lab IN A 192.168.10.100\""
+      },
+      {
+       "name": "nama zona reverse dibalik dengan benar",
+       "check": "buatRecord(\"sekolah.test\", HOSTS).zonaReverse === \"10.168.192.in-addr.arpa\""
+      },
+      {
+       "name": "PTR memakai nama lengkap bertitik dan urut angka",
+       "check": "buatRecord(\"sekolah.test\", HOSTS).ptr.join(\"|\") === \"1 IN PTR router.sekolah.test.|10 IN PTR srv.sekolah.test.|100 IN PTR lab.sekolah.test.\""
+      },
+      {
+       "name": "host di jaringan lain tidak masuk PTR",
+       "check": "(() => { const r = buatRecord(\"sekolah.test\", [...HOSTS, { nama: \"cctv\", ip: \"192.168.20.5\" }]); return r.ptr.length === 3 && r.forward.length === 4; })()"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Serial SOA berikutnya",
+     "prompt": "Tulis fungsi `serialBerikut(lama, tanggal)` untuk serial SOA format `YYYYMMDDnn`.\n\n- `lama` adalah angka serial sekarang, `tanggal` string `\"YYYYMMDD\"` hari ini.\n- Bila `lama` lebih kecil dari `tanggal + \"00\"` (serial dari hari sebelumnya), hasilnya `tanggal + \"01\"`.\n- Bila `lama` sudah dari hari ini atau lebih besar (misalnya sudah pernah diubah hari ini), hasilnya `lama + 1`.\n- Selalu kembalikan **angka**.\n\nTulis juga `serialNaik(lama, baru)` yang mengembalikan `true` hanya bila `baru` lebih besar dari `lama` (aturan sederhana yang dipakai server sekunder di lab).\n\nContoh: `serialBerikut(2026113003, \"20261201\")` menghasilkan `2026120101`, dan `serialBerikut(2026120101, \"20261201\")` menghasilkan `2026120102`.",
+     "starter": {
+      "code": "function serialBerikut(lama, tanggal) {\n  // tulis kode di sini\n  return lama;\n}\n\nfunction serialNaik(lama, baru) {\n  return baru !== lama;\n}\n"
+     },
+     "solution": {
+      "code": "function serialBerikut(lama, tanggal) {\n  const awalHari = Number(tanggal + \"00\");\n  return lama < awalHari ? awalHari + 1 : lama + 1;\n}\n\nfunction serialNaik(lama, baru) {\n  return baru > lama;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "perubahan pertama hari ini menjadi nn 01",
+       "check": "serialBerikut(2026113003, \"20261201\") === 2026120101"
+      },
+      {
+       "name": "perubahan kedua di hari yang sama naik satu",
+       "check": "serialBerikut(2026120101, \"20261201\") === 2026120102"
+      },
+      {
+       "name": "serial lama format angka kecil diganti format tanggal",
+       "check": "serialBerikut(7, \"20261201\") === 2026120101"
+      },
+      {
+       "name": "serial yang lebih besar dari tanggal tetap naik satu",
+       "check": "serialBerikut(2026120599, \"20261201\") === 2026120600"
+      },
+      {
+       "name": "serialNaik hanya true bila lebih besar",
+       "check": "serialNaik(2026120101, 2026120102) === true && serialNaik(2026120102, 2026120101) === false && serialNaik(5, 5) === false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "web-server-apache",
+   "title": "Web Server Apache2 dan Virtual Host",
+   "est_minutes": 45,
+   "slide_from": 14,
+   "slide_to": 17,
+   "body": "## Tujuan\n\n- Memahami struktur direktori Apache2 di Debian.\n- Membuat virtual host berbasis nama untuk situs sekolah.\n- Mengaktifkan situs dan modul dengan `a2ensite` dan `a2enmod`, lalu memeriksa sintaks.\n- Membaca access log dan error log untuk mencari masalah.\n\n## Memasang Apache2\n\n```text\nsudo apt install apache2\nsystemctl status apache2\n```\n\nSetelah terpasang, buka `http://192.168.10.10` dari klien. Halaman \"Apache2 Debian Default Page\" menandakan web server sudah berjalan dan port 80 terbuka. Halaman itu berasal dari `/var/www/html/index.html`.\n\n## Struktur direktori di Debian\n\nApache di Debian dipecah menjadi banyak berkas kecil di `/etc/apache2`:\n\n| Lokasi | Isi |\n| --- | --- |\n| `apache2.conf` | Konfigurasi utama, meng-include berkas lain |\n| `ports.conf` | Port yang didengar (`Listen 80`, dan `Listen 443` bila modul ssl aktif) |\n| `sites-available/` | Semua berkas virtual host, aktif atau tidak |\n| `sites-enabled/` | Tautan simbolik ke situs yang aktif |\n| `mods-available/`, `mods-enabled/` | Modul tersedia dan modul aktif |\n| `conf-available/`, `conf-enabled/` | Potongan konfigurasi tambahan |\n\nKamu tidak perlu membuat tautan di `sites-enabled` dengan tangan. Debian menyediakan perintah `a2ensite`, `a2dissite`, `a2enmod`, `a2dismod`, `a2enconf`, dan `a2disconf` untuk itu.\n\n## Virtual host berbasis nama\n\nSatu server dengan satu IP bisa melayani banyak situs. Apache membedakannya dari header `Host` yang dikirim browser, lalu mencocokkan dengan `ServerName` atau `ServerAlias`. Inilah **name-based virtual host**.\n\nSiapkan folder situs dan satu halaman:\n\n```text\nsudo mkdir -p /var/www/sekolah\necho '<h1>SMK Sekolah Test</h1>' | sudo tee /var/www/sekolah/index.html\n```\n\nBuat `/etc/apache2/sites-available/sekolah.conf`:\n\n```text\n<VirtualHost *:80>\n    ServerName www.sekolah.test\n    ServerAlias sekolah.test\n    ServerAdmin admin@sekolah.test\n    DocumentRoot /var/www/sekolah\n\n    <Directory /var/www/sekolah>\n        Options -Indexes\n        AllowOverride None\n        Require all granted\n    </Directory>\n\n    ErrorLog ${APACHE_LOG_DIR}/sekolah-error.log\n    CustomLog ${APACHE_LOG_DIR}/sekolah-access.log combined\n</VirtualHost>\n```\n\n- `*:80` berarti virtual host ini menjawab di semua alamat pada port 80.\n- `ServerAlias` menambahkan nama lain untuk situs yang sama.\n- `Options -Indexes` mencegah Apache menampilkan daftar isi folder bila tidak ada `index.html`.\n- `${APACHE_LOG_DIR}` diisi `/var/log/apache2` dari berkas `/etc/apache2/envvars`.\n\nKalau nama yang diminta browser tidak cocok dengan virtual host mana pun, Apache memakai virtual host **pertama** untuk port itu. Itu sebabnya halaman bawaan Debian (`000-default.conf`) muncul saat kamu membuka server dengan alamat IP.\n\n## Mengaktifkan dan memeriksa\n\n```text\nsudo a2ensite sekolah.conf\nsudo a2dissite 000-default.conf\nsudo apache2ctl configtest\nsudo systemctl reload apache2\n```\n\n`apache2ctl configtest` harus mencetak `Syntax OK`. Kalau muncul peringatan \"Could not reliably determine the server's fully qualified domain name\", itu bukan galat. Peringatan itu hilang bila kamu menambahkan `ServerName srv.sekolah.test` di konfigurasi global, misalnya lewat berkas di `conf-available` lalu `a2enconf`.\n\nGunakan `reload` untuk perubahan konfigurasi biasa: Apache membaca ulang konfigurasi tanpa memutus koneksi yang sedang berjalan. Untuk modul baru, `restart` lebih aman.\n\nModul diaktifkan dengan cara yang mirip:\n\n```text\nsudo a2enmod rewrite\nsudo a2enmod ssl\nsudo systemctl restart apache2\n```\n\n## Uji dari klien\n\nKlien harus bisa menerjemahkan `www.sekolah.test` ke `192.168.10.10`. Karena klien memakai DNS dari servermu (bab DHCP dan DNS), cukup buka `http://www.sekolah.test` di browser. Dari server atau klien Linux:\n\n```text\ncurl -I http://www.sekolah.test\nHTTP/1.1 200 OK\n```\n\nBaris pertama `200 OK` berarti halaman ditemukan. Baris `Server:` di bawahnya menyebut Apache beserta versinya. Kalau yang tampil masih halaman bawaan Debian, periksa apakah situsmu sudah diaktifkan dan apakah `ServerName` sama persis dengan nama yang kamu ketik.\n\n## Membaca log\n\nApache menulis dua jenis log. **Access log** mencatat setiap permintaan, **error log** mencatat galat dan peringatan. Dengan virtual host di atas, lokasinya `/var/log/apache2/sekolah-access.log` dan `sekolah-error.log`. Satu baris access log format `combined`:\n\n```text\n192.168.10.101 - - [01/Dec/2026:09:15:02 +0700] \"GET /index.html HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\"\n```\n\n| Bagian | Arti |\n| --- | --- |\n| `192.168.10.101` | IP klien |\n| `- -` | identitas dan user (biasanya kosong) |\n| `[01/Dec/2026:09:15:02 +0700]` | waktu permintaan |\n| `\"GET /index.html HTTP/1.1\"` | metode, path, dan protokol |\n| `200` | kode status |\n| `512` | jumlah byte yang dikirim |\n| `\"-\"` dan `\"Mozilla/5.0\"` | referer dan user agent |\n\nKode status yang perlu kamu hafal: `200` berhasil, `301`/`302` dialihkan, `403` izin ditolak, `404` tidak ditemukan, `500` galat di server. Pantau log secara langsung saat menguji:\n\n```text\nsudo tail -f /var/log/apache2/sekolah-access.log\nsudo grep '\" 404 ' /var/log/apache2/sekolah-access.log\n```\n\nKalau browser mendapat 403, error log biasanya menjelaskan alasannya, misalnya folder tidak bisa dibaca oleh user `www-data` atau tidak ada `Require all granted`.\n\n## Dua situs di satu server\n\nSoal UKK sering meminta lebih dari satu situs, misalnya situs utama dan `elearning.sekolah.test`. Langkahnya diulang untuk situs kedua:\n\n1. Tambah record DNS: `elearning IN CNAME srv` di zona `sekolah.test`, naikkan serial, lalu reload `named`.\n2. Buat folder `/var/www/elearning` dan halaman uji.\n3. Buat `sites-available/elearning.conf` dengan `ServerName elearning.sekolah.test` dan `DocumentRoot /var/www/elearning`, plus log tersendiri.\n4. `a2ensite elearning.conf`, `apache2ctl configtest`, `systemctl reload apache2`.\n\nKedua situs memakai IP dan port yang sama. Apache memilih berdasarkan nama yang diketik di browser. Kalau situs kedua malah menampilkan situs pertama, hampir pasti `ServerName` belum cocok atau situsnya belum diaktifkan. Perintah berikut menampilkan virtual host yang dikenali Apache beserta berkas asalnya:\n\n```text\nsudo apache2ctl -S\n```\n\nLog terpisah per situs memudahkan pencarian masalah. Kamu langsung tahu situs mana yang menghasilkan galat tanpa memilah satu berkas log besar.\n\n## Rangkuman\n\n- Konfigurasi Apache di Debian tersebar di `/etc/apache2`: situs di `sites-available` dan diaktifkan ke `sites-enabled`.\n- Virtual host berbasis nama memakai `ServerName` dan `ServerAlias`. Bila tidak ada yang cocok, virtual host pertama yang menjawab.\n- Aktifkan dengan `a2ensite` dan `a2enmod`, cek dengan `apache2ctl configtest` sampai `Syntax OK`, lalu `systemctl reload apache2`.\n- Log ada di `/var/log/apache2`. Format `combined` memuat IP, waktu, permintaan, status, ukuran, referer, dan user agent.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perintah yang tepat untuk mengaktifkan berkas /etc/apache2/sites-available/sekolah.conf adalah...",
+     "code": "",
+     "options": [
+      "a2ensite sekolah.conf",
+      "a2enmod sekolah.conf",
+      "systemctl enable sekolah.conf",
+      "apache2ctl enable sekolah"
+     ],
+     "answer": 0,
+     "explanation": "a2ensite membuat tautan di sites-enabled. a2enmod untuk modul, dan systemctl enable untuk layanan, bukan situs."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Baris access log berikut berarti...",
+     "code": "192.168.10.102 - - [01/Dec/2026:10:01:44 +0700] \"GET /rapor.pdf HTTP/1.1\" 404 437 \"-\" \"Mozilla/5.0\"",
+     "options": [
+      "Klien 192.168.10.102 berhasil mengunduh /rapor.pdf yang berukuran 404 byte",
+      "Server menolak klien karena izin folder rapor tidak bisa dibaca",
+      "Klien 192.168.10.102 meminta /rapor.pdf, tetapi berkasnya tidak ada",
+      "Klien diarahkan ke halaman lain karena rapor.pdf sudah dipindah"
+     ],
+     "answer": 2,
+     "explanation": "Kode 404 berarti tidak ditemukan. 437 adalah ukuran halaman galat yang dikirim. Izin ditolak adalah 403, dialihkan 301 atau 302."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Bila nama yang diminta browser tidak cocok dengan ServerName atau ServerAlias mana pun, Apache memakai virtual host pertama untuk port itu.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar. Itu sebabnya halaman bawaan 000-default sering muncul saat server dibuka memakai alamat IP."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Sebelum menjalankan systemctl reload apache2 setelah mengubah virtual host, sebaiknya kamu...",
+     "code": "",
+     "options": [
+      "Menghapus semua isi /var/log/apache2 agar log baru terlihat bersih",
+      "Menjalankan apache2ctl configtest sampai mencetak Syntax OK",
+      "Menjalankan a2dismod ssl supaya modul tidak bentrok",
+      "Mematikan named supaya DNS tidak mengganggu Apache"
+     ],
+     "answer": 1,
+     "explanation": "configtest memeriksa sintaks. Bila ada galat, reload gagal dan kamu tahu penyebabnya lebih dulu."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Parser baris log Apache",
+     "prompt": "Tulis fungsi `parseLog(baris)` untuk satu baris access log Apache format `combined`:\n\n```text\n192.168.10.101 - - [01/Dec/2026:09:15:02 +0700] \"GET /index.html HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\"\n```\n\nKembalikan `{ ip, waktu, metode, path, status, bytes, agen }`:\n\n- `waktu` adalah isi di antara `[` dan `]`.\n- `status` dan `bytes` berupa angka. Apache menulis `-` untuk ukuran bila tidak ada isi yang dikirim: jadikan `0`.\n- `agen` adalah isi tanda kutip terakhir.\n- Bila baris tidak cocok dengan format, kembalikan `null`.\n\nTulis juga `hitungStatus(baris[])` yang mengembalikan objek jumlah per kode status, misalnya `{ \"200\": 2, \"404\": 1 }`. Baris yang tidak valid dilewati.\n\nPetunjuk: satu ekspresi reguler cukup untuk `parseLog`.",
+     "starter": {
+      "code": "function parseLog(baris) {\n  // tulis kode di sini\n  return null;\n}\n\nfunction hitungStatus(daftar) {\n  return {};\n}\n"
+     },
+     "solution": {
+      "code": "function parseLog(baris) {\n  const m = baris.match(/^(\\S+) \\S+ \\S+ \\[([^\\]]+)\\] \"(\\S+) (\\S+) [^\"]*\" (\\d{3}) (\\d+|-) \"[^\"]*\" \"([^\"]*)\"$/);\n  if (!m) return null;\n  return {\n    ip: m[1],\n    waktu: m[2],\n    metode: m[3],\n    path: m[4],\n    status: Number(m[5]),\n    bytes: m[6] === \"-\" ? 0 : Number(m[6]),\n    agen: m[7],\n  };\n}\n\nfunction hitungStatus(daftar) {\n  const hasil = {};\n  for (const b of daftar) {\n    const p = parseLog(b);\n    if (p) hasil[p.status] = (hasil[p.status] || 0) + 1;\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "const LOG = [\n  '192.168.10.101 - - [01/Dec/2026:09:15:02 +0700] \"GET /index.html HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\"',\n  '192.168.10.102 - - [01/Dec/2026:09:15:09 +0700] \"GET /tidak-ada.php HTTP/1.1\" 404 437 \"-\" \"curl/8.14.1\"',\n  '192.168.10.101 - - [01/Dec/2026:09:16:40 +0700] \"GET /logo.png HTTP/1.1\" 304 - \"http://www.sekolah.test/\" \"Mozilla/5.0\"',\n  '192.168.10.103 - - [01/Dec/2026:09:17:00 +0700] \"POST /login.php HTTP/1.1\" 200 1290 \"-\" \"Mozilla/5.0\"'\n];",
+     "tests": [
+      {
+       "name": "baris contoh terurai lengkap",
+       "check": "(() => { const p = parseLog(LOG[0]); return p.ip === \"192.168.10.101\" && p.waktu === \"01/Dec/2026:09:15:02 +0700\" && p.metode === \"GET\" && p.path === \"/index.html\" && p.status === 200 && p.bytes === 512 && p.agen === \"Mozilla/5.0\"; })()"
+      },
+      {
+       "name": "ukuran - menjadi 0",
+       "check": "parseLog(LOG[2]).bytes === 0 && parseLog(LOG[2]).status === 304"
+      },
+      {
+       "name": "baris rusak menghasilkan null",
+       "check": "parseLog(\"ini bukan log\") === null"
+      },
+      {
+       "name": "hitungStatus menjumlah per kode dan melewati baris rusak",
+       "check": "(() => { const h = hitungStatus([...LOG, \"rusak\"]); return h[\"200\"] === 2 && h[\"404\"] === 1 && h[\"304\"] === 1 && Object.keys(h).length === 3; })()"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Pembuat virtual host Apache",
+     "prompt": "Tulis fungsi `buatVhost(situs)` yang menghasilkan teks virtual host Apache port 80. `situs` berbentuk `{ nama, alias, root, log }`, misalnya `{ nama: \"www.sekolah.test\", alias: [\"sekolah.test\"], root: \"/var/www/sekolah\", log: \"sekolah\" }`.\n\nTeks yang dihasilkan, satu direktif per baris, isi diindentasi 4 spasi:\n\n```text\n<VirtualHost *:80>\n    ServerName www.sekolah.test\n    ServerAlias sekolah.test\n    DocumentRoot /var/www/sekolah\n    ErrorLog ${APACHE_LOG_DIR}/sekolah-error.log\n    CustomLog ${APACHE_LOG_DIR}/sekolah-access.log combined\n</VirtualHost>\n```\n\n- Bila `alias` kosong atau tidak ada, baris `ServerAlias` dihilangkan. Bila lebih dari satu, semuanya ditulis di satu baris dipisah spasi.\n- Bila `nama` mengandung spasi atau kosong, atau `root` tidak diawali `/`, lempar `Error`.",
+     "starter": {
+      "code": "function buatVhost(situs) {\n  // tulis kode di sini\n  return \"\";\n}\n"
+     },
+     "solution": {
+      "code": "function buatVhost(situs) {\n  if (!situs.nama || /\\s/.test(situs.nama)) throw new Error(\"ServerName tidak valid\");\n  if (!situs.root || !situs.root.startsWith(\"/\")) throw new Error(\"DocumentRoot harus path absolut\");\n  const baris = [\"<VirtualHost *:80>\", `    ServerName ${situs.nama}`];\n  if (situs.alias && situs.alias.length) baris.push(`    ServerAlias ${situs.alias.join(\" \")}`);\n  baris.push(\n    `    DocumentRoot ${situs.root}`,\n    `    ErrorLog \\${APACHE_LOG_DIR}/${situs.log}-error.log`,\n    `    CustomLog \\${APACHE_LOG_DIR}/${situs.log}-access.log combined`,\n    \"</VirtualHost>\"\n  );\n  return baris.join(\"\\n\");\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "contoh sekolah persis sama",
+       "check": "buatVhost({ nama: \"www.sekolah.test\", alias: [\"sekolah.test\"], root: \"/var/www/sekolah\", log: \"sekolah\" }) === \"<VirtualHost *:80>\\n    ServerName www.sekolah.test\\n    ServerAlias sekolah.test\\n    DocumentRoot /var/www/sekolah\\n    ErrorLog ${APACHE_LOG_DIR}/sekolah-error.log\\n    CustomLog ${APACHE_LOG_DIR}/sekolah-access.log combined\\n</VirtualHost>\""
+      },
+      {
+       "name": "tanpa alias tidak ada baris ServerAlias",
+       "check": "!buatVhost({ nama: \"elearning.sekolah.test\", root: \"/var/www/elearning\", log: \"elearning\" }).includes(\"ServerAlias\")"
+      },
+      {
+       "name": "beberapa alias di satu baris",
+       "check": "buatVhost({ nama: \"www.sekolah.test\", alias: [\"sekolah.test\", \"web.sekolah.test\"], root: \"/var/www/s\", log: \"s\" }).includes(\"    ServerAlias sekolah.test web.sekolah.test\\n\")"
+      },
+      {
+       "name": "nama berspasi dan root relatif ditolak",
+       "check": "(() => { const gagal = (s) => { try { buatVhost(s); return false; } catch (e) { return true; } }; return gagal({ nama: \"www sekolah\", root: \"/var/www\", log: \"x\" }) && gagal({ nama: \"www.sekolah.test\", root: \"var/www\", log: \"x\" }); })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "nginx-dan-https",
+   "title": "Nginx dan HTTPS",
+   "est_minutes": 40,
+   "slide_from": 18,
+   "slide_to": 20,
+   "body": "## Tujuan\n\n- Membuat server block nginx dan mengaktifkannya di Debian.\n- Mengetahui bentrok port antara Apache dan nginx.\n- Membuat sertifikat self-signed dan memasang HTTPS di Apache dan nginx.\n- Memahami syarat Let's Encrypt dan cara kerja certbot.\n\n## Nginx sebagai alternatif Apache\n\nNginx adalah web server lain yang banyak dipakai sebagai reverse proxy dan penyaji berkas statis. Di UKK kamu bisa diminta memakai salah satu. Debian 13 membawa nginx 1.26.\n\nAda satu jebakan: Apache dan nginx sama-sama ingin mendengar **port 80**. Kalau Apache masih berjalan, nginx gagal start dengan pesan `bind() to 0.0.0.0:80 failed (98: Address already in use)`. Pilih salah satu:\n\n```text\nsudo systemctl disable --now apache2\nsudo apt install nginx\n```\n\nAtau ubah salah satunya ke port lain, misalnya nginx di 8080.\n\n## Server block\n\nPaket nginx Debian memakai pola yang sama dengan Apache: `/etc/nginx/sites-available` dan `/etc/nginx/sites-enabled`. Bedanya, tidak ada perintah seperti `a2ensite`, jadi tautannya dibuat dengan `ln -s`. Buat `/etc/nginx/sites-available/sekolah`:\n\n```text\nserver {\n    listen 80;\n    server_name www.sekolah.test sekolah.test;\n    root /var/www/sekolah;\n    index index.html index.php;\n\n    access_log /var/log/nginx/sekolah-access.log;\n    error_log  /var/log/nginx/sekolah-error.log;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}\n```\n\n- `server_name` setara `ServerName` dan `ServerAlias` di Apache.\n- `root` setara `DocumentRoot`.\n- `try_files` mencoba berkas, lalu folder, dan bila tidak ada mengembalikan 404.\n- Setiap baris direktif diakhiri titik koma. Lupa titik koma adalah galat nginx paling umum.\n\nAktifkan dan periksa:\n\n```text\nsudo ln -s /etc/nginx/sites-available/sekolah /etc/nginx/sites-enabled/\nsudo rm /etc/nginx/sites-enabled/default\nsudo nginx -t\nsudo systemctl reload nginx\n```\n\nKeluaran `nginx -t` yang benar:\n\n```text\nnginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful\n```\n\nUntuk PHP, nginx tidak memuat PHP sebagai modul seperti `libapache2-mod-php` di Apache. Nginx meneruskan permintaan `.php` ke **PHP-FPM** (paket `php-fpm`) lewat `fastcgi_pass`. Berkas bawaan `sites-available/default` berisi contoh blok `location ~ \\.php$` yang tinggal diaktifkan.\n\n### Nginx sebagai reverse proxy\n\nPeran nginx yang sering kamu temui di dunia kerja adalah **reverse proxy**: nginx menerima permintaan dari internet, lalu meneruskannya ke aplikasi lain yang berjalan di port lokal, misalnya aplikasi Node.js di port 3000.\n\n```text\nlocation / {\n    proxy_pass http://127.0.0.1:3000;\n    proxy_set_header Host $host;\n    proxy_set_header X-Real-IP $remote_addr;\n}\n```\n\nDengan pola ini, hanya nginx yang terbuka ke jaringan, sedangkan aplikasinya cukup mendengar di `127.0.0.1`. HTTPS pun cukup dipasang sekali di nginx. Header `X-Real-IP` meneruskan IP klien asli, karena tanpa itu aplikasi hanya melihat `127.0.0.1` sebagai pengirim.\n\n## Mengapa HTTPS\n\nHTTP mengirim data sebagai teks polos. Siapa pun di jaringan yang sama bisa membaca kata sandi yang dikirim lewat formulir login. HTTPS membungkus HTTP dengan TLS: data dienkripsi, dan sertifikat membuktikan bahwa server itu memang pemilik nama domainnya. HTTPS memakai **port 443**.\n\nSertifikat ada dua jenis untuk keperluan kita:\n\n- **Self-signed**: kamu tanda tangani sendiri. Enkripsinya jalan, tetapi browser tidak bisa memverifikasi siapa penerbitnya sehingga muncul peringatan. Cocok untuk lab dan jaringan internal.\n- **Ditandatangani CA** (misalnya Let's Encrypt): dipercaya browser tanpa peringatan. Butuh domain publik.\n\n## Membuat sertifikat self-signed\n\n```text\nsudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \\\n  -keyout /etc/ssl/private/sekolah.key \\\n  -out /etc/ssl/certs/sekolah.crt \\\n  -subj \"/CN=www.sekolah.test\" \\\n  -addext \"subjectAltName=DNS:www.sekolah.test,DNS:sekolah.test\"\n```\n\n- `-x509` membuat sertifikat langsung, bukan permintaan tanda tangan.\n- `-nodes` membuat kunci privat tanpa kata sandi, supaya web server bisa start tanpa ditanya.\n- `-days 365` masa berlaku satu tahun.\n- `subjectAltName` wajib diisi: browser modern memeriksa nama di SAN, bukan hanya di CN.\n\nKunci privat di `/etc/ssl/private` hanya boleh dibaca root.\n\n### HTTPS di Apache\n\n```text\nsudo a2enmod ssl\n```\n\nTambahkan virtual host 443 di `sekolah.conf`:\n\n```text\n<VirtualHost *:443>\n    ServerName www.sekolah.test\n    DocumentRoot /var/www/sekolah\n    SSLEngine on\n    SSLCertificateFile    /etc/ssl/certs/sekolah.crt\n    SSLCertificateKeyFile /etc/ssl/private/sekolah.key\n</VirtualHost>\n```\n\nLalu ganti isi virtual host port 80 agar mengalihkan pengunjung ke HTTPS:\n\n```text\n<VirtualHost *:80>\n    ServerName www.sekolah.test\n    Redirect permanent / https://www.sekolah.test/\n</VirtualHost>\n```\n\nJalankan `apache2ctl configtest` dan `systemctl restart apache2`.\n\n### HTTPS di nginx\n\n```text\nserver {\n    listen 443 ssl;\n    server_name www.sekolah.test;\n    root /var/www/sekolah;\n    ssl_certificate     /etc/ssl/certs/sekolah.crt;\n    ssl_certificate_key /etc/ssl/private/sekolah.key;\n}\n\nserver {\n    listen 80;\n    server_name www.sekolah.test;\n    return 301 https://$host$request_uri;\n}\n```\n\nUntuk memeriksa isi dan masa berlaku sertifikat yang sudah dibuat:\n\n```text\nopenssl x509 -in /etc/ssl/certs/sekolah.crt -noout -subject -dates\n```\n\nKeluarannya menampilkan subjek (`CN = www.sekolah.test`) serta tanggal `notBefore` dan `notAfter`. Jam server yang salah bisa membuat sertifikat dianggap belum berlaku, jadi pastikan NTP berjalan.\n\nUji dari klien dengan `curl -kI https://www.sekolah.test`. Opsi `-k` menyuruh curl menerima sertifikat yang tidak terverifikasi. Di browser, peringatan keamanan muncul, dan itu wajar untuk self-signed. Kamu bisa membuka detail sertifikat untuk menunjukkan ke penguji bahwa CN dan SAN-nya benar.\n\n![Membuat sertifikat self-signed](slide:19)\n\n## Let's Encrypt dan certbot\n\nLet's Encrypt adalah CA gratis yang menerbitkan sertifikat otomatis lewat protokol ACME. Syaratnya:\n\n- Domain **publik** yang benar-benar kamu kuasai, misalnya `www.contoh-sekolah.sch.id`. Domain `.test` tidak bisa.\n- Untuk tantangan HTTP-01, port 80 server harus bisa dijangkau dari internet.\n\nDi Debian:\n\n```text\nsudo apt install certbot python3-certbot-apache\nsudo certbot --apache -d www.contoh-sekolah.sch.id\n```\n\nUntuk nginx, pasang `python3-certbot-nginx` dan pakai `certbot --nginx`. Certbot memverifikasi domain, mengambil sertifikat, lalu mengubah konfigurasi virtual host untukmu. Sertifikat disimpan di `/etc/letsencrypt/live/<domain>/`.\n\nMasa berlaku sertifikat Let's Encrypt saat ini 90 hari. Let's Encrypt sudah mengumumkan pemendekan bertahap: menjadi 64 hari mulai 10 Februari 2027, dan 45 hari pada 2028. Jadi jangan pernah memperpanjang dengan tangan. Paket Debian memasang `certbot.timer` yang memperpanjang otomatis. Cek dengan:\n\n```text\nsystemctl list-timers certbot.timer\nsudo certbot renew --dry-run\n```\n\n## Rangkuman\n\n- Nginx di Debian memakai `sites-available` dan `sites-enabled`. Aktifkan dengan `ln -s`, cek dengan `nginx -t`, lalu reload.\n- Apache dan nginx tidak bisa sama-sama mendengar port 80. Matikan salah satu atau pindahkan port.\n- HTTPS memakai TLS di port 443. Sertifikat self-signed cukup untuk lab tetapi memunculkan peringatan browser.\n- Buat sertifikat self-signed dengan `openssl req -x509` lengkap dengan `subjectAltName`. Apache: `a2enmod ssl` dan `SSLEngine on`. Nginx: `listen 443 ssl`.\n- Let's Encrypt butuh domain publik. Certbot mengurus penerbitan dan `certbot.timer` mengurus perpanjangan.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nginx gagal start dengan pesan bind() to 0.0.0.0:80 failed (98: Address already in use). Penyebab paling mungkin?",
+     "code": "",
+     "options": [
+      "Sertifikat self-signed belum dibuat untuk situs itu",
+      "Berkas sites-enabled/default belum dihapus",
+      "Apache masih berjalan dan sudah memakai port 80",
+      "Paket python3-certbot-nginx belum terpasang"
+     ],
+     "answer": 2,
+     "explanation": "Address already in use berarti port sudah dipakai proses lain. Di server UKK biasanya Apache. Matikan salah satu atau pindahkan port."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa browser menampilkan peringatan saat membuka situs dengan sertifikat self-signed?",
+     "code": "",
+     "options": [
+      "Sertifikat self-signed sama sekali tidak mengenkripsi data yang dikirim ke server",
+      "Penerbitnya tidak dikenal browser, jadi identitas server tak terverifikasi",
+      "Sertifikat self-signed hanya bisa dipakai di port 80, bukan 443",
+      "Browser selalu memblokir domain yang berakhiran .test"
+     ],
+     "answer": 1,
+     "explanation": "Data tetap terenkripsi, tetapi tidak ada CA tepercaya yang menjamin identitas server. Untuk lab itu wajar."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Let's Encrypt bisa menerbitkan sertifikat untuk www.sekolah.test asalkan server lab bisa mengakses internet.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. .test adalah domain cadangan untuk pengujian dan tidak terdaftar publik. Let's Encrypt butuh domain publik yang bisa diverifikasi."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Server block nginx berikut ditolak nginx -t. Apa yang salah?",
+     "code": "server {\n    listen 80;\n    server_name www.sekolah.test\n    root /var/www/sekolah;\n}",
+     "options": [
+      "Baris server_name tidak diakhiri titik koma",
+      "listen 80 harus ditulis listen *:80 di Debian",
+      "root harus diganti DocumentRoot seperti di Apache",
+      "server_name hanya boleh berisi alamat IP"
+     ],
+     "answer": 0,
+     "explanation": "Setiap direktif nginx diakhiri titik koma. Tanpa itu, nginx membaca root sebagai bagian dari server_name dan gagal."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "database-mariadb",
+   "title": "Database MariaDB dan Aplikasi Web",
+   "est_minutes": 40,
+   "slide_from": 21,
+   "slide_to": 23,
+   "body": "## Tujuan\n\n- Memasang MariaDB dan mengamankannya dengan `mariadb-secure-installation`.\n- Membuat database dan user dengan hak akses secukupnya.\n- Memahami arti `'user'@'host'` dan `bind-address`.\n- Menghubungkan aplikasi PHP sederhana ke MariaDB.\n\n## Memasang MariaDB\n\nDatabase bawaan keluarga MySQL di Debian adalah **MariaDB**, turunan MySQL yang perintah dan sintaks SQL-nya hampir sama. Modul UKK yang menyebut MySQL umumnya bisa dikerjakan dengan MariaDB. Debian 13 membawa MariaDB 11.8.\n\n```text\nsudo apt install mariadb-server\nsystemctl status mariadb\n```\n\nLayanannya bernama `mariadb` dan mendengar di **port 3306**. Perintah klien yang dipakai adalah `mariadb`. Di tutorial lama kamu akan melihat perintah `mysql`; biasakan nama baru, karena nama lama tidak selalu terpasang.\n\n## Root lewat unix_socket\n\nDi Debian, user `root` MariaDB masuk dengan **unix_socket**: MariaDB mengenali bahwa kamu adalah root Linux, jadi tidak perlu kata sandi.\n\n```text\nsudo mariadb\n```\n\nKalau kamu menjalankan `mariadb -u root` sebagai user biasa tanpa `sudo`, aksesnya ditolak. Ini disengaja: hanya root Linux yang bisa menjadi root database.\n\n## mariadb-secure-installation\n\nSkrip ini menanyakan beberapa hal untuk menutup celah bawaan:\n\n```text\nsudo mariadb-secure-installation\n```\n\n| Pertanyaan | Jawaban yang disarankan |\n| --- | --- |\n| Enter current password for root | tekan Enter (belum ada kata sandi) |\n| Switch to unix_socket authentication | n (sudah memakai unix_socket di Debian) |\n| Change the root password | n, atau y bila penguji meminta kata sandi root |\n| Remove anonymous users | y |\n| Disallow root login remotely | y |\n| Remove test database and access to it | y |\n| Reload privilege tables now | y |\n\nIngat namanya: `mariadb-secure-installation`. Nama lama `mysql_secure_installation` masih muncul di modul lama.\n\n## Database, user, dan hak akses\n\nAturan utama: **satu aplikasi, satu user, hak secukupnya.** Aplikasi web jangan memakai root. Bila aplikasi itu dibobol, penyerang hanya mendapat hak user aplikasi, bukan seluruh server database.\n\n```sql\nCREATE DATABASE sekolah_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\nCREATE USER 'webuser'@'localhost' IDENTIFIED BY 'Rahasia#2026';\nGRANT SELECT, INSERT, UPDATE, DELETE ON sekolah_db.* TO 'webuser'@'localhost';\nSHOW GRANTS FOR 'webuser'@'localhost';\n```\n\nHal yang perlu dipahami:\n\n- User MariaDB selalu berpasangan dengan **host**. `'webuser'@'localhost'` hanya bisa masuk dari server itu sendiri. `'webuser'@'192.168.10.%'` bisa masuk dari seluruh LAN. `'webuser'@'%'` dari mana saja, dan sebaiknya dihindari.\n- `sekolah_db.*` berarti semua tabel di database `sekolah_db`. `*.*` berarti semua database, dan itu terlalu luas untuk aplikasi.\n- `GRANT ALL PRIVILEGES` memberi semua hak di cakupan itu, termasuk `DROP`. Untuk aplikasi biasa, `SELECT, INSERT, UPDATE, DELETE` sudah cukup. Hak `CREATE` dan `ALTER` dibutuhkan bila aplikasi membuat tabelnya sendiri saat instalasi, misalnya CMS.\n- `GRANT` dan `CREATE USER` langsung berlaku. `FLUSH PRIVILEGES` hanya diperlukan bila kamu mengubah tabel hak akses secara langsung.\n\nUntuk mencabut hak: `REVOKE DELETE ON sekolah_db.* FROM 'webuser'@'localhost';`. Untuk menghapus user: `DROP USER 'webuser'@'localhost';`.\n\n![Membuat user dan hak akses](slide:22)\n\n## Akses dari komputer lain\n\nSecara bawaan, MariaDB di Debian hanya mendengar `127.0.0.1`. Cek dengan:\n\n```text\nss -tlnp | grep 3306\nLISTEN 0  80  127.0.0.1:3306  0.0.0.0:*  users:((\"mariadbd\",pid=1234,fd=21))\n```\n\nIni aman untuk aplikasi web yang berjalan di server yang sama. Kalau penguji meminta akses dari klien (misalnya lewat HeidiSQL atau DBeaver), ubah `bind-address` di `/etc/mysql/mariadb.conf.d/50-server.cnf` menjadi `0.0.0.0` atau IP server, restart `mariadb`, dan buat user dengan host yang sesuai, misalnya `'guru'@'192.168.10.%'`. Ingat: dua syarat itu harus terpenuhi sekaligus. Mengubah `bind-address` tanpa user ber-host LAN tetap ditolak, dan sebaliknya.\n\n## Tabel contoh\n\nMasuk sebagai root, lalu buat tabel dan isi data:\n\n```sql\nUSE sekolah_db;\nCREATE TABLE siswa (\n  id INT AUTO_INCREMENT PRIMARY KEY,\n  nis VARCHAR(10) NOT NULL UNIQUE,\n  nama VARCHAR(100) NOT NULL,\n  kelas VARCHAR(10) NOT NULL\n);\nINSERT INTO siswa (nis, nama, kelas) VALUES\n  ('2601', 'Ayu Lestari', 'XII TKJ 1'),\n  ('2602', 'Bima Saputra', 'XII TKJ 1');\n```\n\nUji dari user aplikasi:\n\n```text\nmariadb -u webuser -p sekolah_db -e \"SELECT nama, kelas FROM siswa;\"\n```\n\nKalau keluar `Access denied`, periksa tiga hal: ejaan user, host (`localhost` atau bukan), dan kata sandi.\n\n## Aplikasi web PHP\n\nPasang PHP untuk Apache. Debian 13 membawa PHP 8.4:\n\n```text\nsudo apt install php libapache2-mod-php php-mysql\nsudo systemctl restart apache2\n```\n\nBuat `/var/www/sekolah/siswa.php`:\n\n```php\n<?php\n$db = new PDO(\n    'mysql:host=localhost;dbname=sekolah_db;charset=utf8mb4',\n    'webuser',\n    'Rahasia#2026'\n);\n$stmt = $db->query('SELECT nis, nama, kelas FROM siswa ORDER BY nama');\necho '<h1>Daftar Siswa</h1><ul>';\nforeach ($stmt as $row) {\n    echo '<li>', htmlspecialchars($row['nis'] . ' ' . $row['nama'] . ' (' . $row['kelas'] . ')'), '</li>';\n}\necho '</ul>';\n```\n\nBuka `http://www.sekolah.test/siswa.php` dari klien. `htmlspecialchars` mencegah isi database dicetak sebagai HTML mentah. Untuk data dari pengguna, selalu pakai prepared statement (`$db->prepare(...)` lalu `execute`) agar terhindar dari SQL injection.\n\nKalau browser menampilkan kode PHP mentah alih-alih hasilnya, modul PHP belum aktif. Kalau muncul galat \"could not find driver\", paket `php-mysql` belum terpasang.\n\n## Backup dan restore\n\nSebelum mengubah struktur tabel, buat cadangan dengan `mariadb-dump`:\n\n```text\nsudo mariadb-dump sekolah_db > sekolah_db.sql\nsudo mariadb sekolah_db < sekolah_db.sql\n```\n\nPerintah pertama menulis seluruh isi database sebagai perintah SQL. Perintah kedua menjalankan ulang berkas itu untuk mengembalikan data. Simpan cadangan di luar server bila datanya penting.\n\nAplikasi besar seperti WordPress, Moodle, atau Roundcube bekerja dengan pola yang sama: siapkan database dan user khusus, lalu masukkan nama database, user, dan kata sandinya di wizard instalasi aplikasi.\n\n## Rangkuman\n\n- Debian 13 memakai MariaDB 11.8, layanan `mariadb`, port 3306. Root database masuk lewat `sudo mariadb` (unix_socket).\n- Jalankan `mariadb-secure-installation`: hapus user anonim, tolak root dari jarak jauh, hapus database test.\n- User ditulis `'nama'@'host'`. Beri hak secukupnya di `nama_db.*`, cek dengan `SHOW GRANTS`.\n- Bawaan hanya mendengar `127.0.0.1`. Akses dari LAN butuh `bind-address` diubah dan user dengan host LAN.\n- Aplikasi PHP butuh `libapache2-mod-php` dan `php-mysql`, terhubung lewat PDO dengan user khusus aplikasi.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Di Debian, cara masuk ke MariaDB sebagai root database tanpa kata sandi adalah...",
+     "code": "",
+     "options": [
+      "mariadb -u root -p lalu tekan Enter sebagai user biasa tanpa sudo sama sekali",
+      "mysql_secure_installation lalu pilih login otomatis",
+      "sudo mariadb, karena root memakai autentikasi unix_socket",
+      "ssh root@localhost -p 3306"
+     ],
+     "answer": 2,
+     "explanation": "Root MariaDB di Debian dikenali lewat unix_socket: hanya root Linux (lewat sudo) yang bisa masuk sebagai root database."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Guru di 192.168.10.120 mencoba masuk ke MariaDB di server, tetapi koneksi ditolak sebelum sempat login. Hasil berikut menunjukkan penyebabnya:",
+     "code": "$ ss -tlnp | grep 3306\nLISTEN 0  80  127.0.0.1:3306  0.0.0.0:*  users:((\"mariadbd\",pid=930,fd=21))",
+     "options": [
+      "Port 3306 sudah dipakai program lain selain MariaDB, sehingga koneksi guru dialihkan",
+      "MariaDB hanya mendengar di 127.0.0.1, jadi bind-address perlu diubah",
+      "User guru belum diberi hak SELECT di database nilai",
+      "MariaDB sedang mati sehingga tidak ada yang mendengar"
+     ],
+     "answer": 1,
+     "explanation": "127.0.0.1:3306 berarti hanya bisa dijangkau dari server itu sendiri. Ubah bind-address, lalu buat user dengan host LAN."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "User 'webuser'@'localhost' bisa dipakai untuk login dari komputer klien 192.168.10.101.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Host localhost hanya mengizinkan login dari server itu sendiri. Untuk LAN dibutuhkan misalnya 'webuser'@'192.168.10.%'."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Hak yang paling tepat untuk user aplikasi web biasa yang membaca dan mengubah data adalah...",
+     "code": "",
+     "options": [
+      "SELECT, INSERT, UPDATE, DELETE pada nama_db.*",
+      "ALL PRIVILEGES pada *.* dengan GRANT OPTION",
+      "Memakai user root agar tidak ada galat izin",
+      "SELECT saja pada *.* untuk semua database"
+     ],
+     "answer": 0,
+     "explanation": "Prinsip hak minimum: cukup empat hak data pada satu database. *.* dan ALL PRIVILEGES terlalu luas."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Pembuat perintah user MariaDB",
+     "prompt": "Tulis fungsi `buatSqlUser(opsi)` yang menghasilkan array perintah SQL untuk membuat user aplikasi. `opsi` berbentuk `{ db, user, host, sandi, hak }`.\n\n- `hak` bernilai `\"baca\"` (hanya `SELECT`), `\"tulis\"` (`SELECT, INSERT, UPDATE, DELETE`), atau `\"penuh\"` (`ALL PRIVILEGES`). Nilai lain: lempar `Error`.\n- `db` dan `user` hanya boleh huruf, angka, dan garis bawah. Selain itu: lempar `Error`.\n- Tanda kutip tunggal di `sandi` harus di-escape menjadi `\\'`.\n- Kembalikan tepat dua perintah:\n  1. `CREATE USER 'user'@'host' IDENTIFIED BY 'sandi';`\n  2. `GRANT <hak> ON db.* TO 'user'@'host';`\n\nContoh `buatSqlUser({ db: \"sekolah_db\", user: \"webuser\", host: \"localhost\", sandi: \"Rahasia#2026\", hak: \"tulis\" })` menghasilkan:\n\n```text\nCREATE USER 'webuser'@'localhost' IDENTIFIED BY 'Rahasia#2026';\nGRANT SELECT, INSERT, UPDATE, DELETE ON sekolah_db.* TO 'webuser'@'localhost';\n```",
+     "starter": {
+      "code": "function buatSqlUser(opsi) {\n  // tulis kode di sini\n  return [];\n}\n"
+     },
+     "solution": {
+      "code": "function buatSqlUser(opsi) {\n  const HAK = { baca: \"SELECT\", tulis: \"SELECT, INSERT, UPDATE, DELETE\", penuh: \"ALL PRIVILEGES\" };\n  const hak = HAK[opsi.hak];\n  if (!hak) throw new Error(\"hak tidak dikenal\");\n  const aman = /^[A-Za-z0-9_]+$/;\n  if (!aman.test(opsi.db) || !aman.test(opsi.user)) throw new Error(\"nama tidak valid\");\n  const akun = `'${opsi.user}'@'${opsi.host}'`;\n  const sandi = opsi.sandi.replace(/'/g, \"\\\\'\");\n  return [\n    `CREATE USER ${akun} IDENTIFIED BY '${sandi}';`,\n    `GRANT ${hak} ON ${opsi.db}.* TO ${akun};`,\n  ];\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "contoh hak tulis persis sama",
+       "check": "buatSqlUser({ db: \"sekolah_db\", user: \"webuser\", host: \"localhost\", sandi: \"Rahasia#2026\", hak: \"tulis\" }).join(\"\\n\") === \"CREATE USER 'webuser'@'localhost' IDENTIFIED BY 'Rahasia#2026';\\nGRANT SELECT, INSERT, UPDATE, DELETE ON sekolah_db.* TO 'webuser'@'localhost';\""
+      },
+      {
+       "name": "hak baca hanya SELECT untuk host LAN",
+       "check": "buatSqlUser({ db: \"nilai\", user: \"guru\", host: \"192.168.10.%\", sandi: \"x\", hak: \"baca\" })[1] === \"GRANT SELECT ON nilai.* TO 'guru'@'192.168.10.%';\""
+      },
+      {
+       "name": "kutip tunggal di sandi di-escape",
+       "check": "buatSqlUser({ db: \"a\", user: \"b\", host: \"localhost\", sandi: \"it's\", hak: \"penuh\" })[0] === \"CREATE USER 'b'@'localhost' IDENTIFIED BY 'it\\\\'s';\""
+      },
+      {
+       "name": "nama berbahaya dan hak asing ditolak",
+       "check": "(() => { const gagal = (o) => { try { buatSqlUser(o); return false; } catch (e) { return true; } }; return gagal({ db: \"x; DROP DATABASE y\", user: \"u\", host: \"localhost\", sandi: \"p\", hak: \"baca\" }) && gagal({ db: \"x\", user: \"u\", host: \"localhost\", sandi: \"p\", hak: \"admin\" }); })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "mail-server-postfix-dovecot",
+   "title": "Mail Server Postfix dan Dovecot",
+   "est_minutes": 55,
+   "slide_from": 24,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Mengenal komponen mail server dan port SMTP, IMAP, dan POP3.\n- Memasang Postfix dengan Maildir.\n- Mengatur Dovecot 2.4 untuk IMAP dan POP3.\n- Menguji pengiriman dan pembacaan surat, mengenal Roundcube, serta SPF, DKIM, dan DMARC.\n\n## Komponen dan port\n\nMail server terdiri dari beberapa peran:\n\n- **MTA** (Mail Transfer Agent): menerima dan meneruskan surat antar server lewat SMTP. Di sini Postfix.\n- **MDA** (Mail Delivery Agent): menaruh surat ke kotak surat user. Postfix punya agen lokal yang bisa menulis ke Maildir.\n- **Server IMAP/POP3**: memberi akses kotak surat ke klien. Di sini Dovecot.\n- **MUA** (Mail User Agent): program yang dipakai user, misalnya Thunderbird atau webmail Roundcube.\n\n| Protokol | Port | Keterangan |\n| --- | --- | --- |\n| SMTP | 25 | Antar server mail |\n| Submission | 587 | Klien mengirim, dengan STARTTLS dan login |\n| SMTPS | 465 | Klien mengirim, TLS langsung |\n| IMAP | 143 | Baca surat, tetap tersimpan di server (bisa STARTTLS) |\n| IMAPS | 993 | IMAP lewat TLS |\n| POP3 | 110 | Unduh surat ke klien |\n| POP3S | 995 | POP3 lewat TLS |\n\nBedanya IMAP dan POP3: IMAP menyinkronkan folder di server sehingga surat bisa dibaca dari banyak perangkat. POP3 biasanya mengunduh lalu menghapus dari server.\n\nDNS harus siap lebih dulu: record `mail IN A 192.168.10.10` dan `@ IN MX 10 mail.sekolah.test.` dari bab DNS. Pengirim mencari MX domain tujuan untuk tahu ke server mana surat dikirim.\n\n## Postfix\n\n```text\nsudo apt install postfix\n```\n\nSaat ditanya, pilih **Internet Site**, lalu isi *System mail name* dengan `sekolah.test`. Nilai ini disimpan di `/etc/mailname`. Konfigurasi utama ada di `/etc/postfix/main.cf`. Ubah lewat `postconf -e` agar tidak salah ketik:\n\n```text\nsudo postconf -e 'myhostname = mail.sekolah.test'\nsudo postconf -e 'mydestination = $myhostname, sekolah.test, localhost'\nsudo postconf -e 'mynetworks = 127.0.0.0/8 [::1]/128 192.168.10.0/24'\nsudo postconf -e 'home_mailbox = Maildir/'\nsudo postfix check\nsudo systemctl restart postfix\n```\n\n- `mydestination`: domain yang dianggap lokal. Surat ke `siapa@sekolah.test` diantar ke user Linux bernama `siapa`.\n- `mynetworks`: jaringan yang boleh mengirim lewat server ini tanpa login. Menambahkan LAN memudahkan praktik, tetapi jangan pernah mengisi jaringan internet di sini, karena servermu akan menjadi *open relay* yang dipakai spammer.\n- `home_mailbox = Maildir/`: surat disimpan sebagai satu berkas per surat di `~/Maildir/`. Garis miring di akhir menandakan format Maildir, bukan satu berkas mbox.\n\n`postconf -n` menampilkan semua nilai yang berbeda dari bawaan, cocok untuk ditunjukkan ke penguji.\n\nBuat user uji. Setiap user Linux otomatis punya kotak surat:\n\n```text\nsudo adduser siswa1\nsudo adduser guru1\n```\n\n## Dovecot 2.4\n\n```text\nsudo apt install dovecot-imapd dovecot-pop3d\n```\n\nDebian 13 membawa **Dovecot 2.4**, yang format konfigurasinya tidak kompatibel dengan 2.3. Ini penting karena hampir semua tutorial lama memakai `mail_location = maildir:~/Maildir`. Di 2.4, pengaturan itu sudah dipecah. Buka `/etc/dovecot/conf.d/10-mail.conf`, cari baris bawaan untuk mbox, lalu ubah menjadi:\n\n```text\nmail_driver = maildir\nmail_path = %{home}/Maildir\n#mail_inbox_path = /var/mail/%{user}\n```\n\nBaris `mail_inbox_path` bawaan menunjuk ke berkas mbox di `/var/mail`. Untuk Maildir, beri tanda `#` supaya INBOX berada di akar `~/Maildir`. Perubahan lain dari 2.3 yang mungkin kamu temui: `disable_plaintext_auth` menjadi `auth_allow_cleartext`, `ssl_cert` menjadi `ssl_server_cert_file`, dan berkas `dovecot.conf` harus diawali `dovecot_config_version`.\n\nDebian sudah mengaktifkan TLS dengan sertifikat buatan saat instalasi. Login tanpa TLS ditolak, kecuali dari localhost. Jadi klien di LAN memakai STARTTLS di 143 atau TLS di 993. Periksa dan jalankan:\n\n```text\nsudo doveconf -n\nsudo systemctl restart dovecot\nss -tlnp | grep dovecot\n```\n\n![Pengaturan Dovecot 2.4](slide:26)\n\n## Uji kirim dengan telnet dan swaks\n\nSesi SMTP manual memperlihatkan percakapan antar server:\n\n```text\n$ telnet 192.168.10.10 25\n220 mail.sekolah.test ESMTP Postfix (Debian/GNU)\nHELO klien\n250 mail.sekolah.test\nMAIL FROM:<guru1@sekolah.test>\n250 2.1.0 Ok\nRCPT TO:<siswa1@sekolah.test>\n250 2.1.5 Ok\nDATA\n354 End data with <CR><LF>.<CR><LF>\nSubject: Tes UKK\n\nHalo, ini surat uji.\n.\n250 2.0.0 Ok: queued as 4F2A81C0123\nQUIT\n221 2.0.0 Bye\n```\n\nKode diawali `2` berarti berhasil, `354` berarti server siap menerima isi surat, kode `4` galat sementara, dan kode `5` galat permanen (misalnya `550` user tidak ada). Cara yang lebih cepat adalah `swaks` (paket `swaks`):\n\n```text\nswaks --to siswa1@sekolah.test --from guru1@sekolah.test --server 192.168.10.10\n```\n\nCek surat sampai: `sudo ls /home/siswa1/Maildir/new/`. Antrean yang macet dilihat dengan `mailq`, dan log Postfix dengan `journalctl -u postfix@- -e` (Debian 13 tidak memasang rsyslog secara bawaan, jadi `/var/log/mail.log` mungkin tidak ada).\n\n## Uji baca dengan IMAP\n\nDari server sendiri (localhost diizinkan login tanpa TLS):\n\n```text\n$ telnet localhost 143\n* OK [...] Dovecot (Debian) ready.\na1 LOGIN siswa1 katasandi\na1 OK [...] Logged in\na2 SELECT INBOX\n* 1 EXISTS\na2 OK [...] Select completed.\na3 LOGOUT\n```\n\nDari klien, tambahkan akun di Thunderbird: IMAP `192.168.10.10` port 143 STARTTLS (atau 993 SSL/TLS), SMTP `192.168.10.10` port 25. Terima peringatan sertifikat karena sertifikatnya self-signed. Kirim surat dari `guru1` ke `siswa1`, lalu buka akun `siswa1`.\n\n## Roundcube sekilas\n\nRoundcube adalah webmail berbasis PHP. Di Debian, pasang `roundcube` dan `roundcube-mysql`, lalu ikuti dialog dbconfig yang membuatkan database. Buka `/etc/roundcube/apache.conf`, hapus tanda `#` pada baris `Alias /roundcube /var/lib/roundcube/public_html`, reload Apache, lalu buka `http://www.sekolah.test/roundcube`. Login memakai user Linux, karena Roundcube sebenarnya adalah klien IMAP dan SMTP.\n\n## SPF, DKIM, dan DMARC sekilas\n\nDi internet, server penerima memeriksa apakah surat benar dari domain yang tertera. Tiga mekanisme ini ditulis sebagai record TXT di DNS:\n\n- **SPF**: daftar server yang boleh mengirim untuk domainmu. `@ IN TXT \"v=spf1 mx -all\"` artinya hanya server MX yang boleh, sisanya ditolak.\n- **DKIM**: server pengirim menandatangani surat dengan kunci privat, dan kunci publiknya dipasang di `selektor._domainkey`. Di Debian biasanya memakai OpenDKIM.\n- **DMARC**: kebijakan bila SPF atau DKIM gagal. `_dmarc IN TXT \"v=DMARC1; p=none; rua=mailto:admin@sekolah.test\"`. `p=none` hanya memantau, `quarantine` memasukkan ke spam, `reject` menolak.\n\nDi lab tertutup ketiganya tidak berpengaruh, tetapi untuk domain sungguhan tanpa SPF dan DKIM, suratmu hampir pasti masuk spam.\n\n## Rangkuman\n\n- Postfix (MTA) memakai SMTP port 25, klien mengirim lewat 587 atau 465. Dovecot melayani IMAP 143/993 dan POP3 110/995.\n- Postfix: pilih Internet Site, atur `myhostname`, `mydestination`, `mynetworks` (jangan open relay), dan `home_mailbox = Maildir/`.\n- Dovecot 2.4 di Debian 13: `mail_driver = maildir` dan `mail_path = %{home}/Maildir` menggantikan `mail_location`.\n- Uji dengan telnet atau `swaks`, periksa `~/Maildir/new`, `mailq`, dan journal Postfix. Kode SMTP 2xx berhasil, 4xx sementara, 5xx permanen.\n- Roundcube adalah webmail di atas IMAP dan SMTP. SPF, DKIM, dan DMARC adalah record TXT untuk membuktikan keaslian surat.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Port IMAP yang memakai TLS langsung adalah...",
+     "code": "",
+     "options": [
+      "993",
+      "143",
+      "995",
+      "587"
+     ],
+     "answer": 0,
+     "explanation": "IMAP biasa 143 (bisa STARTTLS), IMAPS 993. 995 adalah POP3S, 587 submission SMTP."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Dovecot 2.4 di Debian 13 menolak baris berikut di 10-mail.conf. Mengapa?",
+     "code": "mail_location = maildir:~/Maildir",
+     "options": [
+      "Maildir hanya didukung oleh Postfix, sedangkan Dovecot hanya bisa membaca format mbox",
+      "mail_location sudah diganti mail_driver dan mail_path di Dovecot 2.4",
+      "Tanda ~ tidak boleh dipakai di berkas konfigurasi mana pun",
+      "Baris itu harus ditulis di /etc/postfix/main.cf"
+     ],
+     "answer": 1,
+     "explanation": "Dovecot 2.4 memecah mail_location menjadi beberapa pengaturan mail_*, misalnya mail_driver = maildir dan mail_path = %{home}/Maildir."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Mengisi mynetworks Postfix dengan 0.0.0.0/0 aman selama server berada di belakang router.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. 0.0.0.0/0 mengizinkan semua alamat mengirim lewat servermu tanpa login, sehingga server menjadi open relay."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dalam sesi SMTP, server menjawab 354 setelah kamu mengetik DATA. Artinya...",
+     "code": "",
+     "options": [
+      "Surat ditolak permanen karena alamat tujuan tidak terdaftar di server",
+      "Server meminta kamu login lebih dulu sebelum mengirim",
+      "Server siap menerima isi surat yang diakhiri satu baris titik",
+      "Surat sudah masuk antrean dan siap diantar"
+     ],
+     "answer": 2,
+     "explanation": "354 meminta isi surat, diakhiri baris berisi satu titik. Setelah itu server menjawab 250 queued."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "ftp-sftp-samba",
+   "title": "FTP, SFTP, dan Samba",
+   "est_minutes": 45,
+   "slide_from": 28,
+   "slide_to": 30,
+   "body": "## Tujuan\n\n- Memasang FTP server dengan vsftpd dan mengurung user di folder home.\n- Memahami kelemahan FTP dan perbedaannya dengan SFTP.\n- Membuat akses SFTP terkurung (chroot) lewat OpenSSH.\n- Membuat folder bersama dengan Samba untuk klien Windows.\n\n## FTP dan vsftpd\n\nFTP (File Transfer Protocol) adalah protokol lama untuk mengirim berkas. Ia memakai **port 21** untuk perintah (kanal kontrol) dan koneksi terpisah untuk data. Dalam mode **aktif**, server membuka koneksi data dari port 20 ke klien. Dalam mode **pasif**, klien yang membuka koneksi ke port tinggi yang ditentukan server. Hampir semua klien modern memakai mode pasif.\n\nKelemahan utama FTP: user, kata sandi, dan isi berkas dikirim sebagai **teks polos**. Siapa pun yang menyadap jaringan bisa membacanya. Karena itu FTP polos hanya cocok untuk lab atau jaringan yang benar-benar tertutup. Walaupun begitu, FTP masih sering diujikan.\n\n```text\nsudo apt install vsftpd\n```\n\nKonfigurasi ada di satu berkas, `/etc/vsftpd.conf`. Bawaan Debian sudah menolak login anonim (`anonymous_enable=NO`) dan mengizinkan user lokal (`local_enable=YES`), tetapi belum mengizinkan upload. Ubah atau hapus tanda `#` pada baris berikut:\n\n```text\nanonymous_enable=NO\nlocal_enable=YES\nwrite_enable=YES\nlocal_umask=022\nchroot_local_user=YES\nallow_writeable_chroot=YES\n```\n\n- `write_enable=YES` mengizinkan upload, hapus, dan buat folder.\n- `chroot_local_user=YES` mengurung setiap user di folder home-nya, sehingga ia tidak bisa menjelajah ke `/etc` atau home user lain.\n- Tanpa `allow_writeable_chroot=YES`, vsftpd menolak login dengan pesan `500 OOPS: vsftpd: refusing to run with writable root inside chroot()`, karena home user bisa ditulis oleh user itu sendiri. Opsi ini mengizinkannya. Cara yang lebih ketat adalah membuat home milik root dan menyediakan subfolder yang bisa ditulis.\n\nUser yang tercantum di `/etc/ftpusers` (misalnya `root`) selalu ditolak. Terapkan dan uji:\n\n```text\nsudo systemctl restart vsftpd\nss -tlnp | grep :21\n```\n\nDari klien, pakai FileZilla atau perintah `ftp 192.168.10.10`, login sebagai `siswa1`, lalu coba `put` dan `get` sebuah berkas. Kalau ada firewall, ingat bahwa mode pasif butuh rentang port data yang juga dibuka. Rentang itu bisa dikunci dengan `pasv_min_port` dan `pasv_max_port`.\n\n## SFTP: berbagi berkas lewat SSH\n\nSFTP namanya mirip, tetapi **bukan FTP**. SFTP adalah subsistem SSH, berjalan di **port 22**, dan semuanya terenkripsi. Server SSH (OpenSSH) yang sudah kamu pakai untuk remote juga bisa melayani SFTP, tanpa vsftpd sama sekali. Jangan tertukar dengan FTPS, yaitu FTP yang dibungkus TLS.\n\nSetiap user dengan akses SSH sudah bisa memakai SFTP: `sftp siswa1@192.168.10.10`. Masalahnya, user itu juga bisa login ke shell. Untuk user yang hanya boleh mengirim berkas, buat grup khusus dan kurung mereka:\n\n```text\nsudo groupadd sftpsiswa\nsudo useradd -G sftpsiswa -s /usr/sbin/nologin siswa2\nsudo passwd siswa2\nsudo mkdir -p /srv/sftp/siswa2/upload\nsudo chown root:root /srv/sftp/siswa2\nsudo chmod 755 /srv/sftp/siswa2\nsudo chown siswa2:siswa2 /srv/sftp/siswa2/upload\n```\n\nTambahkan di **akhir** `/etc/ssh/sshd_config`:\n\n```text\nMatch Group sftpsiswa\n    ChrootDirectory /srv/sftp/%u\n    ForceCommand internal-sftp\n    AllowTcpForwarding no\n    X11Forwarding no\n```\n\n- `Match Group` berlaku untuk anggota grup itu saja, sampai akhir berkas atau sampai blok `Match` berikutnya. Itu sebabnya blok ini ditaruh di akhir.\n- `ChrootDirectory` mengurung user di foldernya. `%u` diganti nama user. OpenSSH mensyaratkan folder chroot dan semua folder di atasnya **dimiliki root** dan tidak bisa ditulis user lain. Karena itu user diberi subfolder `upload` untuk menulis.\n- `ForceCommand internal-sftp` memaksa sesi menjadi SFTP, sehingga user tidak dapat shell.\n\n```text\nsudo sshd -t\nsudo systemctl restart ssh\n```\n\n`sshd -t` diam bila konfigurasi benar. Uji dari klien dengan `sftp siswa2@192.168.10.10` atau WinSCP. Setelah login, `pwd` akan menampilkan `/`, padahal itu sebenarnya `/srv/sftp/siswa2`. Mencoba `ssh siswa2@192.168.10.10` tidak memberi shell.\n\n![Konfigurasi SFTP terkurung](slide:29)\n\n## Samba untuk klien Windows\n\nSamba membuat server Linux tampil seperti folder berbagi Windows (protokol SMB). Klien membuka `\\\\192.168.10.10\\guru` dari File Explorer. Samba modern memakai **port 445 TCP**. Port 139 dan layanan `nmbd` hanya untuk NetBIOS lama.\n\n```text\nsudo apt install samba\n```\n\nContoh: folder `guru` yang hanya bisa dibuka anggota grup `guru`.\n\n```text\nsudo groupadd guru\nsudo usermod -aG guru guru1\nsudo mkdir -p /srv/samba/guru\nsudo chgrp guru /srv/samba/guru\nsudo chmod 2770 /srv/samba/guru\n```\n\nAngka `2` di `2770` adalah bit setgid: berkas baru di folder itu otomatis ikut grup `guru`, sehingga sesama guru bisa saling membuka. Tambahkan di akhir `/etc/samba/smb.conf`:\n\n```text\n[guru]\n   comment = Folder bersama guru\n   path = /srv/samba/guru\n   valid users = @guru\n   read only = no\n   browseable = yes\n   create mask = 0660\n   directory mask = 0770\n```\n\n`@guru` berarti grup, bukan user. Samba punya basis data kata sandi sendiri, terpisah dari kata sandi Linux. User Linux harus didaftarkan:\n\n```text\nsudo smbpasswd -a guru1\ntestparm\nsudo systemctl restart smbd\n```\n\n`testparm` memeriksa sintaks `smb.conf` dan mencetak `Loaded services file OK.` bila benar. Uji dari server:\n\n```text\nsmbclient -L //192.168.10.10 -U guru1\nsmbclient //192.168.10.10/guru -U guru1\n```\n\nDari Windows, ketik `\\\\192.168.10.10\\guru` di File Explorer dan login sebagai `guru1`. Kalau ditolak, periksa tiga hal: user sudah `smbpasswd -a`, user anggota grup (`id guru1`), dan izin folder Linux. Samba tidak bisa memberi akses lebih dari yang diizinkan Linux.\n\nUntuk folder publik tanpa login, Samba punya `guest ok = yes`, tetapi Windows versi baru menolak akses tamu SMB secara bawaan. Lebih baik semua share memakai user.\n\n## Memilih yang mana\n\n| Kebutuhan | Pilihan |\n| --- | --- |\n| Folder bersama di LAN untuk klien Windows | Samba |\n| Kirim berkas aman lewat jaringan yang tidak dipercaya | SFTP |\n| Diminta soal atau sistem lama yang hanya mendukung FTP | vsftpd, sebaiknya dengan TLS |\n\n## Rangkuman\n\n- FTP memakai port 21 untuk kontrol, data lewat mode aktif (port 20) atau pasif. Semua terkirim sebagai teks polos.\n- vsftpd: `write_enable=YES` untuk upload, `chroot_local_user=YES` mengurung user, `allow_writeable_chroot=YES` mencegah galat 500 OOPS bila home bisa ditulis.\n- SFTP berjalan di atas SSH port 22. Kurung user dengan `Match Group`, `ChrootDirectory` milik root, dan `ForceCommand internal-sftp`, lalu cek dengan `sshd -t`.\n- Samba: share di `smb.conf`, `valid users = @grup`, daftarkan user dengan `smbpasswd -a`, cek dengan `testparm`, dan buka `\\\\IP\\share` dari Windows.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "vsftpd menolak login dengan pesan 500 OOPS: refusing to run with writable root inside chroot(). Perbaikan cepat yang sesuai adalah...",
+     "code": "",
+     "options": [
+      "Menambahkan allow_writeable_chroot=YES di /etc/vsftpd.conf",
+      "Mengganti port FTP dari 21 ke 22 agar login lewat jalur SSH yang aman",
+      "Menghapus user dari grup sudo",
+      "Mengaktifkan anonymous_enable=YES"
+     ],
+     "answer": 0,
+     "explanation": "Pesan itu muncul karena home user bisa ditulis saat chroot_local_user aktif. allow_writeable_chroot=YES mengizinkannya."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "SFTP adalah FTP yang dibungkus TLS dan membutuhkan vsftpd.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. SFTP adalah subsistem SSH di port 22 dan dilayani OpenSSH. FTP yang dibungkus TLS adalah FTPS."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "User siswa2 tidak bisa login SFTP setelah blok berikut ditambahkan. Folder /srv/sftp/siswa2 dimiliki siswa2. Apa penyebabnya?",
+     "code": "Match Group sftpsiswa\n    ChrootDirectory /srv/sftp/%u\n    ForceCommand internal-sftp",
+     "options": [
+      "%u tidak dikenali OpenSSH, jadi nama user harus ditulis manual di setiap blok Match",
+      "ForceCommand harus berisi /bin/bash agar login berhasil",
+      "Folder chroot harus dimiliki root dan tidak bisa ditulis user lain",
+      "Match Group hanya berlaku untuk user root"
+     ],
+     "answer": 2,
+     "explanation": "OpenSSH mensyaratkan folder chroot dan induknya dimiliki root. Beri user subfolder seperti upload untuk menulis."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Setelah menambah share di smb.conf, user guru1 tetap tidak bisa login dari Windows padahal kata sandi Linux benar. Langkah yang terlupa kemungkinan besar...",
+     "code": "",
+     "options": [
+      "Menjalankan a2ensite guru supaya share terdaftar di layanan web server",
+      "Mendaftarkan guru1 ke basis data Samba dengan smbpasswd -a",
+      "Membuka port 21 di firewall",
+      "Menambahkan guru1 ke /etc/ftpusers"
+     ],
+     "answer": 1,
+     "explanation": "Samba punya basis data kata sandi sendiri. User Linux harus didaftarkan dengan smbpasswd -a."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "proxy-squid-dan-ntp",
+   "title": "Proxy Squid dan NTP",
+   "est_minutes": 45,
+   "slide_from": 31,
+   "slide_to": 33,
+   "body": "## Tujuan\n\n- Memasang Squid sebagai proxy untuk LAN sekolah.\n- Menulis ACL dan aturan `http_access` dengan urutan yang benar.\n- Memblokir situs tertentu dan menguji hasilnya lewat log.\n- Menyediakan waktu yang akurat dengan chrony atau systemd-timesyncd.\n\n## Squid sebagai proxy\n\nProxy duduk di antara klien dan internet. Klien tidak menghubungi situs langsung, tetapi meminta ke proxy, dan proxy yang mengambilkan. Di sekolah, proxy dipakai untuk menyaring situs, mencatat akses, dan menyimpan cache.\n\n```text\nsudo apt install squid\n```\n\nSquid mendengar di **port 3128**. Berkas utamanya `/etc/squid/squid.conf` sangat panjang karena penuh komentar. Kabar baiknya, konfigurasi Debian sudah memuat baris `include /etc/squid/conf.d/*.conf` tepat di tempat aturan buatanmu seharusnya berada, yaitu sebelum `http_access deny all`. Jadi kamu cukup membuat berkas baru tanpa menyunting berkas panjang itu.\n\nSecara bawaan, Squid di Debian hanya melayani `localhost`. Klien LAN ditolak sampai kamu mengizinkannya.\n\n## ACL dan http_access\n\nSquid bekerja dalam dua langkah:\n\n1. **acl** memberi nama pada sekumpulan kondisi: alamat sumber, domain tujuan, jam, dan sebagainya.\n2. **http_access** memutuskan `allow` atau `deny` untuk ACL itu.\n\nBuat `/etc/squid/conf.d/sekolah.conf`:\n\n```text\nacl lan src 192.168.10.0/24\nacl blokir dstdomain .judi.test .game.test\nacl jam_belajar time MTWHF 07:00-15:00\nacl medsos dstdomain .medsos.test\n\nhttp_access deny blokir\nhttp_access deny medsos jam_belajar\nhttp_access allow lan\n```\n\nCara membaca:\n\n- `src 192.168.10.0/24` cocok dengan permintaan dari LAN.\n- `dstdomain .judi.test` cocok dengan `judi.test` **dan** semua subdomainnya, seperti `www.judi.test`. Tanpa titik di depan, hanya nama itu persis yang cocok.\n- `time MTWHF 07:00-15:00` cocok Senin sampai Jumat (huruf `H` untuk Kamis/Thursday) pada jam tersebut.\n- Beberapa ACL dalam satu baris `http_access` digabung dengan **DAN**. Baris `deny medsos jam_belajar` hanya menolak media sosial pada jam belajar.\n\n### Urutan menentukan hasil\n\nSquid membaca `http_access` dari atas ke bawah dan berhenti pada **baris pertama yang cocok**. Akibatnya:\n\n- `deny blokir` harus berada **sebelum** `allow lan`. Kalau terbalik, permintaan dari LAN ke `www.judi.test` sudah cocok dengan `allow lan` dan langsung diizinkan.\n- Bila tidak ada baris yang cocok, Squid memakai kebalikan dari baris terakhir. Itu sebabnya konfigurasi bawaan diakhiri `http_access deny all`, agar sisanya pasti ditolak.\n\nUntuk daftar situs yang panjang, simpan di berkas terpisah, satu domain per baris, lalu rujuk dengan tanda kutip:\n\n```text\nacl blokir dstdomain \"/etc/squid/blokir.txt\"\n```\n\n### HTTPS\n\nUntuk situs HTTPS, browser mengirim `CONNECT www.contoh.test:443` ke proxy, lalu isi percakapannya terenkripsi. Squid tetap melihat nama domain dari `CONNECT`, sehingga `dstdomain` bisa memblokir situs HTTPS. Yang tidak bisa dilakukan tanpa membongkar TLS adalah memblokir berdasarkan path URL atau isi halaman.\n\n## Menguji Squid\n\n```text\nsudo squid -k parse\nsudo systemctl reload squid\n```\n\n`squid -k parse` membaca konfigurasi dan melaporkan baris yang salah. Di klien, atur proxy browser ke `192.168.10.10` port `3128`, atau uji dengan curl:\n\n```text\ncurl -x http://192.168.10.10:3128 -I http://www.judi.test\nHTTP/1.1 403 Forbidden\n```\n\nPantau log akses di server:\n\n```text\nsudo tail -f /var/log/squid/access.log\n```\n\nBaris dengan `TCP_DENIED/403` menandakan permintaan ditolak aturanmu. Baris `TCP_MISS/200` berarti diambil dari internet, dan `TCP_HIT` berarti diambil dari cache. Kolom ketiga berisi IP klien, jadi kamu bisa menunjukkan ke penguji siapa mengakses apa.\n\n![Menguji Squid](slide:32)\n\nMasalah yang sering muncul saat menguji Squid:\n\n- **Semua situs ditolak, termasuk yang tidak diblokir.** Biasanya `http_access allow lan` belum ada atau subnet di `acl lan` salah ketik. Ingat bahwa Squid di Debian hanya mengizinkan `localhost` sampai kamu menambahkan aturan sendiri.\n- **Situs yang diblokir tetap terbuka.** Periksa urutan aturan, lalu pastikan browser klien benar-benar memakai proxy. Klien yang tidak diatur proxy-nya langsung ke internet lewat router dan tidak pernah melewati Squid.\n- **Perubahan tidak berpengaruh.** Lupa `systemctl reload squid` setelah `squid -k parse`, atau berkasmu bukan berakhiran `.conf` sehingga tidak ikut di-include.\n\n## NTP: menjaga jam\n\nJam server yang salah membuat banyak hal rusak tanpa terlihat: urutan log jadi kacau, sertifikat TLS dianggap belum berlaku atau sudah kedaluwarsa, autentikasi Kerberos gagal, dan jadwal cron meleset. NTP (Network Time Protocol) menyamakan jam lewat **UDP port 123**.\n\nDebian memakai **systemd-timesyncd** sebagai klien NTP sederhana. Ia hanya menyetel jam mesin itu sendiri, tidak melayani klien lain. Periksa dengan:\n\n```text\ntimedatectl\nsudo timedatectl set-timezone Asia/Jakarta\n```\n\nBaris `System clock synchronized: yes` berarti jam sudah sinkron.\n\n### chrony sebagai server NTP LAN\n\nKalau server diminta menjadi sumber waktu untuk klien di LAN, pasang **chrony**:\n\n```text\nsudo apt install chrony\n```\n\nPaket chrony dan systemd-timesyncd saling menggantikan, jadi memasang chrony akan melepas timesyncd. Berkas `/etc/chrony/chrony.conf` bawaan Debian sudah berisi sumber waktu internet:\n\n```text\npool 2.debian.pool.ntp.org iburst\n```\n\nAgar klien LAN boleh bertanya, tambahkan izin (bisa di berkas baru `/etc/chrony/conf.d/lan.conf`):\n\n```text\nallow 192.168.10.0/24\n```\n\n```text\nsudo systemctl restart chrony\nchronyc sources\nchronyc tracking\n```\n\nDi keluaran `chronyc sources`, tanda `^*` menunjukkan sumber yang sedang dipakai untuk sinkron. Tanda `^?` berarti sumber belum bisa dijangkau.\n\nKlien Linux dengan timesyncd diarahkan ke server lewat `/etc/systemd/timesyncd.conf`, baris `NTP=192.168.10.10`, lalu `systemctl restart systemd-timesyncd`. Klien Windows bisa diarahkan dengan:\n\n```text\nw32tm /config /manualpeerlist:192.168.10.10 /syncfromflags:manual /update\nw32tm /resync\n```\n\nUntuk membuktikan ke penguji bahwa klien benar-benar bertanya ke servermu, jalankan `sudo chronyc clients` di server. Perintah ini menampilkan daftar alamat klien yang pernah meminta waktu beserta jumlah permintaannya. Jangan lupa membuka UDP 123 bila firewall aktif.\n\n## Rangkuman\n\n- Squid mendengar di port 3128. Di Debian, tulis aturanmu di `/etc/squid/conf.d/*.conf`, yang dibaca sebelum `http_access deny all`.\n- `acl` memberi nama kondisi (src, dstdomain, time). `http_access` dibaca dari atas, baris pertama yang cocok menang, dan beberapa ACL dalam satu baris digabung dengan DAN.\n- `dstdomain .domain` mencakup semua subdomain dan tetap bisa memblokir HTTPS lewat nama di `CONNECT`.\n- Uji dengan `squid -k parse`, curl lewat `-x`, dan `TCP_DENIED/403` di `/var/log/squid/access.log`.\n- NTP memakai UDP 123. systemd-timesyncd hanya klien. chrony dengan `allow` subnet bisa melayani LAN, dicek dengan `chronyc sources`.\n",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Dengan aturan berikut, klien 192.168.10.101 membuka www.judi.test. Hasilnya?",
+     "code": "acl lan src 192.168.10.0/24\nacl blokir dstdomain .judi.test\nhttp_access allow lan\nhttp_access deny blokir",
+     "options": [
+      "Ditolak, karena deny selalu diproses sebelum allow",
+      "Diizinkan, karena allow lan cocok lebih dulu",
+      "Ditolak, karena dstdomain menang atas src",
+      "Diizinkan hanya bila memakai HTTPS"
+     ],
+     "answer": 1,
+     "explanation": "Squid berhenti di baris pertama yang cocok. allow lan sudah cocok, jadi deny blokir tidak pernah dicapai. Letakkan deny sebelum allow."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "acl blokir dstdomain .game.test cocok dengan...",
+     "code": "",
+     "options": [
+      "game.test dan semua subdomainnya, seperti www.game.test",
+      "Hanya www.game.test, tidak dengan game.test",
+      "Hanya game.test persis, tanpa subdomain",
+      "Semua domain yang memuat kata game"
+     ],
+     "answer": 0,
+     "explanation": "Titik di depan berarti domain itu dan seluruh subdomainnya. Tanpa titik, hanya nama yang persis sama."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "systemd-timesyncd bisa langsung melayani klien NTP di LAN tanpa paket tambahan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. timesyncd hanya klien. Untuk melayani LAN, pasang chrony dan tambahkan allow untuk subnet."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Di keluaran chronyc sources, tanda ^* menunjukkan...",
+     "code": "",
+     "options": [
+      "Sumber yang tidak bisa dijangkau karena UDP 123 diblokir firewall",
+      "Klien LAN yang baru saja bertanya waktu",
+      "Sumber waktu yang sedang dipakai untuk sinkronisasi",
+      "Sumber yang ditolak karena jamnya salah"
+     ],
+     "answer": 2,
+     "explanation": "^* adalah sumber terpilih. ^? berarti sumber belum bisa dijangkau."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Simulasi ACL Squid",
+     "prompt": "Tulis fungsi `putusanSquid(acl, aturan, req)` yang meniru cara Squid membaca `http_access`.\n\n- `acl`: objek nama ACL ke definisi, misalnya `{ lan: { src: \"192.168.10.0/24\" }, blokir: { dstdomain: [\".judi.test\"] } }`. Nama `all` selalu cocok.\n- `aturan`: array `{ aksi: \"allow\" | \"deny\", acl: [\"nama\", ...] }` sesuai urutan di berkas. Semua ACL dalam satu aturan harus cocok (DAN).\n- `req`: `{ src: \"192.168.10.101\", domain: \"www.judi.test\" }`.\n- `src` cocok bila IP berada di subnet CIDR itu. `dstdomain` cocok bila salah satu entri cocok: entri berawalan titik (`.judi.test`) cocok dengan `judi.test` dan semua subdomainnya; entri tanpa titik hanya cocok dengan nama yang persis sama.\n- Kembalikan aksi aturan **pertama** yang cocok. Bila tidak ada yang cocok, kembalikan kebalikan aksi aturan terakhir (atau `\"deny\"` bila `aturan` kosong).\n\nFungsi `ipKeAngka` sudah disediakan.",
+     "starter": {
+      "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction putusanSquid(acl, aturan, req) {\n  // tulis kode di sini\n  return \"allow\";\n}\n"
+     },
+     "solution": {
+      "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction cocokAcl(def, req) {\n  if (def.src) {\n    const [net, p] = def.src.split(\"/\");\n    const mask = (0xFFFFFFFF << (32 - Number(p))) >>> 0;\n    return ((ipKeAngka(req.src) & mask) >>> 0) === ((ipKeAngka(net) & mask) >>> 0);\n  }\n  if (def.dstdomain) {\n    return def.dstdomain.some((d) =>\n      d.startsWith(\".\") ? req.domain === d.slice(1) || req.domain.endsWith(d) : req.domain === d\n    );\n  }\n  return false;\n}\n\nfunction putusanSquid(acl, aturan, req) {\n  for (const a of aturan) {\n    if (a.acl.every((n) => n === \"all\" || cocokAcl(acl[n], req))) return a.aksi;\n  }\n  if (!aturan.length) return \"deny\";\n  return aturan[aturan.length - 1].aksi === \"allow\" ? \"deny\" : \"allow\";\n}\n"
+     },
+     "setup": "const ACL = { lan: { src: \"192.168.10.0/24\" }, blokir: { dstdomain: [\".judi.test\", \".game.test\"] } };\nconst ATURAN = [{ aksi: \"deny\", acl: [\"blokir\"] }, { aksi: \"allow\", acl: [\"lan\"] }, { aksi: \"deny\", acl: [\"all\"] }];",
+     "tests": [
+      {
+       "name": "situs diblokir ditolak untuk LAN",
+       "check": "putusanSquid(ACL, ATURAN, { src: \"192.168.10.101\", domain: \"www.judi.test\" }) === \"deny\""
+      },
+      {
+       "name": "domain induk .judi.test juga diblokir",
+       "check": "putusanSquid(ACL, ATURAN, { src: \"192.168.10.101\", domain: \"judi.test\" }) === \"deny\""
+      },
+      {
+       "name": "situs lain dari LAN diizinkan",
+       "check": "putusanSquid(ACL, ATURAN, { src: \"192.168.10.101\", domain: \"belajar.test\" }) === \"allow\""
+      },
+      {
+       "name": "klien di luar LAN kena deny all",
+       "check": "putusanSquid(ACL, ATURAN, { src: \"10.5.5.5\", domain: \"belajar.test\" }) === \"deny\""
+      },
+      {
+       "name": "urutan terbalik membuat situs blokir lolos",
+       "check": "putusanSquid(ACL, [ATURAN[1], ATURAN[0], ATURAN[2]], { src: \"192.168.10.101\", domain: \"www.judi.test\" }) === \"allow\""
+      },
+      {
+       "name": "tanpa titik hanya cocok persis, dan tanpa aturan cocok dibalik dari aturan terakhir",
+       "check": "putusanSquid({ x: { dstdomain: [\"game.test\"] } }, [{ aksi: \"deny\", acl: [\"x\"] }], { src: \"1.1.1.1\", domain: \"www.game.test\" }) === \"allow\" && putusanSquid({ x: { dstdomain: [\"game.test\"] } }, [{ aksi: \"deny\", acl: [\"x\"] }], { src: \"1.1.1.1\", domain: \"game.test\" }) === \"deny\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "troubleshooting-layanan",
+   "title": "Troubleshooting Layanan dan Checklist UKK",
+   "est_minutes": 40,
+   "slide_from": 34,
+   "slide_to": 36,
+   "body": "## Tujuan\n\n- Membaca status layanan dengan `systemctl` dan log dengan `journalctl`.\n- Memeriksa port yang terbuka dengan `ss -tulpn`.\n- Mengatur firewall tanpa mengunci diri sendiri.\n- Menerapkan alur troubleshooting dan checklist UKK.\n\n## systemctl: apakah layanan berjalan?\n\nSetiap layanan di kelas ini dikelola systemd. Perintah yang paling sering dipakai:\n\n| Perintah | Fungsi |\n| --- | --- |\n| `systemctl status named` | Status, PID, dan beberapa baris log terakhir |\n| `systemctl restart named` | Hentikan lalu jalankan lagi |\n| `systemctl reload apache2` | Baca ulang konfigurasi tanpa memutus koneksi |\n| `systemctl enable --now vsftpd` | Aktif saat boot sekaligus dijalankan sekarang |\n| `systemctl is-active smbd` | Cetak `active` atau `inactive`/`failed` saja |\n| `systemctl --failed` | Daftar semua layanan yang gagal |\n\nContoh keluaran yang perlu kamu baca:\n\n```text\n$ systemctl status kea-dhcp4-server\n× kea-dhcp4-server.service - Kea IPv4 DHCP daemon\n     Loaded: loaded (/usr/lib/systemd/system/kea-dhcp4-server.service; enabled)\n     Active: failed (Result: exit-code) since Tue 2026-12-01 08:12:44 WIB\n```\n\n`Loaded ... enabled` berarti layanan akan naik saat boot. `Active: failed` berarti percobaan terakhir gagal. Jangan berhenti di sini: alasannya ada di log.\n\n## journalctl: mengapa gagal?\n\n```text\njournalctl -u kea-dhcp4-server -e\njournalctl -u named -b\njournalctl -u apache2 -f\njournalctl -p err -b\n```\n\n- `-u` memilih satu unit layanan.\n- `-e` langsung melompat ke akhir log.\n- `-b` hanya sejak boot terakhir.\n- `-f` mengikuti log secara langsung, cocok dibuka di terminal kedua saat menguji dari klien.\n- `-p err` hanya pesan galat atau yang lebih parah.\n\nDebian 13 tidak memasang rsyslog secara bawaan, jadi banyak log yang dulu ada di `/var/log/syslog` sekarang hanya ada di journal. Beberapa layanan tetap menulis berkas sendiri: Apache di `/var/log/apache2`, nginx di `/var/log/nginx`, Squid di `/var/log/squid`.\n\nPola galat yang sering muncul di UKK:\n\n| Pesan di log | Penyebab umum |\n| --- | --- |\n| `Address already in use` | Port dipakai layanan lain (Apache dan nginx sama-sama di 80) |\n| `unexpected end of input` atau `missing ';'` | Kurung kurawal atau titik koma kurang di BIND atau nginx |\n| `zone ...: not loaded due to errors` | Galat di berkas zona, cek dengan `named-checkzone` |\n| `Permission denied` | Izin berkas atau folder, misalnya kunci TLS tidak bisa dibaca |\n| JSON parse error di Kea | Koma berlebih atau kurang di `kea-dhcp4.conf` |\n\n## ss: port apa yang terbuka?\n\nLayanan yang `active` belum tentu mendengar di alamat yang benar. `ss -tulpn` menampilkan semua socket TCP dan UDP yang mendengar beserta programnya:\n\n```text\n$ sudo ss -tulpn\nNetid State  Recv-Q Send-Q  Local Address:Port  Peer Address:Port Process\nudp   UNCONN 0      0       192.168.10.10:53         0.0.0.0:*    users:((\"named\",pid=702,fd=36))\nudp   UNCONN 0      0             0.0.0.0:67         0.0.0.0:*    users:((\"kea-dhcp4\",pid=650,fd=14))\ntcp   LISTEN 0      10      192.168.10.10:53         0.0.0.0:*    users:((\"named\",pid=702,fd=38))\ntcp   LISTEN 0      511                 *:80               *:*    users:((\"apache2\",pid=811,fd=4))\ntcp   LISTEN 0      80          127.0.0.1:3306       0.0.0.0:*    users:((\"mariadbd\",pid=930,fd=21))\n```\n\nArti opsinya: `-t` TCP, `-u` UDP, `-l` hanya yang mendengar, `-p` tampilkan proses (butuh sudo), `-n` angka port, bukan nama. Cara membaca kolom alamat:\n\n- `0.0.0.0:67`, `*:80`, atau `[::]:80`: mendengar di semua alamat.\n- `127.0.0.1:3306`: hanya bisa dijangkau dari server itu sendiri. Klien LAN tidak akan bisa terhubung, walaupun layanannya `active`.\n- `192.168.10.10:53`: hanya di alamat LAN itu.\n\nUDP tidak punya status LISTEN, jadi socket UDP yang menunggu ditampilkan sebagai `UNCONN`. Saring hasilnya untuk port tertentu dengan `ss -tulpn | grep ':53 '`.\n\n## Firewall\n\nDebian tidak menyalakan firewall secara bawaan, tetapi soal UKK sering meminta firewall aktif. Cara paling mudah adalah `ufw`:\n\n```text\nsudo apt install ufw\nsudo ufw allow 22/tcp\nsudo ufw allow 53\nsudo ufw allow 67/udp\nsudo ufw allow 80/tcp\nsudo ufw allow 443/tcp\nsudo ufw enable\nsudo ufw status verbose\n```\n\nIzinkan **SSH dulu**, baru `ufw enable`. Kalau terbalik saat kamu bekerja lewat SSH, sesimu terputus dan kamu harus ke konsol. `ufw allow 53` tanpa protokol membuka TCP dan UDP sekaligus, yang memang dibutuhkan DNS.\n\nCiri masalah firewall: layanan `active`, `ss` menunjukkan port mendengar di alamat yang benar, uji dari server sendiri berhasil, tetapi dari klien gagal atau *timeout*. Cek `ufw status` dan pastikan port layanan itu ada di daftar.\n\n![Port dan firewall](slide:35)\n\n## Alur troubleshooting\n\nKerjakan dari bawah ke atas, seperti lapisan jaringan:\n\n1. **Konektivitas**: `ping 192.168.10.10` dari klien. Kalau gagal, periksa IP, kabel atau adapter virtual, dan subnet.\n2. **Nama**: `nslookup www.sekolah.test`. Kalau gagal, masalahnya di DNS atau DNS yang diberikan DHCP.\n3. **Layanan**: `systemctl status` dan `journalctl -u` di server.\n4. **Port**: `ss -tulpn` untuk memastikan mendengar di alamat yang benar.\n5. **Firewall**: `ufw status`.\n6. **Aplikasi**: log khusus layanan (access log, error log, `access.log` Squid).\n\nSatu perubahan, satu uji. Mengubah lima hal sekaligus membuatmu tidak tahu mana yang memperbaiki dan mana yang merusak. Sebelum mengubah berkas penting, buat cadangan: `cp berkas berkas.bak`.\n\n## Checklist UKK\n\n| Layanan | Cek sintaks | Uji |\n| --- | --- | --- |\n| DHCP (Kea) | `kea-dhcp4 -t` | `ipconfig /all` di klien |\n| DNS (BIND9) | `named-checkconf`, `named-checkzone` | `dig`, `nslookup` |\n| Apache | `apache2ctl configtest` | browser, `curl -I` |\n| nginx | `nginx -t` | browser, `curl -I` |\n| MariaDB | | `mariadb -u user -p`, halaman PHP |\n| Postfix, Dovecot | `postfix check`, `doveconf -n` | `swaks`, Thunderbird |\n| vsftpd, SFTP | `sshd -t` (SFTP) | FileZilla, `sftp` |\n| Samba | `testparm` | `\\\\IP\\share` |\n| Squid | `squid -k parse` | proxy browser, `access.log` |\n| NTP | | `chronyc sources`, `timedatectl` |\n\nSimpan bukti setiap uji: tangkapan layar keluaran `dig`, halaman web, surat yang diterima, dan isi folder share. Penguji menilai hasil yang bisa dilihat.\n\n## Rangkuman\n\n- `systemctl status` memberi tahu apakah layanan berjalan, `journalctl -u nama -e` memberi tahu mengapa gagal. Debian 13 menyimpan banyak log hanya di journal.\n- `ss -tulpn` menampilkan port yang mendengar dan programnya. `127.0.0.1` berarti hanya lokal, `0.0.0.0` atau `*` berarti semua alamat.\n- Dengan ufw, izinkan SSH sebelum `ufw enable`. Layanan yang jalan di server tetapi gagal dari klien sering kali tertahan firewall.\n- Troubleshooting dari bawah: ping, DNS, status layanan, port, firewall, lalu log aplikasi. Satu perubahan, satu uji, dan simpan bukti.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Layanan named berstatus failed. Perintah yang paling langsung menunjukkan alasannya adalah...",
+     "code": "",
+     "options": [
+      "systemctl enable named",
+      "journalctl -u named -e",
+      "ss -tulpn | grep named",
+      "ufw status verbose"
+     ],
+     "answer": 1,
+     "explanation": "journalctl -u named -e menampilkan log layanan itu sampai baris terakhir, tempat pesan galat berada."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa yang bisa disimpulkan dari baris ss berikut?",
+     "code": "tcp   LISTEN 0   80   127.0.0.1:3306   0.0.0.0:*   users:((\"mariadbd\",pid=930,fd=21))",
+     "options": [
+      "MariaDB berjalan, tetapi hanya bisa dijangkau dari server itu",
+      "MariaDB mati, dan port 3306 hanya dipesan oleh sistem untuk dipakai nanti",
+      "MariaDB menerima koneksi dari semua alamat di LAN",
+      "Port 3306 dipakai Apache, bukan MariaDB"
+     ],
+     "answer": 0,
+     "explanation": "127.0.0.1 berarti hanya mendengar di loopback. Klien LAN tidak bisa terhubung walaupun layanannya active."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Saat bekerja lewat SSH, aman menjalankan ufw enable lebih dulu lalu menambahkan ufw allow 22/tcp setelahnya.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Begitu ufw aktif tanpa izin SSH, sesimu bisa terputus. Izinkan SSH dulu, baru enable."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Klien tidak bisa membuka www.sekolah.test. Ping ke 192.168.10.10 berhasil. Langkah berikutnya menurut alur troubleshooting adalah...",
+     "code": "",
+     "options": [
+      "Langsung memasang ulang Apache beserta semua modul dan virtual host-nya",
+      "Mengganti kabel jaringan klien",
+      "Menguji nslookup www.sekolah.test untuk memastikan DNS",
+      "Mematikan firewall dan semua layanan lain"
+     ],
+     "answer": 2,
+     "explanation": "Konektivitas sudah terbukti, jadi lapisan berikutnya adalah nama. Bila DNS benar, baru periksa layanan web."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Port wajib dari keluaran ss -tulpn",
+     "prompt": "Tulis fungsi `portBelumSiap(keluaran, wajib)`.\n\n- `keluaran` adalah teks hasil `ss -tulpn` (baris pertama judul kolom).\n- `wajib` adalah array seperti `[\"udp/53\", \"tcp/53\", \"udp/67\", \"tcp/80\"]`.\n- Untuk tiap baris data: kolom 1 adalah protokol (`tcp`/`udp`), kolom 5 adalah alamat lokal. Port adalah bagian setelah titik dua **terakhir** (alamat bisa `0.0.0.0:80`, `*:80`, atau `[::]:80`).\n- Kembalikan objek `{ hilang, lokalSaja }`:\n  - `hilang`: entri `wajib` yang sama sekali tidak ada di keluaran, sesuai urutan `wajib`.\n  - `lokalSaja`: entri `wajib` yang ada, tetapi **semua** socket-nya hanya mendengar di `127.0.0.1` atau `[::1]`, sesuai urutan `wajib`.",
+     "starter": {
+      "code": "function portBelumSiap(keluaran, wajib) {\n  // tulis kode di sini\n  return { hilang: [], lokalSaja: [] };\n}\n"
+     },
+     "solution": {
+      "code": "function portBelumSiap(keluaran, wajib) {\n  const socket = {};\n  for (const baris of keluaran.trim().split(\"\\n\").slice(1)) {\n    const kol = baris.trim().split(/\\s+/);\n    const alamat = kol[4];\n    const i = alamat.lastIndexOf(\":\");\n    const kunci = `${kol[0]}/${alamat.slice(i + 1)}`;\n    (socket[kunci] = socket[kunci] || []).push(alamat.slice(0, i));\n  }\n  const lokal = (a) => a === \"127.0.0.1\" || a === \"[::1]\";\n  return {\n    hilang: wajib.filter((w) => !socket[w]),\n    lokalSaja: wajib.filter((w) => socket[w] && socket[w].every(lokal)),\n  };\n}\n"
+     },
+     "setup": "const SS = `Netid State  Recv-Q Send-Q  Local Address:Port  Peer Address:Port Process\nudp   UNCONN 0      0       192.168.10.10:53         0.0.0.0:*    users:((\"named\",pid=702,fd=36))\nudp   UNCONN 0      0           127.0.0.1:53         0.0.0.0:*    users:((\"named\",pid=702,fd=30))\nudp   UNCONN 0      0             0.0.0.0:67         0.0.0.0:*    users:((\"kea-dhcp4\",pid=650,fd=14))\ntcp   LISTEN 0      10      192.168.10.10:53         0.0.0.0:*    users:((\"named\",pid=702,fd=38))\ntcp   LISTEN 0      128              [::]:22            [::]:*    users:((\"sshd\",pid=600,fd=4))\ntcp   LISTEN 0      511                 *:80               *:*    users:((\"apache2\",pid=811,fd=4))\ntcp   LISTEN 0      80          127.0.0.1:3306       0.0.0.0:*    users:((\"mariadbd\",pid=930,fd=21))`;",
+     "tests": [
+      {
+       "name": "semua siap pada keluaran lengkap",
+       "check": "(() => { const h = portBelumSiap(SS, [\"udp/53\", \"tcp/53\", \"udp/67\", \"tcp/80\"]); return h.hilang.length === 0 && h.lokalSaja.length === 0; })()"
+      },
+      {
+       "name": "port 443 dan 25 yang belum ada masuk hilang",
+       "check": "portBelumSiap(SS, [\"tcp/443\", \"tcp/80\", \"tcp/25\"]).hilang.join() === \"tcp/443,tcp/25\""
+      },
+      {
+       "name": "MariaDB di 127.0.0.1 masuk lokalSaja",
+       "check": "(() => { const h = portBelumSiap(SS, [\"tcp/3306\", \"tcp/80\"]); return h.lokalSaja.join() === \"tcp/3306\" && h.hilang.length === 0; })()"
+      },
+      {
+       "name": "protokol dibedakan: udp/80 tidak sama dengan tcp/80",
+       "check": "portBelumSiap(SS, [\"udp/80\"]).hilang.join() === \"udp/80\""
+      },
+      {
+       "name": "alamat IPv6 [::]:22 terbaca sebagai port 22",
+       "check": "portBelumSiap(SS, [\"tcp/22\"]).hilang.length === 0 && portBelumSiap(SS, [\"tcp/22\"]).lokalSaja.length === 0"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Server Sekolah Lengkap",
+  "brief": "Kamu menyiapkan konfigurasi server untuk **SMK Sekolah Test** sebelum diketik ke Debian. Daripada menulis tiga berkas besar dengan tangan (dan salah ketik titik atau koma), kamu menulis fungsi JavaScript yang **menghasilkan dan memeriksa** konfigurasi itu dari satu objek skenario.\n\n## Skenario\n\nObjek `SKENARIO` sudah tersedia:\n\n```js\n{\n  domain: \"sekolah.test\",\n  antarmuka: \"enp0s3\",\n  jaringan: \"192.168.10.0/24\",\n  server: \"192.168.10.10\",\n  gateway: \"192.168.10.1\",\n  pool: { awal: \"192.168.10.100\", akhir: \"192.168.10.200\" },\n  hosts: [ { nama: \"srv\", ip: \"192.168.10.10\" }, { nama: \"router\", ip: \"192.168.10.1\" }, { nama: \"printer\", ip: \"192.168.10.50\" } ],\n  alias: [ { nama: \"www\", ke: \"srv\" }, { nama: \"ftp\", ke: \"srv\" } ],\n  situs: [ { nama: \"www.sekolah.test\", alias: [\"sekolah.test\"], root: \"/var/www/sekolah\", log: \"sekolah\" } ]\n}\n```\n\nAnggap jaringan selalu `/24`. Fungsi `ipKeAngka` sudah disediakan di kode awal.\n\n## Fitur wajib\n\n1. **`validasi(s)`** mengembalikan array kode galat (kosong bila rencana benar), urut seperti daftar ini:\n   - `\"pool-luar-subnet\"`: awal atau akhir pool di luar jaringan, atau sama dengan network/broadcast.\n   - `\"pool-terbalik\"`: awal lebih besar dari akhir.\n   - `\"gateway-di-pool\"`: gateway ada di dalam pool (inklusif).\n   - `\"server-di-pool\"`: alamat server ada di dalam pool (inklusif).\n   - `\"host-di-pool\"`: ada host di `hosts` (selain alamat server dan gateway) yang IP-nya di dalam pool. Cukup satu kode walau beberapa host bermasalah.\n2. **`buatKea(s)`** mengembalikan **objek** konfigurasi Kea (bukan teks):\n   - `Dhcp4.interfaces-config.interfaces` berisi `[s.antarmuka]`.\n   - `Dhcp4.lease-database` adalah `{ type: \"memfile\", persist: true }`, `Dhcp4.valid-lifetime` 3600.\n   - `Dhcp4.subnet4` berisi satu subnet: `id` 1, `subnet` = `s.jaringan`, `pools` = `[{ pool: \"awal - akhir\" }]` (spasi, strip, spasi).\n   - `option-data` berisi tiga opsi berurutan: `routers` (gateway), `domain-name-servers` (server), `domain-name` (domain).\n3. **`buatZonaForward(s, serial)`** mengembalikan teks zona, satu record per baris, dipisah `\\n`, dengan urutan:\n   ```text\n   $TTL 86400\n   @ IN SOA ns1.sekolah.test. admin.sekolah.test. ( 2026120101 3600 900 604800 86400 )\n   @ IN NS ns1.sekolah.test.\n   @ IN MX 10 mail.sekolah.test.\n   ns1 IN A 192.168.10.10\n   mail IN A 192.168.10.10\n   srv IN A 192.168.10.10\n   router IN A 192.168.10.1\n   printer IN A 192.168.10.50\n   www IN CNAME srv\n   ftp IN CNAME srv\n   ```\n   (record A untuk setiap host sesuai urutan `hosts`, lalu CNAME sesuai urutan `alias`).\n4. **`buatZonaReverse(s, serial)`** mengembalikan `{ nama, isi }`. `nama` misalnya `\"10.168.192.in-addr.arpa\"`. `isi` berisi baris `$TTL`, SOA, dan NS yang sama seperti zona forward, lalu satu baris `\"<oktet terakhir> IN PTR <nama>.<domain>.\"` untuk setiap host, **diurutkan** menurut oktet terakhir secara angka.\n5. **`buatVhost(situs)`** menghasilkan virtual host Apache port 80 seperti latihan bab Apache: `<VirtualHost *:80>`, `ServerName`, `ServerAlias` (hanya bila ada alias), `DocumentRoot`, `ErrorLog ${APACHE_LOG_DIR}/<log>-error.log`, `CustomLog ${APACHE_LOG_DIR}/<log>-access.log combined`, `</VirtualHost>`, isi diindentasi 4 spasi.\n\n## Contoh hasil\n\n`buatZonaReverse(SKENARIO, 2026120101).isi` berakhir dengan:\n\n```text\n1 IN PTR router.sekolah.test.\n10 IN PTR srv.sekolah.test.\n50 IN PTR printer.sekolah.test.\n```\n\n## Setelah lolos\n\nSalin hasil `JSON.stringify(buatKea(SKENARIO), null, 2)` ke `/etc/kea/kea-dhcp4.conf`, hasil zona ke `/etc/bind/db.sekolah.test` dan berkas reverse, lalu virtual host ke `sites-available`. Jalankan `kea-dhcp4 -t`, `named-checkzone`, dan `apache2ctl configtest` seperti di bab-bab sebelumnya.",
+  "prompt": "Dari objek `SKENARIO`, tulis `validasi`, `buatKea`, `buatZonaForward`, `buatZonaReverse`, dan `buatVhost` sesuai brief, lalu klik **Periksa**.",
+  "starter": {
+   "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction validasi(s) {\n  // kembalikan array kode galat\n  return [];\n}\n\nfunction buatKea(s) {\n  // kembalikan objek { Dhcp4: { ... } }\n  return { Dhcp4: {} };\n}\n\nfunction buatZonaForward(s, serial) {\n  return \"\";\n}\n\nfunction buatZonaReverse(s, serial) {\n  return { nama: \"\", isi: \"\" };\n}\n\nfunction buatVhost(situs) {\n  return \"\";\n}\n"
+  },
+  "solution": {
+   "code": "function ipKeAngka(ip) {\n  return ip.split(\".\").reduce((acc, o) => acc * 256 + Number(o), 0);\n}\n\nfunction validasi(s) {\n  const [net, p] = s.jaringan.split(\"/\");\n  const mask = (0xFFFFFFFF << (32 - Number(p))) >>> 0;\n  const network = (ipKeAngka(net) & mask) >>> 0;\n  const broadcast = (network | (~mask >>> 0)) >>> 0;\n  const host = (ip) => { const n = ipKeAngka(ip); return n > network && n < broadcast; };\n  const a = ipKeAngka(s.pool.awal);\n  const b = ipKeAngka(s.pool.akhir);\n  const diPool = (ip) => { const n = ipKeAngka(ip); return n >= a && n <= b; };\n  const galat = [];\n  if (!host(s.pool.awal) || !host(s.pool.akhir)) galat.push(\"pool-luar-subnet\");\n  if (a > b) galat.push(\"pool-terbalik\");\n  if (diPool(s.gateway)) galat.push(\"gateway-di-pool\");\n  if (diPool(s.server)) galat.push(\"server-di-pool\");\n  if (s.hosts.some((h) => h.ip !== s.server && h.ip !== s.gateway && diPool(h.ip))) galat.push(\"host-di-pool\");\n  return galat;\n}\n\nfunction buatKea(s) {\n  return {\n    Dhcp4: {\n      \"interfaces-config\": { interfaces: [s.antarmuka] },\n      \"lease-database\": { type: \"memfile\", persist: true },\n      \"valid-lifetime\": 3600,\n      subnet4: [\n        {\n          id: 1,\n          subnet: s.jaringan,\n          pools: [{ pool: `${s.pool.awal} - ${s.pool.akhir}` }],\n          \"option-data\": [\n            { name: \"routers\", data: s.gateway },\n            { name: \"domain-name-servers\", data: s.server },\n            { name: \"domain-name\", data: s.domain },\n          ],\n        },\n      ],\n    },\n  };\n}\n\nfunction kepala(s, serial) {\n  return [\n    \"$TTL 86400\",\n    `@ IN SOA ns1.${s.domain}. admin.${s.domain}. ( ${serial} 3600 900 604800 86400 )`,\n    `@ IN NS ns1.${s.domain}.`,\n  ];\n}\n\nfunction buatZonaForward(s, serial) {\n  return [\n    ...kepala(s, serial),\n    `@ IN MX 10 mail.${s.domain}.`,\n    `ns1 IN A ${s.server}`,\n    `mail IN A ${s.server}`,\n    ...s.hosts.map((h) => `${h.nama} IN A ${h.ip}`),\n    ...s.alias.map((a) => `${a.nama} IN CNAME ${a.ke}`),\n  ].join(\"\\n\");\n}\n\nfunction buatZonaReverse(s, serial) {\n  const nama = s.jaringan.split(\"/\")[0].split(\".\").slice(0, 3).reverse().join(\".\") + \".in-addr.arpa\";\n  const ptr = s.hosts\n    .map((h) => ({ oktet: Number(h.ip.split(\".\")[3]), nama: h.nama }))\n    .sort((a, b) => a.oktet - b.oktet)\n    .map((h) => `${h.oktet} IN PTR ${h.nama}.${s.domain}.`);\n  return { nama, isi: [...kepala(s, serial), ...ptr].join(\"\\n\") };\n}\n\nfunction buatVhost(situs) {\n  const baris = [\"<VirtualHost *:80>\", `    ServerName ${situs.nama}`];\n  if (situs.alias && situs.alias.length) baris.push(`    ServerAlias ${situs.alias.join(\" \")}`);\n  baris.push(\n    `    DocumentRoot ${situs.root}`,\n    `    ErrorLog \\${APACHE_LOG_DIR}/${situs.log}-error.log`,\n    `    CustomLog \\${APACHE_LOG_DIR}/${situs.log}-access.log combined`,\n    \"</VirtualHost>\"\n  );\n  return baris.join(\"\\n\");\n}\n"
+  },
+  "setup": "const SKENARIO = {\n  domain: \"sekolah.test\",\n  antarmuka: \"enp0s3\",\n  jaringan: \"192.168.10.0/24\",\n  server: \"192.168.10.10\",\n  gateway: \"192.168.10.1\",\n  pool: { awal: \"192.168.10.100\", akhir: \"192.168.10.200\" },\n  hosts: [ { nama: \"srv\", ip: \"192.168.10.10\" }, { nama: \"router\", ip: \"192.168.10.1\" }, { nama: \"printer\", ip: \"192.168.10.50\" } ],\n  alias: [ { nama: \"www\", ke: \"srv\" }, { nama: \"ftp\", ke: \"srv\" } ],\n  situs: [ { nama: \"www.sekolah.test\", alias: [\"sekolah.test\"], root: \"/var/www/sekolah\", log: \"sekolah\" } ]\n};\nconst ubah = (perubahan) => ({ ...SKENARIO, ...perubahan });",
+  "tests": [
+   {
+    "name": "validasi: skenario benar tanpa galat",
+    "check": "Array.isArray(validasi(SKENARIO)) && validasi(SKENARIO).length === 0"
+   },
+   {
+    "name": "validasi: pool sampai .255 dan pool terbalik terdeteksi",
+    "check": "validasi(ubah({ pool: { awal: \"192.168.10.100\", akhir: \"192.168.10.255\" } })).join() === \"pool-luar-subnet\" && validasi(ubah({ pool: { awal: \"192.168.10.200\", akhir: \"192.168.10.100\" } })).join() === \"pool-terbalik\""
+   },
+   {
+    "name": "validasi: server, gateway, dan host di dalam pool",
+    "check": "validasi(ubah({ pool: { awal: \"192.168.10.1\", akhir: \"192.168.10.60\" } })).join() === \"gateway-di-pool,server-di-pool,host-di-pool\""
+   },
+   {
+    "name": "buatKea: antarmuka, subnet, dan pool",
+    "check": "(() => { const k = buatKea(SKENARIO).Dhcp4; return k[\"interfaces-config\"].interfaces.join() === \"enp0s3\" && k.subnet4.length === 1 && k.subnet4[0].id === 1 && k.subnet4[0].subnet === \"192.168.10.0/24\" && k.subnet4[0].pools[0].pool === \"192.168.10.100 - 192.168.10.200\"; })()"
+   },
+   {
+    "name": "buatKea: lease memfile, lifetime, dan tiga opsi berurutan",
+    "check": "(() => { const k = buatKea(SKENARIO).Dhcp4; const o = k.subnet4[0][\"option-data\"]; return k[\"lease-database\"].type === \"memfile\" && k[\"lease-database\"].persist === true && k[\"valid-lifetime\"] === 3600 && o.map((x) => x.name + \"=\" + x.data).join(\"|\") === \"routers=192.168.10.1|domain-name-servers=192.168.10.10|domain-name=sekolah.test\"; })()"
+   },
+   {
+    "name": "buatZonaForward: SOA, NS, dan MX bertitik",
+    "check": "(() => { const z = buatZonaForward(SKENARIO, 2026120101).split(\"\\n\"); return z[0] === \"$TTL 86400\" && z[1] === \"@ IN SOA ns1.sekolah.test. admin.sekolah.test. ( 2026120101 3600 900 604800 86400 )\" && z[2] === \"@ IN NS ns1.sekolah.test.\" && z[3] === \"@ IN MX 10 mail.sekolah.test.\"; })()"
+   },
+   {
+    "name": "buatZonaForward: record A dan CNAME lengkap berurutan",
+    "check": "buatZonaForward(SKENARIO, 2026120101).split(\"\\n\").slice(4).join(\"|\") === \"ns1 IN A 192.168.10.10|mail IN A 192.168.10.10|srv IN A 192.168.10.10|router IN A 192.168.10.1|printer IN A 192.168.10.50|www IN CNAME srv|ftp IN CNAME srv\""
+   },
+   {
+    "name": "buatZonaReverse: nama zona dan PTR urut angka",
+    "check": "(() => { const r = buatZonaReverse(SKENARIO, 2026120101); const z = r.isi.split(\"\\n\"); return r.nama === \"10.168.192.in-addr.arpa\" && z[1].includes(\"2026120101\") && z.slice(3).join(\"|\") === \"1 IN PTR router.sekolah.test.|10 IN PTR srv.sekolah.test.|50 IN PTR printer.sekolah.test.\"; })()"
+   },
+   {
+    "name": "buatZonaReverse: jaringan lain menghasilkan nama zona lain",
+    "check": "buatZonaReverse(ubah({ jaringan: \"172.16.5.0/24\", hosts: [{ nama: \"a\", ip: \"172.16.5.9\" }] }), 1).nama === \"5.16.172.in-addr.arpa\""
+   },
+   {
+    "name": "buatVhost: virtual host sesuai format",
+    "check": "buatVhost(SKENARIO.situs[0]) === \"<VirtualHost *:80>\\n    ServerName www.sekolah.test\\n    ServerAlias sekolah.test\\n    DocumentRoot /var/www/sekolah\\n    ErrorLog ${APACHE_LOG_DIR}/sekolah-error.log\\n    CustomLog ${APACHE_LOG_DIR}/sekolah-access.log combined\\n</VirtualHost>\" && !buatVhost({ nama: \"a.test\", root: \"/var/www/a\", log: \"a\" }).includes(\"ServerAlias\")"
+   }
+  ]
+ }
+}

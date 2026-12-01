@@ -2905,15 +2905,15 @@ class Daemon(St):
         for k in range(4): self.unit(s, 8.6, 1.08 + k * 0.82, 3.7, 0.66, k)
         x, y, w, h = 8.0, 4.95, 4.8, 1.6                                        # config file
         shape(s, M.FOLDED_CORNER, x, y, w, h, WHITE, line=T.line, lw=1.25)
-        text(s, x + 0.2, y + 0.12, w - 0.6, 0.3, "/etc/dhcp/dhcpd.conf", 12, True, T.accent, gap=0, font=self.UMONO)
-        text(s, x + 0.2, y + 0.5, w - 0.5, 1.3, ["subnet 192.168.10.0 netmask 255.255.255.0 {", "  range 192.168.10.100 192.168.10.200;", "  option domain-name-servers 192.168.10.1;"], 11, color=T.ink, gap=2, font=self.UMONO)
+        text(s, x + 0.2, y + 0.12, w - 0.6, 0.3, "/etc/kea/kea-dhcp4.conf", 12, True, T.accent, gap=0, font=self.UMONO)
+        text(s, x + 0.2, y + 0.5, w - 0.5, 1.3, ['"subnet4": [{ "id": 1,', '  "subnet": "192.168.10.0/24",', '  "pools": [{ "pool":', '    "192.168.10.100 - 192.168.10.200" }]'], 11, color=T.ink, gap=2, font=self.UMONO)
         text(s, 0.9, 0.8, 6.8, 0.4, "root@server:~# systemctl start layanan", 15, True, T.accent, font=self.UMONO, gap=0)
         text(s, 0.9, 1.4, 6.8, 2.9, sl["title"], fit(sl["title"], 50, 40), True, T.ink, gap=0, font=self.head)
         text(s, 0.9, 4.4, 6.6, 1.3, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
         for k, (lb, _, _) in enumerate(self.SVC):
             xx = 0.9 + k * 1.7
             text(s, xx, 6.1, 0.6, 0.4, "[ OK ]", 11, True, self.OK, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
-            text(s, xx + 0.62, 6.1, 1.05, 0.4, lb.lower() + "d", 12, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
+            text(s, xx + 0.62, 6.1, 1.05, 0.4, {"DHCP": "kea-dhcp4", "DNS": "named", "WEB": "apache2", "MAIL": "postfix"}.get(lb, lb.lower()), 11, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.UMONO)
 
     def chrome(self, s, n, sl):
         text(s, 0.6, 0.4, 9.5, 0.35, f"root@server:~# {n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=self.UMONO)
