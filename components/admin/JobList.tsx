@@ -130,7 +130,7 @@ export default function JobList({ initial, models, published }: { initial: Job[]
                   <li key={j.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
                     <span className="min-w-0 truncate">{j.original_name || j.slug}</span>
                     <span className="flex items-center gap-3 text-xs text-zinc-500">
-                      <time dateTime={j.created_at}>{when.format(new Date(j.created_at))}</time>
+                      <time dateTime={j.created_at} suppressHydrationWarning>{when.format(new Date(j.created_at))}</time>
                       <span className={STATUS[view(j)].tone}>{STATUS[view(j)].label}</span>
                       {j.status === "done" && <a href={`/admin/topik/${j.slug}`} className="text-accent hover:underline">{view(j) === "terbit" ? "Lihat kelas" : "Tinjau"}</a>}
                     </span>
@@ -156,7 +156,7 @@ function JobCard({ j, v, models, disabled, onRetry }: { j: Job; v: View; models:
         <p className="truncate font-medium">{j.original_name || j.slug}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
           <span className={`font-semibold ${tone}`}>{label}</span>
-          <time dateTime={j.created_at}>{when.format(new Date(j.created_at))}</time>
+          <time dateTime={j.created_at} suppressHydrationWarning>{when.format(new Date(j.created_at))}</time>
           <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-mono">{j.model}</span>
         </p>
         {active(j) && (

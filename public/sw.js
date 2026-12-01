@@ -1,6 +1,6 @@
 // Hand-written service worker. Caches an allowlist only; everything else
 // goes straight to the network. Bump VERSION on every change to this file.
-const VERSION = "rm-10";
+const VERSION = "rm-11";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const OFFLINE = "/offline.html";
@@ -63,9 +63,9 @@ async function precache(urls) {
     await Promise.all(queue.splice(0, 6).map(async (abs) => {
       try {
         const res = await cacheFirst(new Request(abs), abs.includes("/storage/"));
-        if (abs.endsWith(".js")) {
+        if (new URL(abs).pathname.endsWith(".js")) {
           const text = await res.clone().text();
-          for (const m of text.matchAll(/["']\.\/([\w.-]+\.(?:js|css))["']/g)) take(`/_astro/${m[1]}`);
+          for (const m of text.matchAll(/["']\.\/([\w.-]+\.(?:js|css)(?:\?[^"']*)?)["']/g)) { const u = new URL(m[1], abs); take(u.pathname + u.search); }
         }
       } catch {}
     }));
