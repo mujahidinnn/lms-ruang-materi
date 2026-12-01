@@ -1,0 +1,1767 @@
+{
+ "title": "Keamanan Jaringan",
+ "description": "Kelas praktik keamanan jaringan untuk TKJ: segmentasi, nftables, firewall MikroTik, ACL, keamanan layer 2, 802.1X, VPN, IDS, nmap etis, dan hardening.",
+ "summary": "Kelas ini melanjutkan Keamanan Siber Dasar dan MikroTik RouterOS Dasar ke tingkat praktisi jaringan. Kamu mulai dari pertahanan berlapis dan segmentasi (zona, DMZ, VLAN tamu, jaringan manajemen, zero trust), lalu menerjemahkan matriks kebijakan antarzona menjadi aturan: firewall stateful nftables di Linux, chain input MikroTik yang membatasi manajemen ke address-list admin, dan ACL dengan wildcard mask di router dan switch.\n\nBagian tengah turun ke lapisan yang sering dilupakan: port security, DHCP snooping, ARP spoofing dan Dynamic ARP Inspection, VLAN hopping, dan BPDU guard, lalu kontrol akses berbasis identitas dengan 802.1X, RADIUS, dan FreeRADIUS. Kamu membangun VPN dengan IPsec IKEv2 dan WireGuard (termasuk di RouterOS 7), mengenal OpenVPN, lalu memasang lapis deteksi dengan Suricata, syslog, NTP, dan SIEM.\n\nBagian akhir membahas pemindaian etis dengan nmap, hardening perangkat jaringan, serangan umum beserta mitigasinya, dan respons insiden jaringan. Latihan kodenya meniru alat sungguhan: evaluator chain nftables, pencocok wildcard ACL, pendeteksi ARP spoofing, validator AllowedIPs, pendeteksi brute force dari log, pembanding hasil nmap, dan proyek audit keamanan jaringan kantor yang menghasilkan temuan berprioritas. Semua teknik serangan dibahas untuk ditangkal dan dipraktikkan hanya di lab sendiri.",
+ "tips": [
+  "Sebelum memasang drop di firewall jarak jauh, pastikan aturan untuk sesimu sendiri sudah ada di atasnya, dan pakai Safe Mode atau biarkan satu sesi tetap terbuka.",
+  "Tulis matriks kebijakan antarzona dulu, baru terjemahkan menjadi aturan firewall atau ACL; yang tidak tertulis berarti ditolak.",
+  "Jangan buka Winbox, SSH, atau halaman admin ke internet. Kelola dari luar lewat VPN.",
+  "Pindai jaringanmu dari beberapa zona dan bandingkan hasilnya dengan daftar layanan yang seharusnya ada; simpan hasil tiap bulan.",
+  "Samakan jam semua perangkat dengan NTP dan kirim log ke server terpusat sebelum insiden terjadi, bukan sesudahnya.",
+  "Praktikkan semua teknik di lab sendiri. Memindai atau menguji jaringan orang lain butuh izin tertulis."
+ ],
+ "flashcards": [
+  {
+   "front": "Apa itu pertahanan berlapis?",
+   "back": "Menumpuk beberapa kontrol (fisik, layer 2, jaringan, deteksi, perangkat, proses) agar satu kegagalan tidak langsung fatal."
+  },
+  {
+   "front": "Apa fungsi DMZ?",
+   "back": "Zona untuk server yang dibuka ke internet; internet boleh ke layanannya, DMZ tidak boleh memulai koneksi ke LAN."
+  },
+  {
+   "front": "Apa isi matriks kebijakan antarzona?",
+   "back": "Baris zona asal, kolom zona tujuan, isi layanan yang diizinkan; yang tidak tertulis ditolak."
+  },
+  {
+   "front": "Apa inti zero trust?",
+   "back": "Tidak ada jaringan yang otomatis dipercaya; setiap akses diverifikasi dan diberi hak sekecil mungkin."
+  },
+  {
+   "front": "Apa hubungan Netfilter, iptables, dan nftables?",
+   "back": "Netfilter kerangka di kernel; iptables alat lama; nftables penggantinya dengan satu alat nft."
+  },
+  {
+   "front": "Apa itu family inet di nftables?",
+   "back": "Family yang menangani IPv4 dan IPv6 dalam satu tabel."
+  },
+  {
+   "front": "Apa fungsi policy pada base chain?",
+   "back": "Menentukan nasib paket yang tidak diputuskan aturan mana pun, accept atau drop."
+  },
+  {
+   "front": "Apa lima nilai ct state?",
+   "back": "new, established, related, invalid, untracked."
+  },
+  {
+   "front": "Bagaimana merujuk set bernama di aturan nftables?",
+   "back": "Dengan @nama, misalnya ip saddr @admin."
+  },
+  {
+   "front": "Urutan chain input MikroTik untuk manajemen khusus admin?",
+   "back": "established,related accept; invalid drop; accept 22,8291 dari address-list admin; drop 22,8291; accept LAN; drop."
+  },
+  {
+   "front": "Layanan RouterOS yang sebaiknya dimatikan bila tidak dipakai?",
+   "back": "telnet, ftp, www, api, dan api-ssl."
+  },
+  {
+   "front": "Apa fungsi add-src-to-address-list?",
+   "back": "Memasukkan alamat sumber paket ke address-list, bisa dengan batas waktu address-list-timeout."
+  },
+  {
+   "front": "Tiga sifat ACL?",
+   "back": "Dibaca berurutan, cocok pertama menang, dan diakhiri deny tersirat."
+  },
+  {
+   "front": "Standard vs extended ACL?",
+   "back": "Standard hanya sumber, dipasang dekat tujuan; extended sumber, tujuan, protokol, port, dipasang dekat sumber."
+  },
+  {
+   "front": "Arti bit 0 dan 1 pada wildcard mask?",
+   "back": "0 harus sama, 1 bebas."
+  },
+  {
+   "front": "Apa yang ditahan port security?",
+   "back": "MAC flooding, dengan membatasi jumlah MAC per port."
+  },
+  {
+   "front": "Apa yang dibangun DHCP snooping?",
+   "back": "Tabel binding berisi MAC, IP, VLAN, port, dan masa sewa."
+  },
+  {
+   "front": "Apa yang diperiksa DAI?",
+   "back": "Pasangan IP dan MAC dalam ARP di port untrusted terhadap tabel binding DHCP snooping."
+  },
+  {
+   "front": "Dua bentuk VLAN hopping?",
+   "back": "Switch spoofing (negosiasi trunk) dan double tagging (native VLAN)."
+  },
+  {
+   "front": "Apa fungsi BPDU guard?",
+   "back": "Mematikan port akses yang menerima BPDU."
+  },
+  {
+   "front": "Tiga peran 802.1X?",
+   "back": "Supplicant, authenticator, authentication server."
+  },
+  {
+   "front": "Port UDP RADIUS?",
+   "back": "1812 untuk autentikasi, 1813 untuk accounting."
+  },
+  {
+   "front": "EAP-TLS vs PEAP?",
+   "back": "EAP-TLS memakai sertifikat klien; PEAP memakai sandi di dalam terowongan TLS."
+  },
+  {
+   "front": "Dua pertukaran awal IKEv2?",
+   "back": "IKE_SA_INIT dan IKE_AUTH, empat pesan di kasus umum (RFC 7296)."
+  },
+  {
+   "front": "Port IKE dan NAT traversal?",
+   "back": "UDP 500, pindah ke UDP 4500 bila ada NAT."
+  },
+  {
+   "front": "Dua fungsi AllowedIPs WireGuard?",
+   "back": "Tabel rute saat mengirim, daftar izin alamat sumber saat menerima."
+  },
+  {
+   "front": "IDS vs IPS?",
+   "back": "IDS mengamati salinan dan memberi peringatan; IPS di jalur dan bisa membuang paket."
+  },
+  {
+   "front": "Enam status port nmap?",
+   "back": "open, closed, filtered, unfiltered, open|filtered, closed|filtered."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kamera CCTV kantor jarang mendapat pembaruan firmware. Penempatan mana yang paling masuk akal?",
+   "code": "",
+   "options": [
+    "Satu subnet dengan laptop staf",
+    "Zona IoT sendiri yang tidak bisa menjangkau LAN staf",
+    "Di DMZ agar rekamannya bisa dilihat langsung dari internet oleh pemilik",
+    "Di jaringan manajemen"
+   ],
+   "answer": 1,
+   "explanation": "Perangkat yang sulit diperbarui ditaruh di zona sendiri agar bila diretas tidak bisa menjangkau zona lain."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa yang terjadi pada paket ICMP ping dari internet ke server ini?",
+   "code": "chain input {\n  type filter hook input priority filter; policy drop;\n  ct state established,related accept\n  tcp dport { 80, 443 } accept\n}",
+   "options": [
+    "Ditolak dengan TCP reset",
+    "Diterima oleh aturan port 80 dan 443",
+    "Dibuang oleh policy drop",
+    "Diterima karena ICMP selalu lolos"
+   ],
+   "answer": 2,
+   "explanation": "Ping baru tidak cocok established,related maupun aturan TCP. Ia jatuh ke policy drop."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di nftables, apa yang dimaksud dengan base chain?",
+   "code": "",
+   "options": [
+    "Chain bawaan yang dibuat otomatis oleh kernel dan tidak bisa dihapus oleh admin",
+    "Chain khusus untuk IPv6",
+    "Chain yang hanya dipanggil lewat jump",
+    "Chain yang menempel ke hook Netfilter dengan type, hook, dan priority"
+   ],
+   "answer": 3,
+   "explanation": "Base chain dideklarasikan dengan type, hook, dan priority sehingga paket di hook itu melewatinya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Address-list admin berisi 192.168.88.10. Aturan mana yang membatasi Winbox hanya untuk daftar itu?",
+   "code": "",
+   "options": [
+    "Accept input tcp 8291 dari address-list admin, lalu drop input tcp 8291",
+    "Drop forward tcp 8291 untuk semua alamat, karena Winbox ke router melewati chain forward",
+    "chain=output src-address-list=admin action=accept",
+    "chain=input action=accept in-interface=ether2 saja"
+   ],
+   "answer": 0,
+   "explanation": "Winbox ke router masuk chain input. Accept dari daftar admin lalu drop sisanya untuk port 8291."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Aksi add-src-to-address-list dengan address-list-timeout bisa dipakai untuk menandai alamat pemindai secara otomatis.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Alamat sumber dimasukkan ke daftar selama waktu tertentu, lalu aturan lain membuang paket dari daftar itu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apakah 10.1.5.9 cocok dengan 10.1.4.0 0.0.1.255 di ACL?",
+   "code": "",
+   "options": [
+    "Tidak, karena wildcard harus 0.0.0.255",
+    "Ya, karena pasangan itu mencakup 10.1.4.0 sampai 10.1.5.255",
+    "Tidak, karena oktet ketiga 5 berbeda dari oktet ketiga alamat dasar yaitu 4",
+    "Ya, karena semua alamat 10.x cocok"
+   ],
+   "answer": 1,
+   "explanation": "NOT wildcard = 255.255.254.0. 10.1.5.9 AND mask = 10.1.4.0, sama dengan dasar."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "ACL extended sebaiknya dipasang...",
+   "code": "",
+   "options": [
+    "Hanya di router ISP",
+    "Dekat tujuan",
+    "Dekat sumber",
+    "Hanya arah keluar"
+   ],
+   "answer": 2,
+   "explanation": "ACL extended cukup spesifik sehingga lebih baik menolak paket sedini mungkin di dekat sumber."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mode pelanggaran port security mana yang mematikan port?",
+   "code": "",
+   "options": [
+    "trust",
+    "protect",
+    "restrict",
+    "shutdown"
+   ],
+   "answer": 3,
+   "explanation": "shutdown membuat port err-disabled. protect dan restrict hanya membuang frame berlebih."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Server dan printer dengan IP statis bisa ikut terblokir oleh DAI bila tidak dibuatkan entri statis.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Perangkat IP statis tidak ada di tabel binding DHCP snooping, sehingga ARP-nya dianggap tidak cocok."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Sebelum 802.1X berhasil, frame apa yang boleh lewat port yang dijaga?",
+   "code": "",
+   "options": [
+    "Hanya EAPOL",
+    "Hanya DHCP",
+    "Hanya ARP",
+    "Semua frame"
+   ],
+   "answer": 0,
+   "explanation": "Port yang belum terotorisasi hanya meneruskan EAPOL untuk proses autentikasi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Metode EAP mana yang memakai sertifikat di sisi klien?",
+   "code": "",
+   "options": [
+    "EAP-TTLS dengan PAP",
+    "EAP-TLS",
+    "MAB",
+    "PEAP-MSCHAPv2"
+   ],
+   "answer": 1,
+   "explanation": "EAP-TLS memakai sertifikat klien dan server, tanpa sandi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada WireGuard, fungsi AllowedIPs saat menerima paket adalah...",
+   "code": "",
+   "options": [
+    "Mengganti kunci publik peer secara berkala setiap kali paket baru diterima dari jaringan",
+    "Mengenkripsi ulang paket",
+    "Menolak paket yang alamat sumbernya tidak ada di AllowedIPs peer pengirim",
+    "Menentukan port UDP"
+   ],
+   "answer": 2,
+   "explanation": "Saat menerima, AllowedIPs bekerja seperti daftar izin alamat sumber untuk peer itu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Signature-based IDS paling lemah terhadap...",
+   "code": "",
+   "options": [
+    "Lalu lintas terenkripsi milik sendiri",
+    "Log yang dikirim lewat syslog",
+    "Serangan lama yang sudah dikenal",
+    "Serangan baru yang belum punya pola"
+   ],
+   "answer": 3,
+   "explanation": "Signature hanya mengenali pola yang sudah ada di aturannya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nmap dijalankan tanpa hak root dan tanpa opsi jenis scan. Scan apa yang dipakai?",
+   "code": "",
+   "options": [
+    "Connect scan (-sT)",
+    "UDP scan (-sU)",
+    "ACK scan (-sA)",
+    "SYN scan (-sS)"
+   ],
+   "answer": 0,
+   "explanation": "Tanpa hak root, nmap tidak bisa membuat paket mentah, jadi memakai connect scan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Langkah hardening mana yang langsung menutup penyadapan sandi admin di jaringan?",
+   "code": "",
+   "options": [
+    "Mengganti nama router",
+    "Memakai SSH dan mematikan Telnet",
+    "Mengaktifkan neighbor discovery di semua antarmuka router",
+    "Menambah queue"
+   ],
+   "answer": 1,
+   "explanation": "Telnet mengirim sandi tanpa enkripsi. SSH mengenkripsi sesi."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tamu kantor membawa laptop terinfeksi ke Wi-Fi yang satu subnet dengan server keuangan. Kenapa firewall di depan router tidak membantu?",
+   "code": "",
+   "options": [
+    "Karena Wi-Fi tidak memakai alamat IP",
+    "Karena firewall hanya bekerja di malam hari",
+    "Karena lalu lintas laptop ke server tidak melewati firewall",
+    "Karena malware selalu terenkripsi sehingga firewall tidak bisa membaca isi paketnya"
+   ],
+   "answer": 2,
+   "explanation": "Perangkat dalam satu subnet berbicara langsung lewat switch tanpa melewati firewall. Segmentasi memaksa lalu lintas antarzona lewat firewall."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Manakah aturan DMZ yang benar?",
+   "code": "",
+   "options": [
+    "DMZ dan LAN harus satu VLAN",
+    "DMZ boleh memulai koneksi ke semua server internal agar layanan web bisa membaca basis data",
+    "Internet tidak boleh ke DMZ sama sekali",
+    "Internet boleh ke port layanan DMZ, DMZ tidak boleh memulai koneksi ke LAN"
+   ],
+   "answer": 3,
+   "explanation": "DMZ menampung server publik dan dianggap bisa diretas, jadi dibatasi agar tidak menjangkau LAN."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Halaman login switch bisa dibuka dari Wi-Fi tamu. Kontrol apa yang paling tepat?",
+   "code": "",
+   "options": [
+    "Memindah antarmuka manajemen ke VLAN manajemen yang hanya bisa diakses admin",
+    "Mengganti warna halaman login",
+    "Menambah bandwidth tamu",
+    "Menyembunyikan SSID tamu supaya pengunjung tidak bisa menemukan jaringan dan halaman admin"
+   ],
+   "answer": 0,
+   "explanation": "Antarmuka admin perangkat harus berada di jaringan manajemen yang terbatas."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Mikrosegmentasi dan akses berbasis identitas adalah bentuk konkret dari arah desain zero trust.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Zero trust dicapai bertahap lewat segmentasi kecil, identitas, dan pemantauan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hook nftables mana yang dilalui paket yang ditujukan ke mesin itu sendiri?",
+   "code": "",
+   "options": [
+    "forward",
+    "input",
+    "postrouting",
+    "output"
+   ],
+   "answer": 1,
+   "explanation": "input untuk paket yang ditujukan ke mesin ini, forward untuk yang melewati, output untuk yang dibuat mesin ini."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa nilai priority bernama filter di nftables?",
+   "code": "",
+   "options": [
+    "-300",
+    "-150",
+    "0",
+    "100"
+   ],
+   "answer": 2,
+   "explanation": "filter bernilai 0. raw -300, mangle -150, srcnat 100."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Admin dari 192.168.99.20 mencoba SSH baru ke server dan ditolak. Kenapa?",
+   "code": "chain input {\n  type filter hook input priority filter; policy drop;\n  ct state established,related accept\n  tcp dport 22 drop\n  ip saddr 192.168.99.0/24 tcp dport 22 accept\n}",
+   "options": [
+    "Policy drop selalu menang atas aturan accept apa pun yang ada di dalam chain",
+    "ct state established menolak koneksi baru",
+    "Set admin belum dibuat",
+    "Aturan drop port 22 berada di atas accept untuk subnet admin"
+   ],
+   "answer": 3,
+   "explanation": "Aturan dibaca dari atas. drop port 22 menangkap paket lebih dulu sehingga accept di bawahnya tidak pernah tercapai."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa ICMPv6 tidak boleh dibuang sembarangan pada server IPv6?",
+   "code": "",
+   "options": [
+    "Karena IPv6 butuh neighbor discovery yang memakai ICMPv6",
+    "Karena nftables tidak bisa menyaring ICMPv6",
+    "Karena ICMPv6 dipakai traceroute dan tanpa itu server tidak bisa menerima koneksi TCP",
+    "Karena ICMPv6 membawa data web"
+   ],
+   "answer": 0,
+   "explanation": "Neighbor discovery (pengganti ARP di IPv6) berjalan di atas ICMPv6. Membuangnya membuat IPv6 tidak berfungsi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Set bernama di nftables berisi prefiks 192.168.99.0/24. Flag apa yang dibutuhkan?",
+   "code": "",
+   "options": [
+    "flags timeout",
+    "flags interval",
+    "flags constant",
+    "flags dynamic"
+   ],
+   "answer": 1,
+   "explanation": "flags interval memungkinkan set berisi rentang dan prefiks CIDR."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa arti aturan iptables lama ini dalam nftables?",
+   "code": "iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+   "options": [
+    "iifname lo accept",
+    "ct state new accept",
+    "ct state established,related accept",
+    "ct state invalid drop"
+   ],
+   "answer": 2,
+   "explanation": "Keduanya menerima paket yang termasuk koneksi yang sudah ada atau yang berhubungan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Aturan mana yang wajib ada di chain input MikroTik sebelum memasang drop terakhir agar sesi Winbox yang sedang dipakai tidak putus?",
+   "code": "",
+   "options": [
+    "drop connection-state=invalid",
+    "accept protocol=icmp",
+    "fasttrack-connection",
+    "accept connection-state=established,related"
+   ],
+   "answer": 3,
+   "explanation": "Balasan untuk sesi yang sudah berjalan diterima oleh aturan established,related."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Layanan RouterOS mana yang mengirim sandi tanpa enkripsi dan sebaiknya dimatikan?",
+   "code": "",
+   "options": [
+    "telnet dan www",
+    "api-ssl dan ssh",
+    "ssh dan api-ssl",
+    "winbox dan www-ssl"
+   ],
+   "answer": 0,
+   "explanation": "Telnet dan HTTP (www) tidak terenkripsi."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Di RouterOS, aturan filter baru yang dibuat dengan add selalu masuk di akhir chain.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Aturan baru ditambahkan ke akhir. Untuk menaruhnya di tempat lain dipakai move atau place-before."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa risiko MAC-Winbox yang aktif di semua antarmuka?",
+   "code": "",
+   "options": [
+    "Router tidak bisa diakses sama sekali lewat Winbox biasa berbasis IP",
+    "Login lewat MAC bisa dicoba dari port mana pun",
+    "Bandwidth LAN berkurang separuh",
+    "DHCP berhenti bekerja"
+   ],
+   "answer": 1,
+   "explanation": "MAC-Winbox berguna saat darurat, tetapi harus dibatasi ke interface list LAN."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Untuk mengelola router dari rumah, cara yang paling aman adalah...",
+   "code": "",
+   "options": [
+    "Memakai MAC-Winbox lewat internet",
+    "Membuka Winbox ke internet dengan sandi panjang",
+    "Tersambung lewat VPN, lalu membuka Winbox lewat terowongan",
+    "Membuka Telnet di port lain"
+   ],
+   "answer": 2,
+   "explanation": "Layanan manajemen sebaiknya tidak dibuka ke internet sama sekali. VPN menjadi pintu masuk yang diautentikasi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Wildcard mask untuk prefiks /22 adalah...",
+   "code": "",
+   "options": [
+    "255.255.252.0",
+    "0.0.0.255",
+    "0.0.7.255",
+    "0.0.3.255"
+   ],
+   "answer": 3,
+   "explanation": "Subnet mask /22 = 255.255.252.0. Wildcard = 0.0.3.255."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "host 10.0.0.5 dalam ACL setara dengan...",
+   "code": "",
+   "options": [
+    "10.0.0.5 0.0.0.0",
+    "10.0.0.0 0.0.0.255",
+    "any",
+    "10.0.0.5 255.255.255.255"
+   ],
+   "answer": 0,
+   "explanation": "host berarti wildcard 0.0.0.0, yaitu semua bit harus sama."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "ACL ini dipasang masuk di antarmuka LAN tamu 192.168.30.0/24. Apa yang terjadi pada paket dari 192.168.30.8 ke 192.168.20.10?",
+   "code": "ip access-list extended TAMU\n 10 deny   ip 192.168.30.0 0.0.0.255 192.168.0.0 0.0.255.255\n 20 permit ip 192.168.30.0 0.0.0.255 any",
+   "options": [
+    "Diizinkan oleh baris 20",
+    "Ditolak oleh baris 10",
+    "Ditolak oleh deny tersirat",
+    "Diizinkan karena tujuannya server"
+   ],
+   "answer": 1,
+   "explanation": "Tujuan 192.168.20.10 masuk 192.168.0.0/16, jadi baris 10 cocok lebih dulu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Penghitung kecocokan sebuah baris ACL tetap nol selama berminggu-minggu. Apa yang patut dicurigai?",
+   "code": "",
+   "options": [
+    "Wildcard terlalu kecil",
+    "ACL rusak dan harus di-reset",
+    "Baris itu tertutup aturan lain di atasnya atau tidak dibutuhkan lagi",
+    "Router kehabisan memori sehingga penghitung ACL berhenti bekerja untuk semua baris"
+   ],
+   "answer": 2,
+   "explanation": "Baris tanpa kecocokan bisa tertutup aturan di atasnya atau sudah tidak relevan; tinjau saat audit."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Menulis subnet mask 255.255.255.0 sebagai wildcard di ACL menghasilkan pencocokan yang sama dengan 0.0.0.255.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Wildcard 255.255.255.0 berarti hanya oktet terakhir yang harus sama, hasilnya sangat berbeda."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Serangan MAC flooding membuat switch berperilaku seperti...",
+   "code": "",
+   "options": [
+    "Firewall",
+    "Access point",
+    "Router yang memilih rute berdasarkan alamat IP tujuan",
+    "Hub, membanjirkan frame ke semua port di VLAN"
+   ],
+   "answer": 3,
+   "explanation": "Tabel MAC yang penuh membuat frame ke alamat yang tidak dikenal dibanjirkan ke semua port."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Port mana yang harus ditandai trusted pada DHCP snooping?",
+   "code": "",
+   "options": [
+    "Port menuju server DHCP resmi atau uplink",
+    "Port Wi-Fi tamu",
+    "Port yang tidak dipakai",
+    "Semua port pengguna"
+   ],
+   "answer": 0,
+   "explanation": "Hanya port menuju server resmi atau uplink yang boleh membawa pesan server DHCP."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tabel ARP klien menunjukkan gateway dan sebuah laptop memakai MAC yang sama. Ini tanda...",
+   "code": "",
+   "options": [
+    "Port security bekerja",
+    "ARP spoofing untuk menjadi man in the middle",
+    "DHCP snooping aktif",
+    "Native VLAN salah"
+   ],
+   "answer": 1,
+   "explanation": "Penyerang mengaku sebagai gateway agar lalu lintas korban lewat perangkatnya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cara menangkal switch spoofing adalah...",
+   "code": "",
+   "options": [
+    "Mematikan STP",
+    "Mengaktifkan negosiasi trunk di semua port",
+    "Menjadikan port pengguna access port tegas dan mematikan negosiasi trunk",
+    "Menaruh semua port pengguna di native VLAN agar tag tidak pernah dipakai di trunk sama sekali"
+   ],
+   "answer": 2,
+   "explanation": "Port yang tidak bisa bernegosiasi menjadi trunk tidak bisa disalahgunakan untuk menerima semua VLAN."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Switch unmanaged murah biasanya tidak punya DHCP snooping, DAI, atau port security.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Fitur keamanan layer 2 ada di switch managed."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Siapa yang memutuskan Access-Accept atau Access-Reject pada 802.1X?",
+   "code": "",
+   "options": [
+    "Router ISP",
+    "Supplicant",
+    "Authenticator",
+    "Server RADIUS"
+   ],
+   "answer": 3,
+   "explanation": "Authenticator hanya meneruskan. Keputusan ada di authentication server."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Accounting RADIUS memakai port UDP...",
+   "code": "",
+   "options": [
+    "1813",
+    "514",
+    "51820",
+    "1812"
+   ],
+   "answer": 0,
+   "explanation": "Autentikasi 1812, accounting 1813."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Guru dan siswa mencolok ke port dinding yang sama, tetapi masuk VLAN berbeda. Fitur apa yang memungkinkan ini?",
+   "code": "",
+   "options": [
+    "Port security",
+    "VLAN dinamis dari atribut RADIUS",
+    "BPDU guard",
+    "Native VLAN"
+   ],
+   "answer": 1,
+   "explanation": "Server RADIUS mengirim atribut VLAN dalam Access-Accept sehingga switch menaruh port ke VLAN sesuai kelompok pengguna."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Perintah ini dijalankan di server FreeRADIUS dan menghasilkan Access-Accept. Apa artinya angka testing123?",
+   "code": "radtest siswa1 Rahasia123 127.0.0.1 0 testing123",
+   "options": [
+    "Nama VLAN",
+    "Sandi pengguna siswa1",
+    "Shared secret antara client RADIUS dan server",
+    "Nomor port RADIUS yang dipakai radtest untuk mengirim permintaan ke server"
+   ],
+   "answer": 2,
+   "explanation": "Argumen terakhir radtest adalah shared secret client. testing123 adalah secret contoh untuk client localhost."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mode IPsec mana yang membungkus seluruh paket IP asli dengan header IP baru milik gateway?",
+   "code": "",
+   "options": [
+    "Aggressive",
+    "Passive",
+    "Transport",
+    "Tunnel"
+   ],
+   "answer": 3,
+   "explanation": "Mode tunnel membungkus seluruh paket asli; dipakai untuk site-to-site."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa AH tidak cocok dipakai melewati NAT?",
+   "code": "",
+   "options": [
+    "AH ikut melindungi header IP yang diubah NAT sehingga pemeriksaan keutuhan gagal",
+    "AH hanya untuk IPv6",
+    "AH memakai TCP",
+    "AH hanya bisa dipakai di jaringan IPv6 dan tidak dikenali oleh perangkat NAT berbasis IPv4"
+   ],
+   "answer": 0,
+   "explanation": "NAT mengubah alamat di header IP, sedangkan AH menjaga keutuhan header itu."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa fungsi baris PersistentKeepalive pada konfigurasi klien ini?",
+   "code": "[Peer]\nPublicKey = <publik-server>\nEndpoint = vpn.contoh.id:51820\nAllowedIPs = 10.8.0.0/24\nPersistentKeepalive = 25",
+   "options": [
+    "Mengganti kunci setiap 25 detik",
+    "Mengirim paket kecil tiap 25 detik agar pemetaan NAT dan firewall tetap terbuka",
+    "Membatasi 25 klien",
+    "Mengatur waktu habis sesi menjadi 25 menit, setelah itu klien harus login ulang ke server"
+   ],
+   "answer": 1,
+   "explanation": "Keepalive menjaga pemetaan NAT agar server tetap bisa menjangkau klien di balik NAT."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di RouterOS 7, parameter peer WireGuard yang setara dengan AllowedIPs adalah...",
+   "code": "",
+   "options": [
+    "listen-port",
+    "preshared-key",
+    "allowed-address",
+    "endpoint-address"
+   ],
+   "answer": 2,
+   "explanation": "RouterOS memakai allowed-address dengan makna yang sama dengan AllowedIPs."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Klien VPN hanya mengirim lalu lintas subnet kantor lewat terowongan, sedangkan internet langsung. Ini disebut...",
+   "code": "",
+   "options": [
+    "Site-to-site",
+    "Transport mode",
+    "Full tunnel",
+    "Split tunnel"
+   ],
+   "answer": 3,
+   "explanation": "Split tunnel hanya merutekan subnet tertentu lewat VPN."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di mana sensor IDS biasanya dipasang agar menerima salinan lalu lintas?",
+   "code": "",
+   "options": [
+    "Di port mirror (SPAN) atau TAP",
+    "Di antara listrik dan router",
+    "Di dalam access point tamu",
+    "Di port console router"
+   ],
+   "answer": 0,
+   "explanation": "IDS menerima salinan lalu lintas dari port mirror atau TAP."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi sid pada aturan Suricata berfungsi sebagai...",
+   "code": "",
+   "options": [
+    "Port tujuan",
+    "Nomor unik aturan",
+    "Alamat sumber",
+    "Jumlah paket"
+   ],
+   "answer": 1,
+   "explanation": "sid adalah nomor unik aturan; rev adalah revisinya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Lima puluh login gagal dari satu alamat lalu satu login berhasil dari alamat yang sama. Alat apa yang dirancang untuk mengkorelasikan pola ini dari banyak sumber log?",
+   "code": "",
+   "options": [
+    "NAT",
+    "DHCP server",
+    "SIEM",
+    "Switch unmanaged"
+   ],
+   "answer": 2,
+   "explanation": "SIEM mengumpulkan dan mengkorelasikan kejadian dari banyak sumber log."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "SYN scan menerima RST dari sebuah port. Status port itu adalah...",
+   "code": "",
+   "options": [
+    "filtered",
+    "open|filtered",
+    "open",
+    "closed"
+   ],
+   "answer": 3,
+   "explanation": "RST berarti port terjangkau tetapi tidak ada layanan, yaitu closed."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Untuk memindai semua port TCP 1 sampai 65535, opsi yang dipakai adalah...",
+   "code": "",
+   "options": [
+    "-p-",
+    "-sn",
+    "-Pn",
+    "-F"
+   ],
+   "answer": 0,
+   "explanation": "-p- memindai seluruh rentang port. -F hanya 100 port tersering."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa backup konfigurasi harus diunduh ke luar perangkat?",
+   "code": "",
+   "options": [
+    "Supaya router lebih cepat",
+    "Karena backup yang hanya tersimpan di router ikut hilang bila router rusak",
+    "Karena RouterOS otomatis menghapus semua berkas backup lama setiap kali router dinyalakan ulang",
+    "Agar sandi admin berubah"
+   ],
+   "answer": 1,
+   "explanation": "Backup harus selamat walau perangkat rusak atau dikuasai penyerang."
+  }
+ ],
+ "prerequisites": [
+  "keamanan-siber-dasar",
+  "mikrotik-routeros-dasar",
+  "routing-dan-switching"
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Audit Keamanan Jaringan Kantor",
+  "brief": "Kamu diminta mengaudit jaringan sebuah **kantor kecil**. Datanya sudah dikumpulkan: daftar aturan firewall router, hasil scan nmap dari dua arah, dan ringkasan konfigurasi setiap perangkat. Tugasmu menulis fungsi-fungsi yang memeriksa data itu dan menghasilkan **temuan berprioritas**.\n\nSetiap temuan adalah objek `{ prioritas, kode, objek }` dengan `prioritas` salah satu dari `\"tinggi\"`, `\"sedang\"`, atau `\"rendah\"`.\n\n## 1. `auditFirewall(aturan)`\n\n`aturan` adalah array aturan gaya RouterOS: `{ chain, action, protocol, dstPort, srcAddress, srcAddressList, inInterface, connectionState }`. Properti syarat bisa tidak ada atau string kosong. Periksa setiap aturan berurutan (indeks `i` adalah posisinya di array):\n\n- `accept-tanpa-syarat` (**tinggi**): `action` `accept` tanpa satu pun syarat (`protocol`, `dstPort`, `srcAddress`, `srcAddressList`, `inInterface`, `connectionState` semuanya kosong). `objek` = `\"<chain>#<i>\"`.\n- `manajemen-tanpa-batas` (**tinggi**): `action` `accept`, `dstPort` (dipisah koma) memuat `22`, `23`, `8291`, atau `8728`, dan tidak ada `srcAddress` maupun `srcAddressList`. `objek` = `\"<chain>#<i>\"`.\n\nSetelah semua aturan diperiksa:\n\n- `input-tanpa-drop-akhir` (**sedang**): aturan **terakhir** di chain `input` bukan `drop` tanpa syarat, atau tidak ada aturan input sama sekali. `objek` = `\"input\"`.\n\n## 2. `auditLayanan(scan)`\n\n`scan` adalah array `{ port, proto, state, dari }` dengan `dari` `\"internet\"` atau `\"lan\"`. Hanya entri `state === \"open\"` yang diperiksa. `objek` = `\"<port>/<proto>@<dari>\"`.\n\n- `tanpa-enkripsi`: port TCP `21` atau `23`. Prioritas **tinggi** bila dari internet, **sedang** bila dari LAN.\n- `manajemen-ke-internet` (**tinggi**): port TCP `22`, `8291`, `8728`, atau `8729` dari internet.\n- `dns-terbuka` (**tinggi**): port UDP `53` dari internet.\n\n## 3. `auditPerangkat(daftar)`\n\n`daftar` adalah array `{ nama, adminBawaan, firmwareTerbaru, backupHari, ntp, logRemote }`. Untuk setiap perangkat, periksa dengan urutan ini (`objek` = `nama`):\n\n1. `admin-bawaan` (**tinggi**): `adminBawaan` bernilai `true`.\n2. `firmware-usang` (**sedang**): `firmwareTerbaru` bernilai `false`.\n3. `backup-lama` (**sedang**): `backupHari` lebih dari `30`.\n4. `ntp-mati` (**rendah**): `ntp` bernilai `false`.\n5. `log-lokal` (**rendah**): `logRemote` bernilai `false`.\n\n## 4. `audit(data)`\n\n`data` berbentuk `{ firewall, scan, perangkat }`. Gabungkan temuan ketiga fungsi di atas dengan urutan firewall, scan, perangkat, lalu urutkan menurut prioritas (tinggi, sedang, rendah). Temuan dengan prioritas sama **tetap** dalam urutan asalnya. Kembalikan:\n\n```text\n{ temuan: [...], ringkasan: { tinggi: n, sedang: n, rendah: n } }\n```\n\n## Contoh\n\nAturan `{ chain: \"input\", action: \"accept\", protocol: \"tcp\", dstPort: \"22,8291\" }` di indeks 2 menghasilkan `{ prioritas: \"tinggi\", kode: \"manajemen-tanpa-batas\", objek: \"input#2\" }`. Bila aturan yang sama punya `srcAddressList: \"admin\"`, tidak ada temuan.\n\n## Petunjuk\n\n- Tulis fungsi kecil pembantu, misalnya `kosong(v)` untuk memeriksa syarat yang tidak ada atau string kosong.\n- `Array.prototype.sort` di JavaScript modern stabil, jadi mengurutkan dengan peringkat prioritas sudah menjaga urutan asal.\n- Data di pemeriksaan sengaja mirip kantor sungguhan: router dengan Winbox terbuka dari WAN, Telnet menyala, dan switch yang masih memakai akun bawaan.",
+  "prompt": "Tulis `auditFirewall`, `auditLayanan`, `auditPerangkat`, dan `audit` sesuai brief: periksa aturan firewall, hasil scan, dan konfigurasi perangkat, lalu kembalikan temuan yang diurutkan menurut prioritas. Klik **Periksa** untuk menjalankan pemeriksaan.",
+  "starter": {
+   "code": "function auditFirewall(aturan) {\n  // TODO: accept-tanpa-syarat, manajemen-tanpa-batas, input-tanpa-drop-akhir\n  return [];\n}\n\nfunction auditLayanan(scan) {\n  // TODO: tanpa-enkripsi, manajemen-ke-internet, dns-terbuka\n  return [];\n}\n\nfunction auditPerangkat(daftar) {\n  // TODO: lima pemeriksaan per perangkat, berurutan\n  return [];\n}\n\nfunction audit(data) {\n  // TODO: gabungkan, urutkan menurut prioritas, hitung ringkasan\n  return { temuan: [], ringkasan: { tinggi: 0, sedang: 0, rendah: 0 } };\n}\n"
+  },
+  "solution": {
+   "code": "const kosong = (v) => v === undefined || v === null || v === \"\";\nconst SYARAT = [\"protocol\", \"dstPort\", \"srcAddress\", \"srcAddressList\", \"inInterface\", \"connectionState\"];\nconst PORT_MANAJEMEN = [\"22\", \"23\", \"8291\", \"8728\"];\n\nfunction auditFirewall(aturan) {\n  const temuan = [];\n  aturan.forEach((r, i) => {\n    const objek = `${r.chain}#${i}`;\n    if (r.action !== \"accept\") return;\n    if (SYARAT.every((k) => kosong(r[k]))) temuan.push({ prioritas: \"tinggi\", kode: \"accept-tanpa-syarat\", objek });\n    const port = kosong(r.dstPort) ? [] : String(r.dstPort).split(\",\");\n    if (port.some((p) => PORT_MANAJEMEN.includes(p.trim())) && kosong(r.srcAddress) && kosong(r.srcAddressList)) {\n      temuan.push({ prioritas: \"tinggi\", kode: \"manajemen-tanpa-batas\", objek });\n    }\n  });\n  const input = aturan.filter((r) => r.chain === \"input\");\n  const akhir = input[input.length - 1];\n  if (!akhir || akhir.action !== \"drop\" || !SYARAT.every((k) => kosong(akhir[k]))) {\n    temuan.push({ prioritas: \"sedang\", kode: \"input-tanpa-drop-akhir\", objek: \"input\" });\n  }\n  return temuan;\n}\n\nfunction auditLayanan(scan) {\n  const temuan = [];\n  for (const s of scan) {\n    if (s.state !== \"open\") continue;\n    const objek = `${s.port}/${s.proto}@${s.dari}`;\n    const internet = s.dari === \"internet\";\n    if (s.proto === \"tcp\" && (s.port === 21 || s.port === 23)) {\n      temuan.push({ prioritas: internet ? \"tinggi\" : \"sedang\", kode: \"tanpa-enkripsi\", objek });\n    } else if (s.proto === \"tcp\" && [22, 8291, 8728, 8729].includes(s.port) && internet) {\n      temuan.push({ prioritas: \"tinggi\", kode: \"manajemen-ke-internet\", objek });\n    } else if (s.proto === \"udp\" && s.port === 53 && internet) {\n      temuan.push({ prioritas: \"tinggi\", kode: \"dns-terbuka\", objek });\n    }\n  }\n  return temuan;\n}\n\nfunction auditPerangkat(daftar) {\n  const temuan = [];\n  for (const d of daftar) {\n    const t = (prioritas, kode) => temuan.push({ prioritas, kode, objek: d.nama });\n    if (d.adminBawaan === true) t(\"tinggi\", \"admin-bawaan\");\n    if (d.firmwareTerbaru === false) t(\"sedang\", \"firmware-usang\");\n    if (d.backupHari > 30) t(\"sedang\", \"backup-lama\");\n    if (d.ntp === false) t(\"rendah\", \"ntp-mati\");\n    if (d.logRemote === false) t(\"rendah\", \"log-lokal\");\n  }\n  return temuan;\n}\n\nconst PERINGKAT = { tinggi: 0, sedang: 1, rendah: 2 };\n\nfunction audit(data) {\n  const temuan = [\n    ...auditFirewall(data.firewall || []),\n    ...auditLayanan(data.scan || []),\n    ...auditPerangkat(data.perangkat || []),\n  ].sort((a, b) => PERINGKAT[a.prioritas] - PERINGKAT[b.prioritas]);\n  const ringkasan = { tinggi: 0, sedang: 0, rendah: 0 };\n  for (const x of temuan) ringkasan[x.prioritas]++;\n  return { temuan, ringkasan };\n}\n"
+  },
+  "setup": "const FIREWALL = [\n  { chain: 'input', action: 'accept', connectionState: 'established,related' },\n  { chain: 'input', action: 'drop', connectionState: 'invalid' },\n  { chain: 'input', action: 'accept', protocol: 'tcp', dstPort: '22,8291' },\n  { chain: 'input', action: 'accept', protocol: 'tcp', dstPort: '8291', srcAddressList: 'admin' },\n  { chain: 'forward', action: 'accept' },\n  { chain: 'input', action: 'accept', inInterface: 'ether2' }\n];\nconst FIREWALL_RAPI = [\n  { chain: 'input', action: 'accept', connectionState: 'established,related' },\n  { chain: 'input', action: 'accept', protocol: 'tcp', dstPort: '22,8291', srcAddressList: 'admin' },\n  { chain: 'input', action: 'drop', protocol: '', dstPort: '' }\n];\nconst SCAN = [\n  { port: 23, proto: 'tcp', state: 'open', dari: 'lan' },\n  { port: 8291, proto: 'tcp', state: 'open', dari: 'internet' },\n  { port: 80, proto: 'tcp', state: 'closed', dari: 'internet' },\n  { port: 21, proto: 'tcp', state: 'open', dari: 'internet' },\n  { port: 22, proto: 'tcp', state: 'open', dari: 'lan' },\n  { port: 53, proto: 'udp', state: 'open', dari: 'internet' },\n  { port: 443, proto: 'tcp', state: 'filtered', dari: 'internet' }\n];\nconst PERANGKAT = [\n  { nama: 'R-Kantor', adminBawaan: false, firmwareTerbaru: true, backupHari: 3, ntp: true, logRemote: false },\n  { nama: 'SW-Lantai1', adminBawaan: true, firmwareTerbaru: false, backupHari: 90, ntp: false, logRemote: false },\n  { nama: 'AP-Lobi', adminBawaan: false, firmwareTerbaru: true, backupHari: 30, ntp: true, logRemote: true }\n];\nconst kode = (xs) => xs.map((x) => x.kode + ':' + x.objek).join(' ');",
+  "tests": [
+   {
+    "name": "firewall: accept tanpa syarat dan manajemen tanpa batas ditemukan",
+    "check": "kode(auditFirewall(FIREWALL)) === 'manajemen-tanpa-batas:input#2 accept-tanpa-syarat:forward#4 input-tanpa-drop-akhir:input'"
+   },
+   {
+    "name": "firewall: prioritas sesuai brief",
+    "check": "JSON.stringify(auditFirewall(FIREWALL).map((x) => x.prioritas)) === '[\"tinggi\",\"tinggi\",\"sedang\"]'"
+   },
+   {
+    "name": "firewall rapi dengan drop akhir tanpa syarat tidak punya temuan",
+    "check": "auditFirewall(FIREWALL_RAPI).length === 0"
+   },
+   {
+    "name": "firewall tanpa aturan input ditandai",
+    "check": "kode(auditFirewall([{ chain: 'forward', action: 'drop' }])) === 'input-tanpa-drop-akhir:input'"
+   },
+   {
+    "name": "layanan: telnet LAN sedang, FTP internet tinggi",
+    "check": "(() => { const t = auditLayanan(SCAN); const a = t.find((x) => x.objek === '23/tcp@lan'); const b = t.find((x) => x.objek === '21/tcp@internet'); return a && a.kode === 'tanpa-enkripsi' && a.prioritas === 'sedang' && b && b.kode === 'tanpa-enkripsi' && b.prioritas === 'tinggi'; })()"
+   },
+   {
+    "name": "layanan: Winbox dan DNS dari internet, SSH LAN diabaikan",
+    "check": "kode(auditLayanan(SCAN)) === 'tanpa-enkripsi:23/tcp@lan manajemen-ke-internet:8291/tcp@internet tanpa-enkripsi:21/tcp@internet dns-terbuka:53/udp@internet'"
+   },
+   {
+    "name": "perangkat: lima pemeriksaan berurutan, backup 30 hari belum lama",
+    "check": "kode(auditPerangkat(PERANGKAT)) === 'log-lokal:R-Kantor admin-bawaan:SW-Lantai1 firmware-usang:SW-Lantai1 backup-lama:SW-Lantai1 ntp-mati:SW-Lantai1 log-lokal:SW-Lantai1'"
+   },
+   {
+    "name": "audit: urutan prioritas stabil",
+    "check": "kode(audit({ firewall: FIREWALL, scan: SCAN, perangkat: PERANGKAT }).temuan) === 'manajemen-tanpa-batas:input#2 accept-tanpa-syarat:forward#4 manajemen-ke-internet:8291/tcp@internet tanpa-enkripsi:21/tcp@internet dns-terbuka:53/udp@internet admin-bawaan:SW-Lantai1 input-tanpa-drop-akhir:input tanpa-enkripsi:23/tcp@lan firmware-usang:SW-Lantai1 backup-lama:SW-Lantai1 log-lokal:R-Kantor ntp-mati:SW-Lantai1 log-lokal:SW-Lantai1'"
+   },
+   {
+    "name": "audit: ringkasan menghitung tiap prioritas",
+    "check": "JSON.stringify(audit({ firewall: FIREWALL, scan: SCAN, perangkat: PERANGKAT }).ringkasan) === '{\"tinggi\":6,\"sedang\":4,\"rendah\":3}'"
+   },
+   {
+    "name": "audit: data bersih tanpa temuan",
+    "check": "JSON.stringify(audit({ firewall: FIREWALL_RAPI, scan: [], perangkat: [PERANGKAT[2]] })) === '{\"temuan\":[],\"ringkasan\":{\"tinggi\":0,\"sedang\":0,\"rendah\":0}}'"
+   }
+  ]
+ },
+ "chapters": [
+  {
+   "slug": "pertahanan-berlapis-dan-segmentasi",
+   "title": "Pertahanan Berlapis dan Segmentasi",
+   "est_minutes": 30,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan mengapa jaringan butuh pertahanan berlapis, bukan satu firewall di depan.\n- Merancang zona jaringan kantor: staf, server, DMZ, tamu, IoT, dan manajemen.\n- Menyusun matriks kebijakan antarzona dengan prinsip default deny.\n- Menjelaskan gagasan zero trust dan kaitannya dengan segmentasi.\n\n## Tentang Kelas Ini\n\nDi kelas Keamanan Siber Dasar kamu sudah mengenal konsep segmentasi, firewall, dan VPN secara garis besar. Di kelas MikroTik RouterOS Dasar kamu sudah memasang firewall filter, NAT, dan PPP. Kelas ini melangkah ke tahap praktisi: kamu akan menulis aturan nftables di Linux, mengunci router MikroTik, membaca ACL, mengamankan switch di layer 2, memasang 802.1X, membangun VPN WireGuard dan IPsec, menjalankan IDS, dan memindai jaringanmu sendiri dengan nmap.\n\nSatu aturan berlaku sepanjang kelas: **semua teknik serangan dibahas untuk dipahami dan ditangkal**. Praktik hanya di lab milikmu sendiri, misalnya VM, router latihan, atau jaringan sekolah dengan izin tertulis dari pengelolanya.\n\n## Mengapa Satu Firewall Tidak Cukup\n\nBayangkan kantor kecil dengan satu router di depan. Firewall-nya bagus, tetapi semua komputer, printer, kamera CCTV, dan Wi-Fi tamu ada di satu jaringan 192.168.1.0/24. Lalu seorang tamu menyambungkan laptop yang terinfeksi malware. Firewall di depan tidak melihat apa pun, karena lalu lintasnya tidak melewati firewall: laptop itu langsung bicara dengan server keuangan di switch yang sama.\n\nInilah alasan **pertahanan berlapis** (defense in depth). Setiap kontrol suatu saat bisa gagal: aturan salah ketik, firmware punya celah, sandi bocor. Karena itu kita menumpuk beberapa lapis, sehingga yang lolos dari satu lapis masih ditahan lapis berikutnya.\n\n| Lapis | Contoh kontrol | Dibahas di bab |\n| --- | --- | --- |\n| Fisik | Rak terkunci, port dinding yang tidak dipakai dimatikan | 5, 10 |\n| Layer 2 | Port security, DHCP snooping, DAI, BPDU guard | 5 |\n| Akses jaringan | 802.1X dan RADIUS | 6 |\n| Jaringan | Segmentasi, firewall, ACL, VPN | 1 sampai 4, 7 |\n| Deteksi | IDS/IPS, log terpusat | 8 |\n| Perangkat | Hardening, firmware terbaru, backup | 3, 10 |\n| Manusia dan proses | Prosedur respons insiden, audit rutin | 10 |\n\nTujuan pertahanan berlapis bukan membuat jaringan mustahil ditembus. Tujuannya **memperlambat** penyerang, **membatasi** apa yang bisa ia jangkau, dan **mendeteksi** dia sebelum kerusakan meluas.\n\n## Zona dan Segmentasi\n\n**Segmentasi** membagi jaringan menjadi beberapa **zona**. Satu zona berisi perangkat dengan fungsi dan tingkat kepercayaan yang mirip. Di praktik, satu zona biasanya satu VLAN dengan satu subnet IP, dan lalu lintas antarzona wajib lewat router atau firewall. Begitu lewat firewall, lalu lintas itu bisa disaring dan dicatat.\n\nContoh pembagian untuk kantor kecil:\n\n| Zona | VLAN | Subnet | Isi |\n| --- | --- | --- | --- |\n| Staf | 10 | 192.168.10.0/24 | Laptop dan PC karyawan |\n| Server | 20 | 192.168.20.0/24 | File server, aplikasi internal |\n| Tamu | 30 | 192.168.30.0/24 | Wi-Fi pengunjung |\n| IoT | 40 | 192.168.40.0/24 | CCTV, printer, smart TV |\n| Manajemen | 99 | 192.168.99.0/24 | Antarmuka admin switch, AP, router |\n| DMZ | 50 | 192.168.50.0/24 | Web server yang dibuka ke internet |\n\nPembagian ini menjawab pertanyaan \"kalau perangkat X jebol, apa yang bisa ia jangkau?\". Kamera CCTV murah yang jarang diperbarui hanya bisa bicara dengan perekam video di zonanya. Laptop tamu hanya bisa ke internet.\n\n### DMZ\n\n**DMZ** (demilitarized zone) adalah zona untuk server yang memang harus bisa dijangkau dari internet, misalnya web server atau mail server. Server seperti itu paling sering diserang, jadi kita anggap suatu saat bisa dikuasai penyerang. Aturannya:\n\n- Internet boleh ke DMZ, hanya ke port layanan yang dibuka (misalnya TCP 443).\n- DMZ **tidak** boleh memulai koneksi ke LAN staf atau server internal.\n- LAN staf boleh ke DMZ, misalnya untuk mengelola web server lewat SSH dari zona manajemen.\n\nDengan begitu, bila web server diretas, penyerang masih terkurung di DMZ.\n\n### VLAN Tamu dan Jaringan Manajemen\n\nVLAN tamu hanya boleh ke internet. Akses ke subnet internal mana pun, termasuk alamat router itu sendiri selain DNS dan DHCP, ditutup. Banyak AP juga punya fitur **client isolation** supaya sesama tamu tidak bisa saling menjangkau.\n\nJaringan **manajemen** sering dilupakan. Antarmuka admin switch, AP, dan router sebaiknya hanya bisa dibuka dari zona manajemen atau dari beberapa alamat admin. Kalau halaman login switch bisa dibuka dari Wi-Fi tamu, segmentasimu bocor di tempat yang paling berbahaya.\n\n## Matriks Kebijakan Antarzona\n\nCara rapi menuliskan aturan antarzona adalah **matriks kebijakan**: baris = zona asal, kolom = zona tujuan, isi = layanan yang diizinkan. Semua yang tidak tertulis berarti **ditolak** (default deny).\n\n| Dari \\ Ke | Internet | Server | DMZ | Manajemen |\n| --- | --- | --- | --- | --- |\n| Staf | semua | TCP 443, 445 | TCP 443 | ditolak |\n| Tamu | semua | ditolak | ditolak | ditolak |\n| IoT | ditolak | ditolak | ditolak | ditolak |\n| DMZ | TCP 80, 443 (update) | ditolak | - | ditolak |\n| Admin (192.168.99.0/24) | semua | TCP 22 | TCP 22 | TCP 22, 443 |\n\nMatriks ini kemudian diterjemahkan menjadi aturan firewall di bab 2 dan 3. Perhatikan bahwa IoT bahkan tidak boleh ke internet. Itu pilihan yang wajar bila kamera cukup direkam oleh perekam lokal, dan membuat kamera yang diretas tidak bisa menghubungi server pengendali penyerang.\n\nKesalahan yang sering terjadi:\n\n- **Satu aturan \"LAN ke mana saja\"** yang dipasang karena buru-buru, lalu tidak pernah dicabut.\n- **Lupa arah balik**. Firewall stateful otomatis meloloskan balasan, jadi kamu cukup menulis arah koneksi dibuka. Pada ACL stateless (bab 4), arah balik harus dipikirkan sendiri.\n- **Zona tanpa pemilik**. Setiap aturan perlu alasan dan penanggung jawab, supaya bisa ditinjau saat audit.\n\n## Zero Trust Sekilas\n\nModel lama menganggap \"di dalam berarti tepercaya\". Model **zero trust** membalik anggapan itu: tidak ada jaringan yang otomatis dipercaya, termasuk LAN kantor. Setiap permintaan akses diperiksa berdasarkan identitas pengguna, kondisi perangkat, dan konteks, lalu diberi hak sekecil mungkin. NIST menuliskan kerangka ini dalam publikasi SP 800-207.\n\nUntuk teknisi jaringan, zero trust terasa dalam bentuk konkret:\n\n- Segmentasi makin kecil (**mikrosegmentasi**), bahkan per aplikasi.\n- Akses jaringan berbasis identitas, misalnya 802.1X yang menaruh pengguna ke VLAN sesuai perannya (bab 6).\n- Akses jarak jauh lewat VPN atau gateway yang memeriksa pengguna, bukan membuka port aplikasi ke internet (bab 7).\n- Semua akses dicatat dan diawasi (bab 8).\n\nZero trust adalah arah desain yang dicapai bertahap, bukan produk yang tinggal dibeli. Segmentasi yang kamu rancang di bab ini sudah merupakan langkah pertama ke arah sana.\n\n## Rangkuman\n\n- Pertahanan berlapis menumpuk kontrol fisik, layer 2, jaringan, deteksi, perangkat, dan proses supaya satu kegagalan tidak langsung fatal.\n- Segmentasi membagi jaringan menjadi zona (biasanya satu VLAN dan satu subnet per zona) dan memaksa lalu lintas antarzona lewat firewall.\n- DMZ menampung server yang dibuka ke internet dan tidak boleh memulai koneksi ke LAN; VLAN tamu hanya ke internet.\n- Jaringan manajemen perangkat harus terpisah dan hanya bisa diakses admin.\n- Matriks kebijakan antarzona dengan default deny adalah dasar sebelum menulis aturan firewall.\n- Zero trust menghapus anggapan \"di dalam pasti aman\" dan dicapai bertahap lewat segmentasi, identitas, dan pemantauan.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Sebuah web server kantor harus bisa diakses dari internet. Di zona mana sebaiknya ia ditempatkan?",
+     "code": "",
+     "options": [
+      "Di DMZ yang tidak boleh memulai koneksi ke LAN",
+      "Di VLAN tamu bersama pengunjung",
+      "Di jaringan manajemen perangkat",
+      "Di LAN staf agar mudah dikelola dan dipantau setiap hari oleh admin"
+     ],
+     "answer": 0,
+     "explanation": "Server yang dibuka ke internet paling sering diserang, jadi ditaruh di DMZ. Bila diretas, penyerang tidak bisa langsung menjangkau LAN karena DMZ tidak boleh memulai koneksi ke sana."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Dalam pertahanan berlapis, tujuan utamanya adalah membuat jaringan mustahil ditembus oleh satu kontrol yang sangat kuat.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Pertahanan berlapis justru menganggap setiap kontrol bisa gagal. Tujuannya memperlambat, membatasi, dan mendeteksi penyerang lewat beberapa lapis."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dalam matriks kebijakan antarzona dengan default deny, apa arti sel yang tidak diisi layanan apa pun?",
+     "code": "",
+     "options": [
+      "Hanya ping yang diizinkan",
+      "Lalu lintas itu ditolak",
+      "Aturannya belum berlaku sampai diisi",
+      "Semua layanan diizinkan"
+     ],
+     "answer": 1,
+     "explanation": "Default deny berarti hanya yang tertulis yang diizinkan. Sel kosong atau 'ditolak' berarti lalu lintas antarzona itu dibuang."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mana yang paling sesuai dengan gagasan zero trust?",
+     "code": "",
+     "options": [
+      "Perangkat di LAN kantor otomatis dipercaya",
+      "Firewall di depan sudah cukup untuk seluruh jaringan",
+      "Setiap akses diperiksa identitas dan konteksnya, termasuk dari dalam",
+      "Semua pengguna diberi hak admin agar tidak perlu meminta izin setiap kali bekerja"
+     ],
+     "answer": 2,
+     "explanation": "Zero trust menghapus anggapan 'di dalam berarti tepercaya'. Setiap akses diverifikasi dan diberi hak sekecil mungkin."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "firewall-stateful-nftables",
+   "title": "Firewall Stateful dengan nftables",
+   "est_minutes": 45,
+   "slide_from": 6,
+   "slide_to": 9,
+   "body": "## Tujuan\n\n- Menjelaskan hubungan Netfilter, iptables, dan nftables.\n- Membaca dan menulis tabel, chain, hook, priority, dan policy di nftables.\n- Menyusun firewall stateful untuk server dengan `ct state`.\n- Memakai set anonim dan set bernama, lalu memuat aturan dengan aman.\n\n## Netfilter, iptables, dan nftables\n\nPenyaringan paket di Linux dikerjakan oleh **Netfilter**, kerangka di dalam kernel yang menyediakan titik-titik kait (**hook**) di jalur paket. Alat di ruang pengguna hanya bertugas memasang aturan ke kerangka itu.\n\nSelama bertahun-tahun alat itu adalah **iptables**. Ia bekerja, tetapi punya kebiasaan merepotkan: IPv4 memakai `iptables`, IPv6 memakai `ip6tables`, ARP memakai `arptables`, dan bridge memakai `ebtables`. Aturan yang sama harus ditulis dua kali untuk IPv4 dan IPv6. Kamu masih akan sering menemukannya di tutorial lama:\n\n```text\niptables -P INPUT DROP\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n**nftables** adalah penggantinya. Satu alat, `nft`, menangani semua keluarga protokol. Keluarga **inet** menangani IPv4 dan IPv6 sekaligus, sehingga satu aturan cukup untuk keduanya. Distro Linux modern memakai nftables sebagai dasar firewall, dan perintah `iptables` di banyak distro sebenarnya sudah diterjemahkan ke nftables di belakang layar. Ada juga alat `iptables-translate` untuk membantu memindahkan aturan lama.\n\n## Tabel, Chain, Hook, dan Policy\n\nStruktur nftables bertingkat:\n\n- **Tabel** adalah wadah. Kamu yang memberi nama, dan setiap tabel punya satu **family**: `ip`, `ip6`, `inet`, `arp`, `bridge`, atau `netdev`.\n- **Chain** berisi aturan. Chain yang menempel ke hook Netfilter disebut **base chain**; chain lain hanya dipanggil dari aturan (`jump`).\n- **Hook** menentukan di titik mana paket diperiksa. Untuk family `inet` yang umum dipakai: `prerouting`, `input`, `forward`, `output`, `postrouting`, dan `ingress`.\n- **Priority** menentukan urutan bila beberapa base chain menempel di hook yang sama. Angka lebih kecil diperiksa lebih dulu. Nama standar `filter` bernilai 0, `raw` -300, `mangle` -150, `dstnat` -100, `security` 50, dan `srcnat` 100.\n- **Policy** menentukan nasib paket yang sampai di akhir base chain tanpa ada aturan yang memutuskan: `accept` atau `drop`.\n\nArti hook mirip chain MikroTik yang sudah kamu kenal: `input` untuk paket yang ditujukan ke mesin ini, `forward` untuk paket yang melewati mesin ini (bila ia jadi router), dan `output` untuk paket yang dibuat mesin ini.\n\nPerbedaan penting dengan MikroTik: di RouterOS, paket yang tidak cocok aturan mana pun **diterima**. Di nftables, kamu bisa memasang `policy drop` di base chain, sehingga default deny berlaku otomatis.\n\n## Firewall Stateful dengan ct state\n\nnftables memakai **connection tracking** (conntrack) Netfilter. Setiap paket punya status koneksi `ct state`: `new`, `established`, `related`, `invalid`, atau `untracked`. Artinya sama dengan connection-state di MikroTik.\n\nBerikut firewall lengkap untuk sebuah server web di subnet server, dengan SSH hanya dari subnet admin. Simpan di `/etc/nftables.conf`:\n\n```text\n#!/usr/sbin/nft -f\nflush ruleset\n\ntable inet filter {\n  set admin {\n    type ipv4_addr\n    flags interval\n    elements = { 192.168.99.0/24 }\n  }\n\n  chain input {\n    type filter hook input priority filter; policy drop;\n    ct state established,related accept\n    ct state invalid drop\n    iifname \"lo\" accept\n    meta l4proto icmp accept\n    meta l4proto ipv6-icmp accept\n    tcp dport { 80, 443 } accept\n    ip saddr @admin tcp dport 22 accept\n    log prefix \"nft-drop: \" counter\n  }\n\n  chain forward {\n    type filter hook forward priority filter; policy drop;\n  }\n\n  chain output {\n    type filter hook output priority filter; policy accept;\n  }\n}\n```\n\nBaca dari atas ke bawah:\n\n1. `flush ruleset` menghapus semua aturan lama supaya berkas ini menjadi satu-satunya sumber.\n2. Balasan untuk koneksi yang sudah ada diterima, paket `invalid` dibuang.\n3. Lalu lintas loopback (`lo`) diterima; banyak program lokal butuh ini.\n4. ICMP dan ICMPv6 diterima. Jangan buang ICMPv6 sembarangan, karena IPv6 butuh neighbor discovery agar bisa bekerja.\n5. Port 80 dan 443 terbuka untuk semua.\n6. SSH hanya untuk alamat di set `admin`.\n7. Sisanya dicatat ke log kernel lalu jatuh ke `policy drop`.\n\nAturan `log` tidak memutuskan nasib paket, jadi paket terus berjalan ke akhir chain dan terkena policy. Ini pola umum untuk mencatat apa yang dibuang.\n\n### Urutan Tetap Penting\n\nnftables membaca aturan dalam satu chain dari atas. Begitu sebuah aturan memberi **verdict** final (`accept` atau `drop`), pemeriksaan di chain itu selesai. Akibatnya sama seperti di semua firewall: aturan spesifik di atas, aturan umum di bawah. Kalau `ip saddr @admin tcp dport 22 accept` kamu taruh setelah sebuah `tcp dport 22 drop`, admin pun tidak bisa masuk.\n\n## Set: Satu Aturan, Banyak Nilai\n\nSet menghindari aturan yang berulang.\n\n- **Set anonim** ditulis langsung di aturan dengan kurung kurawal: `tcp dport { 80, 443 } accept`. Isinya tetap sampai ruleset dimuat ulang.\n- **Set bernama** dideklarasikan di tabel (seperti `admin` di atas) dan dirujuk dengan `@nama`. Isinya bisa diubah saat berjalan tanpa menyentuh aturan:\n\n```text\nnft add element inet filter admin { 192.168.99.20 }\nnft delete element inet filter admin { 192.168.99.20 }\nnft list set inet filter admin\n```\n\n`flags interval` membuat set bisa berisi rentang dan prefiks CIDR seperti `192.168.99.0/24`. Tanpa flag itu, set `ipv4_addr` hanya menerima alamat tunggal. Set bernama mirip address-list di MikroTik yang akan kamu pakai di bab 3.\n\n## Memuat Aturan dengan Aman\n\nMengubah firewall server jarak jauh berisiko mengunci dirimu sendiri. Kebiasaan yang aman:\n\n```text\nsudo nft -c -f /etc/nftables.conf     # cek sintaks saja, tidak memuat\nsudo nft -f /etc/nftables.conf        # muat\nsudo nft list ruleset                 # lihat hasil\nsudo systemctl enable --now nftables  # muat otomatis saat boot\n```\n\n- Pastikan aturan SSH untuk alamatmu ada **sebelum** policy drop dimuat.\n- Biarkan satu sesi SSH tetap terbuka saat memuat aturan baru. Sesi yang sudah ada tetap hidup berkat `ct state established`, jadi kamu masih bisa memperbaiki bila koneksi baru ternyata tertolak.\n- Di VM latihan, simpan snapshot sebelum bereksperimen.\n\n## Latihan\n\nLatihan bab ini meniru cara nftables memutuskan nasib paket: status koneksi, set alamat berbentuk CIDR, urutan aturan, dan policy chain. Kamu akan membutuhkan fungsi pencocok CIDR lagi di bab ACL dan VPN.\n\n## Rangkuman\n\n- Netfilter adalah kerangka penyaring di kernel; iptables adalah alat lama, nftables penggantinya dengan satu alat `nft`.\n- Family `inet` menangani IPv4 dan IPv6 sekaligus.\n- Base chain menempel ke hook (`input`, `forward`, `output`, dan lainnya) dengan priority dan policy; `policy drop` memberi default deny.\n- Firewall stateful dimulai dengan menerima `established,related` dan membuang `invalid`.\n- Set anonim dan set bernama (`@nama`) meringkas banyak nilai; `flags interval` memungkinkan prefiks CIDR.\n- Cek sintaks dengan `nft -c -f`, muat dengan `nft -f`, dan jaga satu sesi SSH tetap terbuka saat mengubah firewall jarak jauh.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Paket SSH baru (ct state new) datang dari 10.0.0.7 ke port 22. Apa nasibnya?",
+     "code": "chain input {\n  type filter hook input priority filter; policy drop;\n  ct state established,related accept\n  tcp dport { 80, 443 } accept\n  ip saddr 192.168.99.0/24 tcp dport 22 accept\n}",
+     "options": [
+      "Ditolak dengan pesan ICMP ke pengirim",
+      "Diterima karena SSH selalu diizinkan",
+      "Diterima oleh aturan established,related karena SSH memakai koneksi TCP yang berkelanjutan",
+      "Dibuang oleh policy drop karena tidak cocok aturan mana pun"
+     ],
+     "answer": 3,
+     "explanation": "Paket berstatus new, bukan port 80/443, dan sumbernya di luar 192.168.99.0/24. Tidak ada aturan yang cocok, jadi policy drop berlaku."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa keuntungan family inet di nftables?",
+     "code": "",
+     "options": [
+      "Satu tabel menangani IPv4 dan IPv6 sekaligus",
+      "Lebih cepat karena tidak memakai connection tracking",
+      "Wajib dipakai untuk menyaring ARP",
+      "Hanya bisa dipakai untuk NAT"
+     ],
+     "answer": 0,
+     "explanation": "Family inet menangani IPv4 dan IPv6 dalam satu tabel, sehingga aturan tidak perlu ditulis dua kali seperti iptables dan ip6tables."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Aturan log di nftables tidak memutuskan nasib paket, sehingga paket tetap diperiksa aturan berikutnya.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "log hanya mencatat. Paket lanjut ke aturan berikutnya dan akhirnya ke policy bila tidak ada putusan lain."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perintah mana yang memeriksa sintaks berkas aturan tanpa memuatnya?",
+     "code": "",
+     "options": [
+      "nft -f /etc/nftables.conf",
+      "nft -c -f /etc/nftables.conf",
+      "systemctl restart nftables",
+      "nft list ruleset"
+     ],
+     "answer": 1,
+     "explanation": "Opsi -c (check) hanya memeriksa sintaks. -f tanpa -c langsung memuat aturan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Putusan chain nftables",
+     "prompt": "Tiru cara nftables memutuskan nasib paket di satu base chain.\n\n1. `cocokCidr(ip, cidr)`: `true` bila alamat IPv4 `ip` berada di prefiks `cidr` (misalnya `\"192.168.99.0/24\"`). Alamat tanpa `/` dianggap `/32`. `/0` cocok dengan semua alamat.\n2. `putusan(chain, paket)`: `chain` berbentuk `{ policy, rules }`. Setiap aturan boleh punya syarat `ct` (array status), `saddr` (CIDR), `proto`, dan `dport` (array port), serta `verdict` (`\"accept\"`, `\"drop\"`, atau `\"log\"`). Syarat yang tidak ada dianggap cocok. `paket` berbentuk `{ ct, saddr, proto, dport }`.\n   - Periksa aturan dari atas. Aturan cocok bila semua syaratnya cocok.\n   - `accept` dan `drop` langsung menjadi putusan. `log` tidak memutuskan: tambahkan indeks aturan ke daftar log lalu lanjut.\n   - Bila tidak ada putusan, pakai `chain.policy`.\n   - Kembalikan `{ verdict, log }`, `log` berisi indeks aturan `log` yang terkena.",
+     "starter": {
+      "code": "function cocokCidr(ip, cidr) {\n  // TODO: ubah alamat ke angka 32 bit, bandingkan bagian jaringannya\n  return ip === cidr;\n}\n\nfunction putusan(chain, paket) {\n  // TODO: periksa aturan dari atas, log tidak memutuskan, akhirnya policy\n  return { verdict: chain.policy, log: [] };\n}\n"
+     },
+     "solution": {
+      "code": "function angka(ip) {\n  return ip.split(\".\").reduce((n, o) => n * 256 + Number(o), 0);\n}\n\nfunction cocokCidr(ip, cidr) {\n  const [dasar, p] = cidr.split(\"/\");\n  const panjang = p === undefined ? 32 : Number(p);\n  if (panjang === 0) return true;\n  const blok = 2 ** (32 - panjang);\n  return Math.floor(angka(ip) / blok) === Math.floor(angka(dasar) / blok);\n}\n\nfunction putusan(chain, paket) {\n  const log = [];\n  for (const [i, r] of chain.rules.entries()) {\n    const cocok =\n      (!r.ct || r.ct.includes(paket.ct)) &&\n      (!r.saddr || cocokCidr(paket.saddr, r.saddr)) &&\n      (!r.proto || r.proto === paket.proto) &&\n      (!r.dport || r.dport.includes(paket.dport));\n    if (!cocok) continue;\n    if (r.verdict === \"log\") log.push(i);\n    else return { verdict: r.verdict, log };\n  }\n  return { verdict: chain.policy, log };\n}\n"
+     },
+     "setup": "const INPUT = {\n  policy: 'drop',\n  rules: [\n    { ct: ['established', 'related'], verdict: 'accept' },\n    { ct: ['invalid'], verdict: 'drop' },\n    { proto: 'tcp', dport: [80, 443], verdict: 'accept' },\n    { saddr: '192.168.99.0/24', proto: 'tcp', dport: [22], verdict: 'accept' },\n    { verdict: 'log' }\n  ]\n};",
+     "tests": [
+      {
+       "name": "cocokCidr menangani /24, /22, /32, dan /0",
+       "check": "cocokCidr('192.168.99.7', '192.168.99.0/24') && !cocokCidr('192.168.98.7', '192.168.99.0/24') && cocokCidr('192.168.19.255', '192.168.16.0/22') && !cocokCidr('192.168.20.0', '192.168.16.0/22') && cocokCidr('10.0.0.5', '10.0.0.5') && cocokCidr('8.8.8.8', '0.0.0.0/0')"
+      },
+      {
+       "name": "balasan koneksi lama diterima",
+       "check": "putusan(INPUT, { ct: 'established', saddr: '203.0.113.9', proto: 'tcp', dport: 51000 }).verdict === 'accept'"
+      },
+      {
+       "name": "HTTPS baru dari mana pun diterima",
+       "check": "JSON.stringify(putusan(INPUT, { ct: 'new', saddr: '203.0.113.9', proto: 'tcp', dport: 443 })) === '{\"verdict\":\"accept\",\"log\":[]}'"
+      },
+      {
+       "name": "SSH dari subnet admin diterima, dari luar kena log lalu policy drop",
+       "check": "putusan(INPUT, { ct: 'new', saddr: '192.168.99.20', proto: 'tcp', dport: 22 }).verdict === 'accept' && JSON.stringify(putusan(INPUT, { ct: 'new', saddr: '192.168.10.20', proto: 'tcp', dport: 22 })) === '{\"verdict\":\"drop\",\"log\":[4]}'"
+      },
+      {
+       "name": "paket invalid dibuang sebelum aturan port",
+       "check": "JSON.stringify(putusan(INPUT, { ct: 'invalid', saddr: '192.168.99.20', proto: 'tcp', dport: 443 })) === '{\"verdict\":\"drop\",\"log\":[]}'"
+      },
+      {
+       "name": "policy accept dipakai bila tidak ada putusan",
+       "check": "JSON.stringify(putusan({ policy: 'accept', rules: [{ verdict: 'log' }, { proto: 'udp', verdict: 'drop' }] }, { ct: 'new', saddr: '10.0.0.1', proto: 'tcp', dport: 80 })) === '{\"verdict\":\"accept\",\"log\":[0]}'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "mengunci-router-mikrotik",
+   "title": "Mengunci Router MikroTik",
+   "est_minutes": 40,
+   "slide_from": 10,
+   "slide_to": 12,
+   "body": "## Tujuan\n\n- Menyusun chain input MikroTik yang membatasi akses manajemen ke address-list admin.\n- Menjelaskan cara address-list diisi otomatis untuk menahan pemindai dan brute force.\n- Mematikan dan membatasi layanan router yang tidak diperlukan.\n- Mengenali pengaturan RouterOS lain yang membuka router ke jaringan yang salah.\n\n## Dari Dasar ke Praktik Kantor\n\nDi kelas MikroTik RouterOS Dasar kamu sudah memasang empat aturan input: terima `established,related`, buang `invalid`, terima LAN, buang WAN. Pola itu sudah jauh lebih baik daripada router tanpa firewall, tetapi masih punya satu kelemahan: **semua perangkat di LAN boleh membuka Winbox dan SSH ke router**. Laptop tamu yang terinfeksi, atau siswa iseng di lab, bisa mencoba menebak sandi admin.\n\nSetelah segmentasi di bab 1, pertanyaannya berubah menjadi: siapa yang **benar-benar** perlu mengelola router? Jawabannya biasanya beberapa alamat admin atau subnet manajemen saja. Pengguna biasa cukup butuh DNS, DHCP, dan ping ke router.\n\n## Address-List untuk Manajemen\n\nAddress-list adalah daftar alamat bernama. Kita buat daftar `admin`:\n\n```text\n/ip firewall address-list add list=admin address=192.168.88.10\n/ip firewall address-list add list=admin address=192.168.99.0/24\n```\n\nLalu chain input disusun ulang. Urutan di bawah ini adalah inti bab ini:\n\n```text\n/ip firewall filter\nadd chain=input action=accept connection-state=established,related\nadd chain=input action=drop connection-state=invalid\nadd chain=input action=accept protocol=tcp dst-port=22,8291 src-address-list=admin\nadd chain=input action=drop protocol=tcp dst-port=22,8291\nadd chain=input action=accept protocol=icmp\nadd chain=input action=accept in-interface=ether2\nadd chain=input action=drop\n```\n\nPenjelasan per baris:\n\n1. Balasan koneksi yang sudah ada diterima. Sesi Winbox yang sedang kamu pakai tetap hidup.\n2. Paket tidak sah dibuang.\n3. SSH (22) dan Winbox (8291) diterima **hanya** dari daftar `admin`.\n4. SSH dan Winbox dari alamat lain dibuang, termasuk dari LAN. Aturan ini harus di bawah aturan 3.\n5. ICMP diterima supaya ping dan pesan galat jaringan tetap bekerja.\n6. Sisa lalu lintas dari LAN (`ether2`) diterima, misalnya DNS dan DHCP.\n7. Semua yang lain dibuang, termasuk seluruhnya dari WAN.\n\nCoba pikirkan apa yang terjadi bila baris 4 dan 6 ditukar. Paket Winbox dari laptop biasa di LAN akan cocok dengan \"accept dari ether2\" lebih dulu, sehingga pembatasan admin tidak berguna. Firewall tetap first match.\n\nKenapa tidak cukup memakai drop terakhir saja? Karena aturan 6 menerima semua dari LAN. Pembatasan manajemen harus diletakkan **sebelum** aturan umum untuk LAN.\n\n### Peringatan Sebelum Menerapkan\n\n- Pastikan alamatmu sendiri sudah ada di daftar `admin` **sebelum** aturan 4 dibuat, atau kamu terputus.\n- Pakai **Safe Mode** saat mengubah firewall dari jarak jauh, supaya perubahan dibatalkan bila sesimu putus.\n- Di RouterOS sungguhan, aturan bisa dipindah dengan `move` atau `place-before`. Aturan baru dari `add` selalu masuk di akhir chain.\n\n## Address-List Otomatis\n\nAddress-list tidak harus diisi manual. Aksi `add-src-to-address-list` memasukkan alamat sumber paket ke daftar, dengan batas waktu `address-list-timeout`. Pola yang sering dipakai untuk menahan pemindai port dari internet:\n\n```text\n/ip firewall filter\nadd chain=input action=drop src-address-list=pemindai in-interface=ether1\nadd chain=input action=add-src-to-address-list address-list=pemindai \\\n    address-list-timeout=1d protocol=tcp dst-port=23,3389 in-interface=ether1\n```\n\nSiapa pun dari WAN yang mencoba membuka port Telnet atau RDP ke router, padahal router tidak menyediakan RDP, hampir pasti sedang memindai. Alamatnya masuk daftar `pemindai` selama sehari, dan aturan pertama membuang semua paketnya. Pola serupa bisa dipakai untuk brute force SSH dengan beberapa tahap daftar, tetapi pola itu panjang dan mudah salah. Cara yang lebih sederhana dan lebih kuat tetap sama: **jangan buka layanan manajemen ke internet sama sekali**. Untuk mengelola dari luar, pakai VPN (bab 7).\n\n## Mematikan Layanan yang Tidak Perlu\n\nFirewall adalah satu lapis; layanan yang tidak menyala adalah lapis lain. `/ip service print` menampilkan layanan manajemen bawaan:\n\n```text\n/ip service print\nFLAGS  NAME     PORT\n       telnet   23\n       ftp      21\n       www      80\n       ssh      22\nX      www-ssl  443\n       api      8728\n       winbox   8291\n       api-ssl  8729\n```\n\nKeluaran di atas berformat simulator; RouterOS sungguhan menampilkan kolom tambahan. Telnet dan HTTP mengirim sandi tanpa enkripsi. FTP jarang dibutuhkan selain untuk mengunggah berkas. API hanya perlu bila ada aplikasi yang mengelola router lewat API. Matikan yang tidak dipakai:\n\n```text\n/ip service set telnet disabled=yes\n/ip service set ftp disabled=yes\n/ip service set www disabled=yes\n/ip service set api disabled=yes\n/ip service set api-ssl disabled=yes\n/ip service set ssh address=192.168.99.0/24\n/ip service set winbox address=192.168.99.0/24\n```\n\nParameter `address=` pada layanan membatasi dari mana layanan itu boleh diakses. Ini lapis tambahan di samping firewall, bukan pengganti.\n\n## Pengaturan Lain yang Membuka Router\n\nDokumentasi MikroTik \"Securing your router\" juga menyarankan beberapa langkah berikut. Contoh di bawah memakai interface list `LAN` agar fitur hanya aktif di sisi dalam:\n\n```text\n/user add name=adminbudi group=full password=SandiPanjangUnik\n/user disable admin\n/tool mac-server set allowed-interface-list=LAN\n/tool mac-server mac-winbox set allowed-interface-list=LAN\n/ip neighbor discovery-settings set discover-interface-list=LAN\n/tool bandwidth-server set enabled=no\n/ip dns set allow-remote-requests=no\n/ip ssh set strong-crypto=yes\n```\n\n- Akun `admin` bawaan diganti dengan akun bernama per orang, lalu `admin` dinonaktifkan. Nama akun yang ditebak penyerang jadi tidak ada.\n- MAC server dan MAC-Winbox memungkinkan login lewat alamat MAC tanpa IP. Berguna saat darurat, berbahaya bila aktif di semua port.\n- Neighbor discovery mengumumkan identitas dan versi router ke port tetangga.\n- Bila router dipakai sebagai DNS resolver untuk LAN, `allow-remote-requests` harus `yes`, tetapi port 53 dari WAN wajib ditutup di firewall. Router yang menjawab DNS dari internet bisa dipakai untuk serangan amplifikasi.\n\n## Latihan di Simulator\n\nSimulator mendukung address-list, firewall filter dengan `protocol`, `dst-port`, dan `src-address-list`, serta `/ip service set`. Latihan bab ini meminta kamu menyusun chain input dengan manajemen khusus admin dan mematikan layanan berbahaya. Periksa urutannya dengan `/ip firewall filter print` sebelum klik **Periksa**.\n\n## Rangkuman\n\n- Pola input dasar masih membuka Winbox dan SSH ke seluruh LAN; batasi manajemen ke address-list `admin`.\n- Urutan: established,related, invalid, accept manajemen dari admin, drop manajemen lainnya, lalu aturan umum LAN dan drop terakhir.\n- `add-src-to-address-list` dengan `address-list-timeout` bisa menandai pemindai secara otomatis, tetapi layanan manajemen sebaiknya tidak dibuka ke internet sama sekali.\n- Matikan telnet, ftp, www, dan api bila tidak dipakai; batasi ssh dan winbox dengan `address=`.\n- Ganti akun admin bawaan, batasi MAC server dan neighbor discovery ke LAN, dan tutup DNS dari WAN.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Admin ingin Winbox hanya dari address-list admin, tetapi laptop siswa di LAN masih bisa membuka Winbox. Apa penyebabnya?",
+     "code": "0 input accept established,related\n1 input accept in-interface=ether2\n2 input accept tcp dst-port=8291 src-address-list=admin\n3 input drop   tcp dst-port=8291\n4 input drop",
+     "options": [
+      "Port Winbox adalah 8728, bukan 8291",
+      "Address-list tidak bisa dipakai di chain input, hanya di chain forward dan output saja",
+      "Aturan 1 menerima semua dari LAN sebelum pembatasan Winbox terbaca",
+      "Aturan 4 seharusnya accept agar Winbox tertutup"
+     ],
+     "answer": 2,
+     "explanation": "First match: paket Winbox dari ether2 cocok dengan aturan 1 dan langsung diterima. Pembatasan manajemen harus diletakkan di atas accept LAN."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa fungsi parameter address= pada /ip service set ssh?",
+     "code": "",
+     "options": [
+      "Menentukan alamat server SSH tujuan saat router membuka koneksi keluar ke perangkat lain",
+      "Mengaktifkan enkripsi kuat",
+      "Mengganti alamat IP router",
+      "Membatasi dari alamat mana layanan itu boleh diakses"
+     ],
+     "answer": 3,
+     "explanation": "address= membatasi sumber yang boleh memakai layanan itu. Ini lapis tambahan di samping firewall."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa akun admin bawaan sebaiknya dinonaktifkan setelah membuat akun per orang?",
+     "code": "",
+     "options": [
+      "Supaya nama akun yang selalu ditebak penyerang tidak ada lagi",
+      "Karena akun admin tidak bisa memakai Winbox",
+      "Karena RouterOS 7 hanya mengizinkan satu akun full aktif dalam waktu yang sama",
+      "Agar router bisa diakses tanpa sandi"
+     ],
+     "answer": 0,
+     "explanation": "Pemindai otomatis selalu mencoba nama admin. Akun per orang juga memberi jejak siapa melakukan apa."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Bila router dipakai sebagai DNS resolver untuk LAN, port 53 dari WAN tetap harus ditutup di firewall.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Resolver yang menjawab dari internet bisa disalahgunakan untuk serangan amplifikasi DNS."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "mikrotik",
+     "title": "Manajemen hanya dari admin",
+     "prompt": "Router kosong. `ether2` adalah LAN, `ether1` WAN. Tulis perintah RouterOS satu per baris:\n\n1. Address-list `admin` berisi `192.168.88.10`.\n2. Aturan chain `input` dengan urutan persis:\n   - accept `connection-state=established,related`\n   - drop `connection-state=invalid`\n   - accept `protocol=tcp dst-port=22,8291 src-address-list=admin`\n   - drop `protocol=tcp dst-port=22,8291`\n   - accept `in-interface=ether2`\n   - drop tanpa syarat lain\n3. Matikan layanan `telnet` dan `ftp` dengan `/ip service set`.\n\nPeriksa dengan `/ip firewall filter print` dan `/ip service print`, lalu klik **Periksa**.",
+     "starter": {
+      "code": "# 1. address-list admin\n# 2. enam aturan input, berurutan\n# 3. matikan telnet dan ftp\n"
+     },
+     "solution": {
+      "code": "/ip firewall address-list add list=admin address=192.168.88.10\n/ip firewall filter add chain=input action=accept connection-state=established,related\n/ip firewall filter add chain=input action=drop connection-state=invalid\n/ip firewall filter add chain=input action=accept protocol=tcp dst-port=22,8291 src-address-list=admin\n/ip firewall filter add chain=input action=drop protocol=tcp dst-port=22,8291\n/ip firewall filter add chain=input action=accept in-interface=ether2\n/ip firewall filter add chain=input action=drop\n/ip service set telnet disabled=yes\n/ip service set ftp disabled=yes\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "192.168.88.10 ada di address-list admin",
+       "check": "router.addressLists.some((a) => a.list === \"admin\" && a.address === \"192.168.88.10\")"
+      },
+      {
+       "name": "dua aturan pertama: established,related lalu invalid",
+       "check": "router.filter.length >= 2 && router.filter[0].action === \"accept\" && router.filter[0].connectionState === \"established,related\" && router.filter[1].action === \"drop\" && router.filter[1].connectionState === \"invalid\""
+      },
+      {
+       "name": "accept manajemen dari admin berada di atas drop manajemen",
+       "check": "(() => { const a = router.filter.findIndex((f) => f.chain === \"input\" && f.action === \"accept\" && f.protocol === \"tcp\" && f.dstPort === \"22,8291\" && f.srcAddressList === \"admin\"); const d = router.filter.findIndex((f) => f.chain === \"input\" && f.action === \"drop\" && f.protocol === \"tcp\" && f.dstPort === \"22,8291\" && f.srcAddressList === \"\"); return a >= 0 && d > a; })()"
+      },
+      {
+       "name": "drop manajemen berada di atas accept LAN",
+       "check": "(() => { const d = router.filter.findIndex((f) => f.action === \"drop\" && f.dstPort === \"22,8291\"); const l = router.filter.findIndex((f) => f.action === \"accept\" && f.inInterface === \"ether2\"); return d >= 0 && l > d; })()"
+      },
+      {
+       "name": "aturan terakhir adalah drop tanpa syarat",
+       "check": "(() => { const f = router.filter[router.filter.length - 1]; return !!f && f.chain === \"input\" && f.action === \"drop\" && !f.protocol && !f.dstPort && !f.inInterface && !f.connectionState && !f.srcAddressList && !f.srcAddress; })()"
+      },
+      {
+       "name": "telnet dan ftp dimatikan, ssh dan winbox tetap hidup",
+       "check": "router.services.find((s) => s.name === \"telnet\").disabled && router.services.find((s) => s.name === \"ftp\").disabled && !router.services.find((s) => s.name === \"ssh\").disabled && !router.services.find((s) => s.name === \"winbox\").disabled"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "acl-dan-wildcard-mask",
+   "title": "ACL dan Wildcard Mask",
+   "est_minutes": 40,
+   "slide_from": 13,
+   "slide_to": 15,
+   "body": "## Tujuan\n\n- Menjelaskan cara kerja ACL: urutan, cocok pertama, dan deny tersirat di akhir.\n- Membedakan ACL standard dan extended serta menentukan tempat memasangnya.\n- Menghitung dan membaca wildcard mask.\n- Menulis pencocok wildcard dan evaluator ACL sederhana.\n\n## Apa Itu ACL\n\n**ACL** (access control list) adalah daftar aturan `permit` atau `deny` yang dipasang pada antarmuka router atau switch layer 3. Konsepnya ada di hampir semua vendor; contoh sintaks di bab ini memakai gaya Cisco IOS karena paling banyak dipakai di buku dan ujian sertifikasi, dan karena logikanya mudah dipindah ke perangkat lain.\n\nTiga sifat ACL yang harus kamu hafal:\n\n1. **Dibaca berurutan dari atas.** Aturan pertama yang cocok menentukan hasil, sisanya tidak dibaca lagi.\n2. **Deny tersirat di akhir.** Setiap ACL diakhiri `deny` untuk semua, walau baris itu tidak terlihat di konfigurasi. ACL yang hanya berisi `deny` tanpa satu pun `permit` akan memblokir semua lalu lintas.\n3. **Dipasang per antarmuka dan per arah.** Satu antarmuka bisa punya satu ACL arah masuk (`in`) dan satu arah keluar (`out`) per protokol.\n\nACL klasik bersifat **stateless**: ia menilai paket satu per satu tanpa mengingat koneksi. Bila kamu mengizinkan klien ke server port 80 di satu arah, paket balasan dari server di arah sebaliknya harus diizinkan juga, atau ACL di arah balik tidak boleh menghalanginya. Ini perbedaan besar dengan firewall stateful di bab 2 dan 3.\n\n## Standard dan Extended\n\n| Jenis | Yang diperiksa | Nomor klasik Cisco | Pasang di |\n| --- | --- | --- | --- |\n| Standard | Alamat sumber saja | 1-99 dan 1300-1999 | Dekat **tujuan** |\n| Extended | Sumber, tujuan, protokol, port | 100-199 dan 2000-2699 | Dekat **sumber** |\n\nMengapa tempatnya berbeda? ACL standard hanya tahu sumber. Bila dipasang dekat sumber, ia akan memblokir sumber itu ke **semua** tujuan, padahal mungkin kamu hanya ingin menutup satu server. ACL extended cukup spesifik, jadi lebih baik dipasang dekat sumber agar paket yang pasti ditolak tidak sempat memakan bandwidth melintasi jaringan.\n\nContoh ACL extended: staf boleh membuka web di server 10.0.0.5, Telnet ke server itu ditolak dari mana pun, lalu lintas lain dibolehkan.\n\n```text\naccess-list 110 deny   tcp any host 10.0.0.5 eq 23\naccess-list 110 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443\naccess-list 110 permit ip any any\n!\ninterface GigabitEthernet0/1\n ip access-group 110 in\n```\n\nBaris `permit ip any any` di akhir sengaja ditulis. Tanpa itu, deny tersirat akan memblokir semua lalu lintas lain dari antarmuka tersebut.\n\n**Named ACL** memberi nama, bukan nomor, dan memudahkan penyuntingan karena setiap baris punya nomor urut:\n\n```text\nip access-list extended TAMU-KE-INTERNET\n 10 deny   ip 192.168.30.0 0.0.0.255 192.168.0.0 0.0.255.255\n 20 permit ip 192.168.30.0 0.0.0.255 any\n```\n\nACL di atas menerjemahkan satu baris matriks bab 1: tamu tidak boleh ke subnet internal 192.168.0.0/16, tetapi boleh ke mana saja yang lain (internet).\n\n## Wildcard Mask\n\nACL Cisco memakai **wildcard mask**, bukan subnet mask. Aturannya per bit:\n\n- Bit **0** artinya bit alamat di posisi itu **harus sama**.\n- Bit **1** artinya bit di posisi itu **bebas**.\n\nUntuk prefiks yang rapi, wildcard adalah kebalikan subnet mask: kurangi 255 per oktet. /24 (255.255.255.0) menjadi 0.0.0.255, /26 (255.255.255.192) menjadi 0.0.0.63, dan /22 (255.255.252.0) menjadi 0.0.3.255.\n\nDua singkatan yang sering muncul:\n\n- `host 10.0.0.5` sama dengan `10.0.0.5 0.0.0.0`: satu alamat persis.\n- `any` sama dengan `0.0.0.0 255.255.255.255`: semua alamat.\n\n### Contoh Menghitung\n\nApakah 192.168.18.77 cocok dengan `192.168.16.0 0.0.3.255`?\n\nCara memeriksa: abaikan bit yang wildcard-nya 1, lalu bandingkan sisanya. Secara rumus, alamat cocok bila `(alamat AND NOT wildcard) == (dasar AND NOT wildcard)`.\n\n```text\nwildcard        0.0.3.255     -> NOT = 255.255.252.0\n192.168.18.77  AND 255.255.252.0 = 192.168.16.0\n192.168.16.0   AND 255.255.252.0 = 192.168.16.0   -> cocok\n192.168.20.1   AND 255.255.252.0 = 192.168.20.0   -> tidak cocok\n```\n\nJadi `192.168.16.0 0.0.3.255` mencakup 192.168.16.0 sampai 192.168.19.255, sama dengan prefiks 192.168.16.0/22.\n\nWildcard juga bisa tidak bersambung, misalnya `0.0.0.254` yang mencocokkan semua alamat **genap** di sebuah /24 bila dasarnya genap. Bentuk ini jarang dipakai, tetapi menjelaskan mengapa wildcard tidak selalu bisa ditulis sebagai CIDR.\n\n## Kesalahan yang Sering Terjadi\n\n- **Lupa deny tersirat.** ACL dengan satu `deny` untuk satu alamat, tanpa `permit` di akhir, mematikan seluruh antarmuka.\n- **Urutan terbalik.** `permit ip any any` di baris pertama membuat semua `deny` di bawahnya tidak pernah dibaca.\n- **Wildcard tertukar dengan subnet mask.** Menulis `192.168.10.0 255.255.255.0` di ACL artinya hanya oktet terakhir yang harus sama, hasilnya jauh dari yang dimaksud.\n- **Arah salah.** ACL `in` memeriksa paket yang masuk ke antarmuka dari kabel; `out` memeriksa paket yang akan keluar. Bayangkan dirimu berdiri di dalam router.\n- **Mengunci diri.** Memasang ACL di antarmuka tempat kamu login dari jarak jauh tanpa mengizinkan alamatmu sendiri.\n\n## Memeriksa ACL yang Berjalan\n\nSetelah dipasang, lihat apakah aturan benar-benar terkena paket. Perintah `show access-lists` di Cisco IOS menampilkan penghitung kecocokan per baris:\n\n```text\nExtended IP access list 110\n    10 deny tcp any host 10.0.0.5 eq telnet (12 matches)\n    20 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443 (845 matches)\n    30 permit ip any any (10233 matches)\n```\n\nBaris dengan nol kecocokan selama berminggu-minggu patut dicurigai: mungkin aturannya tertutup aturan lain di atasnya, atau memang tidak dibutuhkan lagi. Saat audit, penghitung ini membantu memutuskan aturan mana yang bisa dihapus.\n\n## ACL di Switch dan Perangkat Lain\n\nSwitch layer 3 juga mendukung ACL antar-VLAN. Banyak switch managed juga punya **VLAN ACL** dan **port ACL** untuk menyaring di dalam satu VLAN. Di MikroTik, fungsi serupa dikerjakan firewall filter (stateful), dan di Linux oleh nftables. Logika urutan, cocok pertama, dan default deny tetap sama, jadi latihan bab ini berlaku untuk semuanya.\n\n## Rangkuman\n\n- ACL dibaca dari atas, cocok pertama menang, dan diakhiri deny tersirat untuk semua.\n- ACL klasik stateless: arah balik lalu lintas harus dipikirkan sendiri.\n- Standard hanya melihat sumber dan dipasang dekat tujuan; extended melihat sumber, tujuan, protokol, dan port, dipasang dekat sumber.\n- Wildcard bit 0 = harus sama, bit 1 = bebas; untuk prefiks rapi, wildcard = 255 dikurangi tiap oktet subnet mask.\n- `host` berarti wildcard 0.0.0.0, `any` berarti 255.255.255.255.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Wildcard mask untuk prefiks /26 adalah...",
+     "code": "",
+     "options": [
+      "0.0.0.127",
+      "0.0.0.63",
+      "255.255.255.192",
+      "0.0.0.64"
+     ],
+     "answer": 1,
+     "explanation": "Subnet mask /26 adalah 255.255.255.192. Wildcard = 255 - 192 = 63, jadi 0.0.0.63."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "ACL ini dipasang arah masuk di antarmuka LAN. Apa yang terjadi pada lalu lintas dari 192.168.10.20 ke internet?",
+     "code": "access-list 110 deny tcp any host 10.0.0.5 eq 23",
+     "options": [
+      "Ditolak hanya bila tujuannya port 23",
+      "Diizinkan karena hanya Telnet ke 10.0.0.5 yang ditolak",
+      "Ditolak oleh deny tersirat di akhir ACL",
+      "Diizinkan karena ACL extended hanya memeriksa TCP"
+     ],
+     "answer": 2,
+     "explanation": "Tidak ada baris permit, jadi semua yang tidak cocok baris pertama jatuh ke deny tersirat. Perlu permit ip any any di akhir."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Di mana ACL standard sebaiknya dipasang?",
+     "code": "",
+     "options": [
+      "Di semua antarmuka sekaligus",
+      "Hanya di switch layer 2",
+      "Dekat sumber, agar paket ditolak sedini mungkin",
+      "Dekat tujuan, karena ia hanya melihat alamat sumber"
+     ],
+     "answer": 3,
+     "explanation": "ACL standard hanya tahu sumber. Bila dipasang dekat sumber, sumber itu terblokir ke semua tujuan."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "ACL klasik bersifat stateful sehingga balasan otomatis diizinkan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "ACL klasik stateless. Arah balik lalu lintas harus dipikirkan sendiri."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Pencocok wildcard dan ACL standard",
+     "prompt": "1. `cocokWildcard(ip, dasar, wildcard)`: `true` bila `ip` cocok dengan pasangan `dasar` dan `wildcard` gaya ACL. Bit wildcard 0 berarti harus sama, bit 1 berarti bebas. Bandingkan per oktet: `(ip AND NOT w) === (dasar AND NOT w)`.\n2. `evaluasiAcl(acl, ip)`: `acl` adalah array `{ aksi, sumber }` dengan `aksi` `\"permit\"` atau `\"deny\"`. `sumber` bisa `\"any\"`, `\"host A.B.C.D\"`, atau `\"A.B.C.D W.X.Y.Z\"` (alamat dan wildcard). Kembalikan `aksi` aturan pertama yang cocok, atau `\"deny\"` bila tidak ada (deny tersirat).",
+     "starter": {
+      "code": "function cocokWildcard(ip, dasar, wildcard) {\n  // TODO: bandingkan per oktet dengan mengabaikan bit wildcard 1\n  return ip === dasar;\n}\n\nfunction evaluasiAcl(acl, ip) {\n  // TODO: any, host, alamat+wildcard; aturan pertama yang cocok; deny tersirat\n  return \"permit\";\n}\n"
+     },
+     "solution": {
+      "code": "function cocokWildcard(ip, dasar, wildcard) {\n  const a = ip.split(\".\").map(Number);\n  const b = dasar.split(\".\").map(Number);\n  const w = wildcard.split(\".\").map(Number);\n  return a.every((o, i) => (o & ~w[i] & 255) === (b[i] & ~w[i] & 255));\n}\n\nfunction evaluasiAcl(acl, ip) {\n  for (const r of acl) {\n    const s = r.sumber.trim().split(/\\s+/);\n    let cocok;\n    if (s[0] === \"any\") cocok = true;\n    else if (s[0] === \"host\") cocok = ip === s[1];\n    else cocok = cocokWildcard(ip, s[0], s[1]);\n    if (cocok) return r.aksi;\n  }\n  return \"deny\";\n}\n"
+     },
+     "setup": "const ACL10 = [\n  { aksi: 'deny', sumber: 'host 192.168.10.66' },\n  { aksi: 'permit', sumber: '192.168.10.0 0.0.0.255' },\n  { aksi: 'permit', sumber: '192.168.16.0 0.0.3.255' }\n];",
+     "tests": [
+      {
+       "name": "wildcard 0.0.3.255 mencakup 192.168.16.0 sampai 192.168.19.255",
+       "check": "cocokWildcard('192.168.18.77', '192.168.16.0', '0.0.3.255') && cocokWildcard('192.168.19.255', '192.168.16.0', '0.0.3.255') && !cocokWildcard('192.168.20.1', '192.168.16.0', '0.0.3.255')"
+      },
+      {
+       "name": "wildcard 0.0.0.0 berarti satu alamat persis",
+       "check": "cocokWildcard('10.0.0.5', '10.0.0.5', '0.0.0.0') && !cocokWildcard('10.0.0.6', '10.0.0.5', '0.0.0.0')"
+      },
+      {
+       "name": "wildcard tidak bersambung 0.0.0.254 hanya alamat genap",
+       "check": "cocokWildcard('192.168.1.8', '192.168.1.0', '0.0.0.254') && !cocokWildcard('192.168.1.9', '192.168.1.0', '0.0.0.254')"
+      },
+      {
+       "name": "host yang di-deny lebih dulu ditolak walau subnetnya diizinkan",
+       "check": "evaluasiAcl(ACL10, '192.168.10.66') === 'deny' && evaluasiAcl(ACL10, '192.168.10.67') === 'permit'"
+      },
+      {
+       "name": "alamat di luar semua aturan kena deny tersirat",
+       "check": "evaluasiAcl(ACL10, '192.168.17.4') === 'permit' && evaluasiAcl(ACL10, '172.16.0.1') === 'deny' && evaluasiAcl([], '10.0.0.1') === 'deny'"
+      },
+      {
+       "name": "permit any di atas membuat deny di bawahnya tidak terbaca",
+       "check": "evaluasiAcl([{ aksi: 'permit', sumber: 'any' }, { aksi: 'deny', sumber: 'host 10.0.0.9' }], '10.0.0.9') === 'permit'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "keamanan-layer-2",
+   "title": "Keamanan Layer 2",
+   "est_minutes": 45,
+   "slide_from": 16,
+   "slide_to": 19,
+   "body": "## Tujuan\n\n- Menjelaskan serangan MAC flooding dan cara port security menahannya.\n- Menjelaskan DHCP snooping, port trusted dan untrusted, serta tabel binding.\n- Menjelaskan ARP spoofing dan cara Dynamic ARP Inspection menangkalnya.\n- Menjelaskan VLAN hopping (switch spoofing dan double tagging) serta fungsi BPDU guard.\n\n## Kenapa Layer 2 Perlu Diamankan\n\nFirewall dan ACL bekerja di layer 3 ke atas. Perangkat dalam satu VLAN saling berbicara langsung lewat switch tanpa melewati firewall. Protokol layer 2 seperti ARP, DHCP, dan STP dirancang untuk jaringan yang saling percaya, jadi hampir tidak punya autentikasi. Siapa pun yang bisa mencolokkan kabel ke port dinding, atau tersambung ke Wi-Fi yang di-bridge ke LAN, bisa menyalahgunakannya.\n\nSemua fitur di bab ini ada di **switch managed**. Namanya berbeda per vendor, jadi bab ini membahas konsepnya dan memberi satu contoh sintaks gaya Cisco IOS di akhir. Switch unmanaged murah tidak punya fitur ini sama sekali, dan itu salah satu alasan jaringan kantor sebaiknya memakai switch managed.\n\n## MAC Flooding dan Port Security\n\nSwitch menyimpan tabel MAC (alamat MAC dan port tempat ia terlihat) agar bisa meneruskan frame hanya ke port tujuan. Tabel ini terbatas. Pada serangan **MAC flooding**, sebuah perangkat mengirim ribuan frame dengan MAC sumber palsu yang berbeda-beda sampai tabel penuh. Switch yang tabelnya penuh tidak bisa mempelajari alamat baru, sehingga frame ke alamat yang tidak dikenal dibanjirkan ke semua port di VLAN itu, seperti hub. Penyerang pun bisa menyadap lalu lintas yang seharusnya tidak ia lihat.\n\n**Port security** membatasi jumlah MAC yang boleh dipelajari di satu port, misalnya 1 untuk port meja yang hanya dipakai satu PC, atau 2 bila ada telepon IP dan PC di port yang sama. Saat batas dilanggar, switch bertindak sesuai mode pelanggaran:\n\n| Mode | Frame dari MAC berlebih | Catat dan beri peringatan | Port |\n| --- | --- | --- | --- |\n| protect | Dibuang | Tidak | Tetap hidup |\n| restrict | Dibuang | Ya | Tetap hidup |\n| shutdown | Dibuang | Ya | Dimatikan (err-disabled) |\n\nPort yang tidak dipakai sebaiknya dimatikan dan dimasukkan ke VLAN kosong yang tidak dipakai siapa pun. Port yang mati tidak bisa disalahgunakan.\n\n## DHCP Snooping\n\nKlien DHCP menerima tawaran dari server mana pun yang menjawab paling cepat. **Rogue DHCP server**, entah router rumah yang dicolok karyawan atau perangkat penyerang, bisa membagikan gateway dan DNS palsu. Semua lalu lintas korban lalu lewat perangkat itu.\n\n**DHCP snooping** membagi port menjadi dua jenis:\n\n- **Trusted**: port menuju server DHCP resmi atau uplink ke switch/router lain. Pesan server DHCP (OFFER, ACK) boleh lewat.\n- **Untrusted**: port pengguna. Pesan server DHCP yang datang dari port ini dibuang. Klien tetap boleh mengirim DISCOVER dan REQUEST.\n\nSambil menyaring, switch mencatat setiap sewa yang berhasil ke **tabel binding** DHCP snooping: MAC, IP, VLAN, port, dan masa sewa. Tabel ini menjadi dasar fitur berikutnya.\n\nDi MikroTik, bridge juga punya fitur DHCP snooping: diaktifkan di bridge, lalu port menuju server resmi ditandai trusted.\n\n## ARP Spoofing dan Dynamic ARP Inspection\n\nARP menerjemahkan alamat IP menjadi MAC. Masalahnya, ARP tidak punya autentikasi, dan banyak perangkat menerima balasan ARP walau tidak bertanya. Pada **ARP spoofing** (ARP poisoning), penyerang terus mengirim balasan ARP palsu: \"192.168.10.1 ada di MAC milikku\". Tabel ARP korban jadi mengarahkan gateway ke penyerang, dan penyerang menjadi **man in the middle** yang bisa membaca atau mengubah lalu lintas yang tidak terenkripsi.\n\nTanda-tandanya di tabel ARP sebuah klien:\n\n```text\nAlamat IP        Alamat MAC\n192.168.10.1     aa:bb:cc:00:00:66   <- gateway\n192.168.10.66    aa:bb:cc:00:00:66   <- laptop penyerang\n192.168.10.20    3c:52:82:11:22:33\n```\n\nDua alamat IP berbeda menunjuk satu MAC yang sama, dan salah satunya gateway. Atau, MAC gateway berubah dibanding catatan sebelumnya padahal routernya tidak diganti. Latihan bab ini membuatmu menulis pendeteksi untuk dua pola ini.\n\n**Dynamic ARP Inspection (DAI)** menahan serangan ini di switch. Pada port untrusted, setiap paket ARP diperiksa: apakah pasangan IP dan MAC-nya sesuai tabel binding DHCP snooping? Bila tidak, paket dibuang. Perangkat dengan IP statis, misalnya server dan printer, tidak ada di tabel binding, jadi perlu dibuatkan entri statis atau ACL ARP agar tidak ikut terblokir. Itulah sebabnya DAI hampir selalu dinyalakan bersama DHCP snooping.\n\nDi sisi lalu lintas, perlindungan terbaik tetap enkripsi: HTTPS, SSH, dan VPN membuat penyadap di tengah tidak bisa membaca isinya.\n\n## VLAN Hopping\n\nVLAN hopping adalah upaya menjangkau VLAN lain tanpa melewati router. Ada dua cara yang dikenal.\n\n**Switch spoofing.** Beberapa switch mendukung negosiasi trunk otomatis (pada Cisco disebut DTP). Bila port pengguna dibiarkan dalam mode negosiasi, perangkat penyerang bisa berpura-pura menjadi switch dan membuat port itu menjadi trunk, sehingga ia menerima semua VLAN. Penangkalnya: set port pengguna secara tegas sebagai access port dan matikan negosiasi trunk.\n\n**Double tagging.** Penyerang yang berada di **native VLAN** trunk mengirim frame dengan dua tag 802.1Q. Switch pertama melepas tag luar (karena itu native VLAN, dikirim tanpa tag di trunk) dan meneruskan frame yang masih membawa tag dalam. Switch kedua membaca tag dalam dan mengirimkan frame ke VLAN korban. Serangan ini hanya satu arah, karena balasan tidak bisa kembali dengan cara yang sama, tetapi cukup untuk mengirim paket serangan. Penangkalnya: jangan menaruh pengguna di native VLAN, ganti native VLAN ke VLAN yang tidak dipakai, atau tag native VLAN di trunk.\n\n## BPDU Guard\n\nSTP mencegah loop dengan saling bertukar **BPDU** antar switch. Port yang menghadap PC tidak seharusnya menerima BPDU. Bila sebuah perangkat di port akses mulai mengirim BPDU, entah switch yang dicolok sembarangan atau penyerang yang ingin menjadi root bridge, topologi bisa berubah dan lalu lintas mengalir lewat perangkat itu.\n\n**BPDU guard** mematikan port akses begitu menerima BPDU. Fitur ini biasanya dipasang di port yang juga diberi **PortFast** (port akses yang langsung forwarding tanpa menunggu tahap STP). Fitur serupa, **root guard**, dipasang di port yang tidak boleh menjadi jalan menuju root bridge.\n\n## Contoh Sintaks Cisco IOS\n\n```text\nip dhcp snooping\nip dhcp snooping vlan 10\nip arp inspection vlan 10\n!\ninterface GigabitEthernet0/1\n description uplink ke router\n ip dhcp snooping trust\n ip arp inspection trust\n!\ninterface GigabitEthernet0/5\n switchport mode access\n switchport access vlan 10\n switchport nonegotiate\n switchport port-security\n switchport port-security maximum 2\n switchport port-security violation restrict\n spanning-tree portfast\n spanning-tree bpduguard enable\n```\n\nPort uplink ditandai trusted untuk DHCP snooping dan DAI. Port pengguna dibuat access port tanpa negosiasi trunk, dibatasi dua MAC, dan dilindungi BPDU guard.\n\n## Rangkuman\n\n- Protokol layer 2 hampir tanpa autentikasi, dan lalu lintas di dalam satu VLAN tidak melewati firewall.\n- Port security membatasi jumlah MAC per port untuk menahan MAC flooding; mode pelanggaran protect, restrict, atau shutdown.\n- DHCP snooping membuang tawaran DHCP dari port untrusted dan membangun tabel binding.\n- DAI memeriksa ARP di port untrusted terhadap tabel binding untuk menahan ARP spoofing.\n- VLAN hopping ditangkal dengan access port tegas tanpa negosiasi trunk dan native VLAN yang tidak dipakai pengguna.\n- BPDU guard mematikan port akses yang menerima BPDU.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fitur mana yang membuang tawaran DHCP dari port pengguna sehingga rogue DHCP server tidak bisa membagi gateway palsu?",
+     "code": "",
+     "options": [
+      "DHCP snooping",
+      "Port security",
+      "Native VLAN",
+      "BPDU guard"
+     ],
+     "answer": 0,
+     "explanation": "DHCP snooping membuang pesan server DHCP dari port untrusted dan membangun tabel binding."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dynamic ARP Inspection memeriksa paket ARP di port untrusted terhadap...",
+     "code": "",
+     "options": [
+      "Tabel routing router",
+      "Tabel binding DHCP snooping",
+      "Daftar MAC port security",
+      "Daftar BPDU yang diterima"
+     ],
+     "answer": 1,
+     "explanation": "DAI mencocokkan pasangan IP dan MAC dalam ARP dengan tabel binding yang dibangun DHCP snooping."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Serangan double tagging memanfaatkan native VLAN pada trunk dan umumnya hanya bekerja satu arah.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Switch pertama melepas tag native, switch kedua membaca tag dalam. Balasan tidak bisa kembali dengan cara yang sama."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Port akses tiba-tiba menerima BPDU karena seseorang mencolok switch kecil. Fitur apa yang mematikan port itu?",
+     "code": "",
+     "options": [
+      "DHCP snooping",
+      "Dynamic ARP Inspection",
+      "BPDU guard",
+      "Port security mode protect"
+     ],
+     "answer": 2,
+     "explanation": "BPDU guard mematikan port akses (biasanya PortFast) begitu menerima BPDU."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Pendeteksi ARP spoofing",
+     "prompt": "Tulis `periksa_arp(tabel, ip_gateway, mac_gateway)`.\n\n- `tabel` adalah list pasangan `(ip, mac)` dari tabel ARP sebuah klien. Huruf MAC bisa besar atau kecil, jadi ubah ke huruf kecil sebelum membandingkan.\n- Kembalikan dict dengan dua kunci:\n  - `\"mac_ganda\"`: dict `{mac: [ip, ...]}` hanya untuk MAC yang dipakai **lebih dari satu** IP. Urutan IP mengikuti urutan di tabel.\n  - `\"gateway_palsu\"`: `True` bila `ip_gateway` ada di tabel dengan MAC yang berbeda dari `mac_gateway` (catatan MAC gateway yang asli), selain itu `False`.",
+     "starter": {
+      "code": "def periksa_arp(tabel, ip_gateway, mac_gateway):\n    # TODO: kelompokkan IP per MAC, cek MAC gateway\n    return {\"mac_ganda\": {}, \"gateway_palsu\": False}\n"
+     },
+     "solution": {
+      "code": "def periksa_arp(tabel, ip_gateway, mac_gateway):\n    per_mac = {}\n    palsu = False\n    for ip, mac in tabel:\n        mac = mac.lower()\n        per_mac.setdefault(mac, []).append(ip)\n        if ip == ip_gateway and mac != mac_gateway.lower():\n            palsu = True\n    ganda = {m: ips for m, ips in per_mac.items() if len(ips) > 1}\n    return {\"mac_ganda\": ganda, \"gateway_palsu\": palsu}\n"
+     },
+     "setup": "NORMAL = [('192.168.10.1', 'd4:ca:6d:01:02:03'), ('192.168.10.20', '3c:52:82:11:22:33'), ('192.168.10.21', '3c:52:82:44:55:66')]\nSERANG = [('192.168.10.1', 'AA:BB:CC:00:00:66'), ('192.168.10.66', 'aa:bb:cc:00:00:66'), ('192.168.10.20', '3c:52:82:11:22:33')]",
+     "tests": [
+      {
+       "name": "tabel normal tidak menghasilkan temuan",
+       "check": "periksa_arp(NORMAL, '192.168.10.1', 'd4:ca:6d:01:02:03') == {'mac_ganda': {}, 'gateway_palsu': False}"
+      },
+      {
+       "name": "MAC penyerang dipakai dua IP, huruf besar disamakan",
+       "check": "periksa_arp(SERANG, '192.168.10.1', 'd4:ca:6d:01:02:03')['mac_ganda'] == {'aa:bb:cc:00:00:66': ['192.168.10.1', '192.168.10.66']}"
+      },
+      {
+       "name": "MAC gateway berubah terdeteksi",
+       "check": "periksa_arp(SERANG, '192.168.10.1', 'd4:ca:6d:01:02:03')['gateway_palsu'] == True"
+      },
+      {
+       "name": "catatan MAC gateway dengan huruf besar tetap dianggap sama",
+       "check": "periksa_arp(NORMAL, '192.168.10.1', 'D4:CA:6D:01:02:03')['gateway_palsu'] == False"
+      },
+      {
+       "name": "gateway yang belum ada di tabel tidak dianggap palsu",
+       "check": "periksa_arp([('192.168.10.20', '3c:52:82:11:22:33')], '192.168.10.1', 'd4:ca:6d:01:02:03') == {'mac_ganda': {}, 'gateway_palsu': False}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "8021x-dan-radius",
+   "title": "802.1X dan RADIUS",
+   "est_minutes": 35,
+   "slide_from": 20,
+   "slide_to": 22,
+   "body": "## Tujuan\n\n- Menjelaskan peran supplicant, authenticator, dan authentication server pada 802.1X.\n- Menjelaskan RADIUS, port-nya, shared secret, dan metode EAP yang umum.\n- Membandingkan WPA2/WPA3-Personal dengan WPA2/WPA3-Enterprise.\n- Mengenal langkah dasar FreeRADIUS untuk lab.\n\n## Masalah: Siapa yang Tersambung?\n\nPort security di bab 5 membatasi **berapa** perangkat di satu port, tetapi tidak tahu **siapa** pemakainya. Sandi Wi-Fi bersama juga punya masalah serupa: begitu satu orang tahu sandinya, semua perangkat yang ia beri tahu ikut masuk, dan ketika seorang pegawai keluar, sandi Wi-Fi harus diganti di semua perangkat.\n\n**IEEE 802.1X** menjawab masalah itu dengan **kontrol akses berbasis port**. Port switch atau koneksi Wi-Fi tidak meneruskan lalu lintas biasa sebelum perangkat membuktikan identitasnya. Bukti itu diperiksa server terpusat, sehingga setiap orang punya akun sendiri.\n\n## Tiga Peran\n\n| Peran | Contoh | Tugas |\n| --- | --- | --- |\n| Supplicant | Laptop, ponsel, PC | Meminta akses dan mengirim kredensial |\n| Authenticator | Switch managed, access point | Menjaga port, meneruskan percakapan autentikasi |\n| Authentication server | Server RADIUS, misalnya FreeRADIUS | Memeriksa kredensial dan memutuskan |\n\nAlurnya:\n\n1. Laptop tersambung ke port. Port dalam keadaan **tidak terotorisasi**: hanya frame **EAPOL** (EAP over LAN) yang boleh lewat.\n2. Switch meminta identitas. Laptop menjawab lewat EAPOL.\n3. Switch membungkus percakapan EAP itu ke dalam paket **RADIUS** dan meneruskannya ke server. Switch tidak perlu memahami isi EAP, ia hanya perantara.\n4. Server dan laptop menjalankan metode EAP yang disepakati sampai selesai.\n5. Server menjawab **Access-Accept** atau **Access-Reject**. Bila diterima, switch membuka port.\n\nSatu hal penting: authenticator tidak memeriksa sandi. Keputusan ada di server, jadi akun dikelola di satu tempat untuk semua switch dan AP.\n\n## RADIUS\n\n**RADIUS** (Remote Authentication Dial-In User Service) adalah protokol antara authenticator dan server. Ia berjalan di atas **UDP port 1812** untuk autentikasi (RFC 2865) dan **1813** untuk accounting (RFC 2866), yaitu catatan kapan sesi mulai, berakhir, dan berapa data yang dipakai.\n\nSetiap authenticator didaftarkan di server sebagai **client** RADIUS dengan **shared secret**, kata rahasia yang sama di kedua sisi. Secret ini dipakai untuk melindungi atribut sensitif dan memastikan paket benar-benar dari client terdaftar. Pakai secret yang panjang dan berbeda per perangkat, jangan contoh dari tutorial.\n\nRADIUS juga bisa mengirim **atribut** dalam Access-Accept. Yang paling berguna bagi teknisi jaringan adalah **VLAN dinamis**: server memberi tahu switch untuk menaruh port ke VLAN tertentu sesuai kelompok pengguna (RFC 3580 menjelaskan atribut Tunnel-Type, Tunnel-Medium-Type, dan Tunnel-Private-Group-ID untuk ini). Guru masuk VLAN staf, siswa masuk VLAN siswa, walau mereka mencolok ke port dinding yang sama. Ini contoh nyata segmentasi berbasis identitas yang dibahas di bab 1.\n\n## Metode EAP\n\nEAP adalah kerangka; metode yang dipakai menentukan seberapa aman autentikasinya.\n\n| Metode | Bukti dari klien | Catatan |\n| --- | --- | --- |\n| EAP-TLS | Sertifikat klien | Paling kuat, tanpa sandi; perlu mengelola sertifikat per perangkat |\n| PEAP (umumnya dengan MSCHAPv2) | Nama dan sandi di dalam terowongan TLS | Paling umum di sekolah dan kantor |\n| EAP-TTLS | Nama dan sandi di dalam terowongan TLS | Mirip PEAP, didukung banyak sistem |\n\nPada PEAP dan EAP-TTLS, server punya sertifikat. Klien **wajib** dikonfigurasi untuk memeriksa sertifikat server itu. Bila klien menerima sertifikat apa saja, penyerang bisa memasang AP palsu dengan nama jaringan yang sama, menerima login, dan menangkap kredensial. Kesalahan ini sangat sering terjadi karena pengguna terbiasa menekan \"Percayai\" saat ada peringatan sertifikat.\n\nUntuk perangkat yang tidak punya supplicant, seperti printer lama, banyak switch menyediakan **MAC Authentication Bypass (MAB)**: alamat MAC dipakai sebagai identitas. MAC mudah dipalsukan, jadi taruh perangkat MAB di VLAN dengan hak sekecil mungkin.\n\n## WPA2/WPA3-Personal vs Enterprise\n\n| | Personal | Enterprise |\n| --- | --- | --- |\n| Kredensial | Satu sandi bersama (PSK/SAE) | Akun per orang atau sertifikat per perangkat |\n| Server | Tidak perlu | RADIUS |\n| Pegawai keluar | Ganti sandi di semua perangkat | Nonaktifkan satu akun |\n| Jejak | Tidak tahu siapa memakai apa | Log per pengguna |\n\nWPA2-Enterprise dan WPA3-Enterprise memakai 802.1X yang sama; Wi-Fi hanya menggantikan port kabel. WPA3-Enterprise juga punya mode keamanan 192-bit untuk lingkungan yang menuntut kriptografi lebih kuat. Detail enkripsi Wi-Fi dan perbedaan WPA2 dengan WPA3 dibahas di kelas Jaringan Nirkabel.\n\n## FreeRADIUS untuk Lab\n\n**FreeRADIUS** adalah server RADIUS open source yang paling banyak dipakai. Di Debian dan Ubuntu, paketnya bernama `freeradius` dan konfigurasinya di `/etc/freeradius/`; di distro lain programnya bernama `radiusd` dan konfigurasinya di `/etc/raddb/`. Langkah lab paling sederhana:\n\n1. Tambah client (switch atau AP lab) di `clients.conf`:\n\n```text\nclient switch-lab {\n    ipaddr = 192.168.99.2\n    secret = GantiDenganSecretPanjang\n}\n```\n\n2. Tambah pengguna uji di berkas `users` (pada FreeRADIUS 3 lokasinya `mods-config/files/authorize`):\n\n```text\nsiswa1  Cleartext-Password := \"Rahasia123\"\n```\n\n3. Jalankan server dalam mode debug di satu terminal: `freeradius -X` (Debian/Ubuntu) atau `radiusd -X`. Mode ini menampilkan setiap langkah keputusan, sangat membantu saat ada yang salah.\n4. Uji dari terminal lain di server yang sama dengan `radtest`, memakai client bawaan `localhost` yang secret contohnya `testing123`:\n\n```text\nradtest siswa1 Rahasia123 127.0.0.1 0 testing123\n```\n\nBila benar, kamu melihat `Access-Accept`. Bila ditolak, baca keluaran mode debug untuk mengetahui alasannya. Sandi teks jelas di berkas `users` hanya untuk lab; di produksi, akun biasanya diambil dari direktori seperti LDAP atau Active Directory.\n\n## Rangkuman\n\n- 802.1X mengunci port sampai perangkat terautentikasi; sebelum itu hanya EAPOL yang lewat.\n- Supplicant meminta akses, authenticator (switch/AP) meneruskan, authentication server (RADIUS) memutuskan.\n- RADIUS memakai UDP 1812 untuk autentikasi dan 1813 untuk accounting, dengan shared secret per client.\n- EAP-TLS memakai sertifikat klien; PEAP dan EAP-TTLS memakai sandi dalam terowongan TLS dan klien wajib memeriksa sertifikat server.\n- Enterprise memberi akun per orang dan bisa menaruh pengguna ke VLAN dinamis; Personal memakai satu sandi bersama.\n- FreeRADIUS: daftarkan client di `clients.conf`, pengguna di `users`, jalankan `-X`, uji dengan `radtest`.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada 802.1X, switch atau access point berperan sebagai...",
+     "code": "",
+     "options": [
+      "Authentication server",
+      "Certificate authority",
+      "Supplicant",
+      "Authenticator"
+     ],
+     "answer": 3,
+     "explanation": "Switch atau AP menjaga port dan meneruskan percakapan EAP ke server RADIUS, jadi perannya authenticator."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Port UDP bawaan RADIUS untuk autentikasi adalah...",
+     "code": "",
+     "options": [
+      "1812",
+      "1813",
+      "1194",
+      "51820"
+     ],
+     "answer": 0,
+     "explanation": "RADIUS memakai UDP 1812 untuk autentikasi dan 1813 untuk accounting."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Pada PEAP, klien boleh menerima sertifikat server apa saja karena sandi sudah dilindungi TLS.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Klien wajib memeriksa sertifikat server. Tanpa itu, AP palsu bisa membuat terowongan TLS sendiri dan menangkap kredensial."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa keuntungan WPA2/WPA3-Enterprise dibanding Personal saat seorang pegawai keluar?",
+     "code": "",
+     "options": [
+      "Sandi Wi-Fi bersama cukup diganti sekali",
+      "Cukup menonaktifkan akun pegawai itu di server",
+      "AP otomatis memblokir laptopnya",
+      "Tidak ada perbedaan"
+     ],
+     "answer": 1,
+     "explanation": "Enterprise memakai akun per orang. Menonaktifkan satu akun tidak mengganggu pengguna lain."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "vpn-ipsec-wireguard-openvpn",
+   "title": "VPN: IPsec, WireGuard, dan OpenVPN",
+   "est_minutes": 50,
+   "slide_from": 23,
+   "slide_to": 26,
+   "body": "## Tujuan\n\n- Membedakan VPN site-to-site dan remote access, serta full tunnel dan split tunnel.\n- Menjelaskan IPsec dengan IKEv2: SA, pertukaran awal, ESP, mode tunnel dan transport, NAT traversal.\n- Menyusun konfigurasi WireGuard di Linux dan RouterOS 7, termasuk makna AllowedIPs.\n- Mengenal OpenVPN dan memilih jenis VPN yang sesuai.\n\n## Dua Bentuk VPN\n\nDi kelas MikroTik RouterOS Dasar kamu sudah mengenal PPTP dan SSTP, dan sudah tahu bahwa PPTP tidak layak lagi. Bab ini membahas tiga VPN yang dipakai di jaringan modern: IPsec, WireGuard, dan OpenVPN.\n\nDari sisi desain, ada dua bentuk:\n\n- **Site-to-site**: dua router atau gateway menyambungkan dua jaringan, misalnya kantor pusat 192.168.10.0/24 dan cabang 192.168.20.0/24. Pengguna tidak memasang apa pun; router yang mengurus terowongan.\n- **Remote access**: satu perangkat (laptop pegawai) tersambung ke jaringan kantor dari mana saja.\n\nUntuk remote access ada pilihan rute:\n\n- **Full tunnel**: semua lalu lintas klien lewat VPN, termasuk internet. Kantor bisa menyaring semuanya, tetapi bandwidth kantor terpakai.\n- **Split tunnel**: hanya subnet kantor yang lewat VPN, internet langsung dari koneksi klien.\n\nIngat dari bab 3: cara aman mengelola router dari luar adalah lewat VPN, bukan membuka Winbox atau SSH ke internet.\n\n## IPsec dan IKEv2\n\n**IPsec** adalah kumpulan protokol yang melindungi paket IP. Ada dua bagian yang perlu dipisahkan di kepala:\n\n1. **IKE** (Internet Key Exchange) merundingkan algoritma, mengautentikasi kedua pihak, dan membuat kunci. Versi yang dipakai sekarang adalah **IKEv2**, didefinisikan di RFC 7296.\n2. **ESP** (Encapsulating Security Payload) membawa data yang dienkripsi dan dijaga keutuhannya. Ada juga **AH** yang hanya menjaga keutuhan tanpa enkripsi; AH jarang dipakai dan tidak cocok dengan NAT karena ikut melindungi header IP yang diubah NAT.\n\nHasil perundingan disebut **SA** (security association). IKEv2 membuat satu **IKE SA** untuk melindungi percakapan IKE itu sendiri, lalu **Child SA** untuk ESP yang membawa data.\n\nPertukaran awal IKEv2 pada kasus umum hanya empat pesan:\n\n| Pertukaran | Isi |\n| --- | --- |\n| IKE_SA_INIT (2 pesan) | Merundingkan algoritma dan bertukar nilai Diffie-Hellman serta nonce |\n| IKE_AUTH (2 pesan) | Membuktikan identitas (sertifikat atau pre-shared key) dan membuat Child SA pertama |\n\nPertukaran berikutnya adalah **CREATE_CHILD_SA** (membuat Child SA tambahan atau memperbarui kunci) dan **INFORMATIONAL** (menghapus SA, melaporkan galat, memeriksa apakah pihak lain masih hidup).\n\nIKE berjalan di **UDP 500**. Bila ada NAT di antara kedua pihak, komunikasi pindah ke **UDP 4500** dan ESP ikut dibungkus UDP (NAT traversal), karena ESP sendiri adalah protokol IP nomor 50 tanpa port yang bisa diterjemahkan NAT. Jadi firewall di depan gateway IPsec perlu membuka UDP 500, UDP 4500, dan protokol ESP.\n\n### Mode Tunnel dan Transport\n\n- **Mode tunnel**: seluruh paket IP asli dibungkus dan diberi header IP baru milik gateway. Dipakai untuk site-to-site dan hampir semua remote access.\n- **Mode transport**: hanya isi paket yang dilindungi, header IP asli tetap. Dipakai untuk melindungi komunikasi langsung antara dua host.\n\nKelebihan IPsec: standar terbuka, didukung hampir semua router, firewall, dan sistem operasi, sehingga cocok untuk menyambungkan perangkat beda vendor. Kekurangannya: banyak pilihan algoritma dan parameter yang harus sama persis di kedua sisi, sehingga konfigurasi mudah salah.\n\n## WireGuard\n\n**WireGuard** adalah VPN yang sengaja dibuat kecil dan sederhana. Ia berjalan di atas UDP dan memakai kumpulan kriptografi tetap, antara lain Curve25519, ChaCha20, dan Poly1305, sehingga tidak ada algoritma yang perlu dirundingkan.\n\nSetiap pihak (**peer**) punya pasangan kunci. Kunci privat disimpan sendiri, kunci publik diberikan ke peer lain:\n\n```text\numask 077\nwg genkey | tee privatekey | wg pubkey > publickey\n```\n\nKonfigurasi klien remote access di Linux, misalnya `/etc/wireguard/wg0.conf`:\n\n```text\n[Interface]\nPrivateKey = <isi privatekey klien>\nAddress = 10.8.0.2/32\n\n[Peer]\nPublicKey = <isi publickey server>\nEndpoint = vpn.contoh.id:51820\nAllowedIPs = 10.8.0.0/24, 192.168.10.0/24\nPersistentKeepalive = 25\n```\n\nNyalakan dengan `wg-quick up wg0`, matikan dengan `wg-quick down wg0`, dan lihat status dengan `wg show`. Port 51820 adalah port yang lazim dipakai dalam contoh; bila `ListenPort` tidak diisi, port dipilih acak saat antarmuka dinyalakan. Klien biasanya tidak perlu `ListenPort` karena ia yang memulai koneksi.\n\n### AllowedIPs: Cryptokey Routing\n\n`AllowedIPs` adalah bagian WireGuard yang paling sering disalahpahami. Ia punya dua fungsi sekaligus:\n\n- **Saat mengirim**, ia bertindak seperti tabel rute: paket ke 192.168.10.5 dikirim ke peer yang AllowedIPs-nya mencakup 192.168.10.5, dienkripsi dengan kunci peer itu.\n- **Saat menerima**, ia bertindak seperti daftar izin: paket yang didekripsi dari sebuah peer hanya diterima bila alamat sumbernya ada di AllowedIPs peer tersebut.\n\nWireGuard menyebut pasangan kunci publik dan AllowedIPs ini sebagai **cryptokey routing**. Akibatnya untuk konfigurasi:\n\n- Di server dengan banyak klien, setiap peer klien diberi AllowedIPs `/32` miliknya sendiri, misalnya `10.8.0.2/32` dan `10.8.0.3/32`.\n- Satu prefiks yang persis sama tidak bisa dimiliki dua peer di antarmuka yang sama. Bila dua peer menulis prefiks yang sama, hanya satu yang benar-benar memilikinya dan peer lain berhenti menerima lalu lintas untuk prefiks itu.\n- Prefiks yang tumpang tindih tetapi berbeda panjang, misalnya `10.8.0.0/24` dan `10.8.0.5/32`, diputuskan dengan prefiks terpanjang, seperti tabel rute biasa.\n- `AllowedIPs = 0.0.0.0/0` di klien berarti full tunnel. Di sisi server, jangan pernah memberi satu klien `0.0.0.0/0`, karena semua lalu lintas balasan akan dikirim ke klien itu.\n\n`PersistentKeepalive = 25` membuat klien mengirim paket kecil setiap 25 detik agar pemetaan NAT dan firewall di tengah jalan tetap terbuka. Situs WireGuard menyebut 25 detik sebagai nilai yang cocok untuk banyak firewall.\n\n### WireGuard di RouterOS 7\n\nRouterOS 7 mendukung WireGuard. Contoh dari dokumentasi MikroTik untuk satu sisi site-to-site:\n\n```text\n/interface wireguard add listen-port=13231 name=wireguard1\n/interface wireguard peers add interface=wireguard1 \\\n    public-key=\"<kunci publik kantor cabang>\" endpoint-address=192.168.80.1 \\\n    endpoint-port=13231 allowed-address=10.1.101.0/24,10.255.255.2/32\n/ip address add address=10.255.255.1/30 interface=wireguard1\n/ip route add dst-address=10.1.101.0/24 gateway=wireguard1\n/ip firewall filter add chain=input action=accept protocol=udp dst-port=13231\n```\n\nDi RouterOS, nama parameternya `allowed-address`, tetapi maknanya sama dengan AllowedIPs. Berbeda dengan `wg-quick` yang membuat rute otomatis dari AllowedIPs, di RouterOS rute ke subnet seberang ditambahkan sendiri. Aturan input untuk port UDP WireGuard wajib ada bila chain input diakhiri drop seperti di bab 3, dan sebaiknya diletakkan sebelum drop terakhir.\n\n## OpenVPN Sekilas\n\n**OpenVPN** memakai TLS untuk pertukaran kunci dan bisa berjalan di UDP atau TCP. Port bawaannya **1194**. Kelebihannya: matang, klien tersedia untuk hampir semua OS, dan bisa berjalan lewat TCP 443 di jaringan yang ketat. Kekurangannya: konfigurasi sertifikat lebih panjang dan kinerjanya umumnya di bawah WireGuard.\n\n## Memilih VPN\n\n| Kebutuhan | Pilihan yang wajar |\n| --- | --- |\n| Site-to-site antar perangkat beda vendor | IPsec IKEv2 |\n| Remote access sederhana, perangkat modern | WireGuard |\n| Jaringan klien hanya membolehkan TCP | OpenVPN lewat TCP |\n| Pengelolaan router dari luar | WireGuard atau IPsec, lalu Winbox/SSH lewat terowongan |\n\n## Rangkuman\n\n- Site-to-site menyambungkan jaringan lewat gateway; remote access menyambungkan satu perangkat. Full tunnel membawa semua lalu lintas, split tunnel hanya subnet kantor.\n- IKEv2 (RFC 7296) membuat IKE SA dan Child SA lewat IKE_SA_INIT dan IKE_AUTH, empat pesan di kasus umum.\n- IKE memakai UDP 500 dan pindah ke UDP 4500 saat ada NAT; ESP membawa data terenkripsi dalam mode tunnel atau transport.\n- WireGuard memakai pasangan kunci per peer di atas UDP; AllowedIPs berfungsi sebagai tabel rute saat kirim dan daftar izin sumber saat terima.\n- Prefiks AllowedIPs yang sama di dua peer adalah kesalahan; yang tumpang tindih dengan panjang berbeda diputuskan prefiks terpanjang.\n- OpenVPN berbasis TLS dengan port bawaan 1194, berguna saat jaringan hanya mengizinkan TCP.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pertukaran awal IKEv2 pada kasus umum terdiri dari...",
+     "code": "",
+     "options": [
+      "CREATE_CHILD_SA saja",
+      "Satu pesan dari initiator",
+      "IKE_SA_INIT dan IKE_AUTH, total empat pesan",
+      "Main mode dan quick mode, total sembilan pesan"
+     ],
+     "answer": 2,
+     "explanation": "RFC 7296: satu IKE_SA_INIT dan satu IKE_AUTH, total empat pesan. Main mode dan quick mode adalah istilah IKEv1."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Server WireGuard punya peer di bawah. Paket ke 10.8.0.5 dikirim ke peer mana?",
+     "code": "[Peer]  # cabang\nAllowedIPs = 10.8.0.0/24\n\n[Peer]  # laptop-budi\nAllowedIPs = 10.8.0.5/32",
+     "options": [
+      "Keduanya menerima salinan",
+      "Dibuang karena AllowedIPs tumpang tindih",
+      "cabang, karena didaftarkan lebih dulu",
+      "laptop-budi, karena prefiksnya paling panjang"
+     ],
+     "answer": 3,
+     "explanation": "Saat mengirim, AllowedIPs bekerja seperti tabel rute dengan prefiks terpanjang. /32 lebih spesifik dari /24."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Saat ada NAT di antara dua gateway IPsec, IKE dan ESP biasanya dibawa lewat...",
+     "code": "",
+     "options": [
+      "UDP 4500",
+      "UDP 1194",
+      "Protokol AH",
+      "TCP 443"
+     ],
+     "answer": 0,
+     "explanation": "NAT traversal memindahkan IKE dari UDP 500 ke UDP 4500 dan membungkus ESP dalam UDP."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di sisi server WireGuard, memberi satu klien AllowedIPs 0.0.0.0/0 adalah cara aman untuk full tunnel.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Di server, 0.0.0.0/0 pada satu peer membuat semua lalu lintas keluar dikirim ke klien itu. Full tunnel diatur di sisi klien."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Validator AllowedIPs WireGuard",
+     "prompt": "Satu antarmuka WireGuard punya beberapa peer `{ nama, allowedIps }` dengan `allowedIps` berupa array prefiks IPv4 (`\"10.8.0.2/32\"`).\n\n1. `pilihPeer(peers, ip)`: kembalikan `nama` peer yang prefiksnya mencakup `ip` dengan **prefiks terpanjang**, atau `null` bila tidak ada.\n2. `cariMasalah(peers)`: bandingkan setiap pasangan peer berbeda (peer ke-i dengan ke-j, i < j, mengikuti urutan array, lalu urutan prefiks di dalam masing-masing peer). Untuk tiap pasangan prefiks:\n   - jaringan dan panjang sama: `{ jenis: \"ganda\", peer: [a, b], prefiks: [pa, pb] }`\n   - salah satu mencakup yang lain dengan panjang berbeda: `{ jenis: \"tumpang\", peer: [a, b], prefiks: [pa, pb] }`\n   - Prefiks seperti `10.8.0.1/24` dianggap jaringan `10.8.0.0/24`.",
+     "starter": {
+      "code": "function pilihPeer(peers, ip) {\n  // TODO: prefiks terpanjang yang mencakup ip\n  return peers.length ? peers[0].nama : null;\n}\n\nfunction cariMasalah(peers) {\n  // TODO: bandingkan prefiks antar peer\n  return [];\n}\n"
+     },
+     "solution": {
+      "code": "function angka(ip) {\n  return ip.split(\".\").reduce((n, o) => n * 256 + Number(o), 0);\n}\n\nfunction urai(p) {\n  const [a, l] = p.split(\"/\");\n  return { n: angka(a), len: Number(l) };\n}\n\nfunction mencakup(luas, sempit) {\n  if (luas.len > sempit.len) return false;\n  const blok = 2 ** (32 - luas.len);\n  return Math.floor(luas.n / blok) === Math.floor(sempit.n / blok);\n}\n\nfunction pilihPeer(peers, ip) {\n  const target = { n: angka(ip), len: 32 };\n  let terbaik = null;\n  let panjang = -1;\n  for (const p of peers) {\n    for (const a of p.allowedIps) {\n      const r = urai(a);\n      if (mencakup(r, target) && r.len > panjang) {\n        terbaik = p.nama;\n        panjang = r.len;\n      }\n    }\n  }\n  return terbaik;\n}\n\nfunction cariMasalah(peers) {\n  const hasil = [];\n  for (let i = 0; i < peers.length; i++) {\n    for (let j = i + 1; j < peers.length; j++) {\n      for (const pa of peers[i].allowedIps) {\n        for (const pb of peers[j].allowedIps) {\n          const a = urai(pa);\n          const b = urai(pb);\n          let jenis = null;\n          if (a.len === b.len && mencakup(a, b)) jenis = \"ganda\";\n          else if (mencakup(a, b) || mencakup(b, a)) jenis = \"tumpang\";\n          if (jenis) hasil.push({ jenis, peer: [peers[i].nama, peers[j].nama], prefiks: [pa, pb] });\n        }\n      }\n    }\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "const PEERS = [\n  { nama: 'cabang', allowedIps: ['10.8.0.0/24', '192.168.20.0/24'] },\n  { nama: 'laptop-budi', allowedIps: ['10.8.0.5/32'] },\n  { nama: 'laptop-sari', allowedIps: ['10.8.0.6/32'] }\n];",
+     "tests": [
+      {
+       "name": "prefiks terpanjang menang",
+       "check": "pilihPeer(PEERS, '10.8.0.5') === 'laptop-budi' && pilihPeer(PEERS, '10.8.0.9') === 'cabang' && pilihPeer(PEERS, '192.168.20.7') === 'cabang'"
+      },
+      {
+       "name": "alamat di luar semua AllowedIPs menghasilkan null",
+       "check": "pilihPeer(PEERS, '192.168.30.1') === null && pilihPeer([], '10.8.0.1') === null"
+      },
+      {
+       "name": "konfigurasi tanpa tumpang tindih tidak punya masalah",
+       "check": "cariMasalah([{ nama: 'a', allowedIps: ['10.8.0.2/32'] }, { nama: 'b', allowedIps: ['10.8.0.3/32', '192.168.1.0/24'] }]).length === 0"
+      },
+      {
+       "name": "tumpang tindih /24 dan /32 dilaporkan berurutan",
+       "check": "JSON.stringify(cariMasalah(PEERS)) === JSON.stringify([{ jenis: 'tumpang', peer: ['cabang', 'laptop-budi'], prefiks: ['10.8.0.0/24', '10.8.0.5/32'] }, { jenis: 'tumpang', peer: ['cabang', 'laptop-sari'], prefiks: ['10.8.0.0/24', '10.8.0.6/32'] }])"
+      },
+      {
+       "name": "prefiks sama di dua peer dilaporkan ganda, termasuk bentuk 10.8.0.1/24",
+       "check": "JSON.stringify(cariMasalah([{ nama: 'x', allowedIps: ['10.8.0.1/24'] }, { nama: 'y', allowedIps: ['10.8.0.0/24'] }])) === JSON.stringify([{ jenis: 'ganda', peer: ['x', 'y'], prefiks: ['10.8.0.1/24', '10.8.0.0/24'] }])"
+      },
+      {
+       "name": "0.0.0.0/0 tumpang dengan semua prefiks peer lain",
+       "check": "cariMasalah([{ nama: 'p', allowedIps: ['10.8.0.2/32'] }, { nama: 'q', allowedIps: ['0.0.0.0/0'] }]).length === 1 && cariMasalah([{ nama: 'p', allowedIps: ['10.8.0.2/32'] }, { nama: 'q', allowedIps: ['0.0.0.0/0'] }])[0].jenis === 'tumpang'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "ids-ips-dan-log-terpusat",
+   "title": "IDS, IPS, dan Log Terpusat",
+   "est_minutes": 40,
+   "slide_from": 27,
+   "slide_to": 29,
+   "body": "## Tujuan\n\n- Membedakan IDS dan IPS, serta deteksi berbasis signature dan anomali.\n- Menjalankan Suricata dalam mode IDS dan memahami cara mode IPS di Linux.\n- Membaca dan menulis aturan Suricata sederhana.\n- Menjelaskan log terpusat, NTP, dan peran SIEM, lalu mendeteksi brute force dari log.\n\n## Firewall Saja Tidak Melihat Segalanya\n\nFirewall memutuskan boleh atau tidak berdasarkan alamat, port, dan status koneksi. Ia tidak tahu bahwa koneksi HTTPS yang diizinkan ternyata membawa malware, atau bahwa sebuah laptop di LAN tiba-tiba memindai seluruh subnet. Untuk itu kita butuh lapis **deteksi**.\n\n## IDS dan IPS\n\n| | IDS | IPS |\n| --- | --- | --- |\n| Posisi | Di samping jalur, menerima salinan lalu lintas (port mirror/SPAN atau TAP) | Di dalam jalur, semua paket melewatinya |\n| Tindakan | Memberi peringatan | Memberi peringatan dan bisa membuang paket |\n| Bila mati | Lalu lintas tetap jalan, hanya tidak diawasi | Lalu lintas bisa ikut putus, kecuali dirancang fail-open |\n| Risiko salah deteksi | Peringatan palsu mengganggu analis | Lalu lintas sah ikut terblokir |\n\nDua cara mendeteksi:\n\n- **Signature**: mencocokkan pola serangan yang sudah dikenal, misalnya string tertentu dalam permintaan HTTP. Akurat untuk ancaman yang dikenal, buta terhadap yang baru.\n- **Anomali**: membangun gambaran \"normal\", lalu menandai yang menyimpang, misalnya server yang biasanya mengirim 1 GB per hari mendadak mengirim 50 GB. Bisa menangkap yang baru, tetapi lebih sering salah alarm.\n\nDi praktik, keduanya dipadukan. Sebagian besar IDS jaringan open source, termasuk Suricata, terutama berbasis signature dengan tambahan pencatatan protokol yang kaya.\n\n## Suricata\n\n**Suricata** adalah mesin IDS/IPS open source yang dikembangkan OISF. Ia bisa membaca lalu lintas langsung dari antarmuka, mengenali banyak protokol aplikasi (HTTP, TLS, DNS, SMB, dan lainnya), dan menulis log dalam format JSON di berkas `eve.json`.\n\n### Mode IDS\n\nPasang sensor di port switch yang menerima salinan lalu lintas (port mirror), lalu jalankan:\n\n```text\nsudo suricata -c /etc/suricata/suricata.yaml -i eth0\n```\n\nAturan siap pakai bisa diunduh dan diperbarui dengan `suricata-update`, yang secara bawaan mengambil kumpulan aturan Emerging Threats Open. Peringatan muncul ringkas di `fast.log` dan lengkap di `eve.json`.\n\n### Mode IPS\n\nAgar bisa membuang paket, Suricata harus berada di jalur. Di Linux, cara umum adalah **NFQUEUE**: firewall Netfilter mengirim paket ke antrean, Suricata memeriksanya, lalu memberi putusan terima atau buang.\n\n```text\nsudo nft add table inet ips\nsudo nft add chain inet ips forward '{ type filter hook forward priority 0; }'\nsudo nft add rule inet ips forward queue num 0\nsudo suricata -c /etc/suricata/suricata.yaml -q 0\n```\n\nDi mode IPS, aturan beraksi `drop` benar-benar membuang paket. Di mode IDS, aturan yang sama hanya menghasilkan peringatan. Hati-hati: bila Suricata berhenti, paket di antrean tidak diputuskan dan lalu lintas yang dialihkan bisa ikut terhenti. Uji di lab dulu.\n\n### Membaca Aturan\n\nAturan Suricata terdiri dari tiga bagian: **aksi**, **header**, dan **opsi** dalam kurung.\n\n```text\nalert tcp $EXTERNAL_NET any -> $HOME_NET 23 (msg:\"Akses Telnet dari luar\"; flow:to_server; sid:1000001; rev:1;)\n```\n\n- **Aksi**: `alert` (beri peringatan). Aksi lain: `pass`, `drop`, `reject`, `rejectsrc`, `rejectdst`, `rejectboth`.\n- **Header**: protokol `tcp`, sumber `$EXTERNAL_NET` port apa saja, arah `->`, tujuan `$HOME_NET` port 23. Variabel `HOME_NET` dan `EXTERNAL_NET` diisi di `suricata.yaml` sesuai subnetmu.\n- **Opsi**: `msg` teks peringatan, `flow:to_server` hanya untuk paket dari klien ke server, `sid` nomor unik aturan, `rev` revisi aturan.\n\nAturan buatan sendiri disimpan di berkas terpisah, misalnya `local.rules`, dan diberi `sid` yang tidak bentrok dengan aturan unduhan.\n\n## Log Terpusat\n\nLog yang hanya tersimpan di perangkat punya tiga masalah: ruangnya kecil dan cepat tertimpa, hilang saat perangkat reset, dan bisa dihapus penyerang yang berhasil masuk. Karena itu, log router, switch, firewall, server, dan IDS dikirim ke **server log terpusat**, biasanya lewat **syslog** (UDP 514, atau TCP/TLS untuk pengiriman yang lebih andal).\n\nContoh di MikroTik:\n\n```text\n/system logging action add name=serverlog target=remote remote=192.168.99.5\n/system logging add topics=info action=serverlog\n/system logging add topics=warning action=serverlog\n```\n\nDua syarat agar log berguna:\n\n1. **Jam semua perangkat sama.** Sinkronkan dengan **NTP**. Tanpa jam yang sama, kamu tidak bisa menyusun urutan kejadian dari log perangkat berbeda.\n2. **Ada yang membaca.** Log yang tidak pernah dilihat sama dengan tidak ada.\n\n## SIEM Sekilas\n\n**SIEM** (security information and event management) mengumpulkan log dari banyak sumber, menormalkan formatnya, mengkorelasikan kejadian, dan memberi peringatan. Contoh korelasi: \"lima puluh login SSH gagal dari satu alamat dalam lima menit, lalu satu login berhasil dari alamat yang sama\". Masing-masing kejadian terlihat biasa, tetapi urutannya mencurigakan. Contoh perangkat lunak yang sering dipakai di lab: Wazuh, Graylog, dan Elastic Stack.\n\nHal yang sering dilupakan: SIEM menghasilkan peringatan, manusia yang menindaklanjuti. Tentukan siapa yang menerima peringatan, seberapa cepat harus direspons, dan rapikan aturan yang terlalu sering berbunyi palsu.\n\n## Mendeteksi Brute Force dari Log\n\nServer SSH di Linux mencatat login gagal seperti ini:\n\n```text\nMar 10 08:15:01 srv sshd[812]: Failed password for root from 203.0.113.9 port 50122 ssh2\nMar 10 08:15:03 srv sshd[812]: Failed password for invalid user admin from 203.0.113.9 port 50124 ssh2\nMar 10 08:16:40 srv sshd[901]: Accepted password for budi from 192.168.10.21 port 51200 ssh2\n```\n\nPola brute force: banyak `Failed password` dari satu alamat. Alat seperti fail2ban membaca log ini dan memblokir alamat yang melewati ambang. Latihan bab ini memintamu menulis logika intinya: hitung kegagalan per alamat dan laporkan yang melewati ambang.\n\n## Rangkuman\n\n- IDS mengamati salinan lalu lintas dan memberi peringatan; IPS berada di jalur dan bisa membuang paket.\n- Signature akurat untuk serangan dikenal; anomali bisa menangkap yang baru tetapi lebih sering salah alarm.\n- Suricata mode IDS membaca antarmuka (`-i eth0`); mode IPS di Linux memakai NFQUEUE (`-q 0`).\n- Aturan Suricata: aksi, header (protokol, sumber, arah, tujuan), dan opsi seperti `msg`, `flow`, `sid`, `rev`.\n- Log dikirim ke server terpusat lewat syslog, jam disamakan dengan NTP, dan SIEM mengkorelasikan kejadian.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa perbedaan utama IDS dan IPS?",
+     "code": "",
+     "options": [
+      "IDS berada di jalur dan membuang paket, sedangkan IPS hanya mengamati salinan lalu lintas dari port mirror",
+      "IDS mengamati salinan dan memberi peringatan, IPS di jalur dan bisa membuang",
+      "IDS hanya untuk Wi-Fi",
+      "IPS tidak memakai aturan"
+     ],
+     "answer": 1,
+     "explanation": "IDS menerima salinan lewat port mirror atau TAP. IPS dipasang di jalur sehingga bisa memblokir."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa arti bagian $HOME_NET 23 pada aturan ini?",
+     "code": "alert tcp $EXTERNAL_NET any -> $HOME_NET 23 (msg:\"Akses Telnet dari luar\"; flow:to_server; sid:1000001; rev:1;)",
+     "options": [
+      "Nomor revisi aturan",
+      "Sumber paket adalah jaringan sendiri port 23",
+      "Tujuan paket adalah jaringan sendiri port 23",
+      "Aturan berlaku 23 kali"
+     ],
+     "answer": 2,
+     "explanation": "Header ditulis sumber -> tujuan. Bagian setelah panah adalah tujuan: jaringan sendiri (HOME_NET) port 23."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Tanpa jam yang disamakan lewat NTP, menyusun urutan kejadian dari log banyak perangkat menjadi sulit.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Log dari perangkat dengan jam berbeda tidak bisa diurutkan dengan andal."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Suricata dijalankan dengan -q 0. Mode apa ini?",
+     "code": "",
+     "options": [
+      "Mode uji aturan tanpa lalu lintas",
+      "Mode pembaruan aturan",
+      "IDS membaca antarmuka eth0",
+      "IPS inline lewat NFQUEUE nomor 0"
+     ],
+     "answer": 3,
+     "explanation": "-q menjalankan Suricata inline pada antrean NFQUEUE yang disebut, sehingga ia bisa membuang paket."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Deteksi brute force SSH dari log",
+     "prompt": "Tulis `deteksi_brute_force(baris, ambang)`.\n\n- `baris` adalah list string log sshd.\n- Hitung hanya baris yang memuat `Failed password`. Ambil alamat IP sesudah kata ` from ` (sampai spasi berikutnya).\n- Kembalikan list tuple `(ip, jumlah)` untuk IP yang jumlah kegagalannya **paling sedikit** `ambang`, diurutkan dari jumlah terbanyak; bila jumlah sama, urutkan IP secara abjad.\n- Baris `Accepted password` dan baris lain diabaikan.",
+     "starter": {
+      "code": "def deteksi_brute_force(baris, ambang):\n    # TODO: hitung Failed password per IP, saring dengan ambang, urutkan\n    return []\n"
+     },
+     "solution": {
+      "code": "def deteksi_brute_force(baris, ambang):\n    hitung = {}\n    for b in baris:\n        if \"Failed password\" not in b or \" from \" not in b:\n            continue\n        ip = b.split(\" from \", 1)[1].split()[0]\n        hitung[ip] = hitung.get(ip, 0) + 1\n    hasil = [(ip, n) for ip, n in hitung.items() if n >= ambang]\n    return sorted(hasil, key=lambda x: (-x[1], x[0]))\n"
+     },
+     "setup": "LOG = [\n  'Mar 10 08:15:01 srv sshd[812]: Failed password for root from 203.0.113.9 port 50122 ssh2',\n  'Mar 10 08:15:03 srv sshd[812]: Failed password for invalid user admin from 203.0.113.9 port 50124 ssh2',\n  'Mar 10 08:15:05 srv sshd[812]: Failed password for root from 203.0.113.9 port 50126 ssh2',\n  'Mar 10 08:15:09 srv sshd[815]: Failed password for budi from 198.51.100.4 port 40100 ssh2',\n  'Mar 10 08:16:40 srv sshd[901]: Accepted password for budi from 192.168.10.21 port 51200 ssh2',\n  'Mar 10 08:17:02 srv sshd[920]: Failed password for sari from 198.51.100.4 port 40102 ssh2',\n  'Mar 10 08:17:30 srv sshd[930]: Failed password for root from 198.51.100.200 port 40200 ssh2',\n  'Mar 10 08:17:31 srv sshd[930]: Failed password for root from 198.51.100.200 port 40202 ssh2',\n  'Mar 10 08:18:00 srv sshd[940]: Connection closed by 203.0.113.9 port 50130'\n]",
+     "tests": [
+      {
+       "name": "ambang 3 hanya menemukan 203.0.113.9",
+       "check": "deteksi_brute_force(LOG, 3) == [('203.0.113.9', 3)]"
+      },
+      {
+       "name": "ambang 2 mengurutkan jumlah lalu IP",
+       "check": "deteksi_brute_force(LOG, 2) == [('203.0.113.9', 3), ('198.51.100.200', 2), ('198.51.100.4', 2)]"
+      },
+      {
+       "name": "login berhasil tidak dihitung",
+       "check": "all(ip != '192.168.10.21' for ip, n in deteksi_brute_force(LOG, 1))"
+      },
+      {
+       "name": "baris invalid user tetap dihitung",
+       "check": "deteksi_brute_force(LOG[1:2], 1) == [('203.0.113.9', 1)]"
+      },
+      {
+       "name": "log kosong menghasilkan list kosong",
+       "check": "deteksi_brute_force([], 1) == []"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "pemindaian-etis-dengan-nmap",
+   "title": "Pemindaian Etis dengan nmap",
+   "est_minutes": 35,
+   "slide_from": 30,
+   "slide_to": 32,
+   "body": "## Tujuan\n\n- Menjelaskan batas etika dan hukum pemindaian jaringan.\n- Memilih jenis scan nmap yang tepat: penemuan host, SYN, connect, UDP, versi, dan OS.\n- Membaca enam status port nmap dan menafsirkan hasilnya.\n- Membandingkan hasil scan dengan daftar layanan yang seharusnya ada.\n\n## Etika Dulu\n\nPemindaian adalah langkah pertama penyerang untuk memetakan target, dan juga langkah pertama admin untuk memeriksa jaringannya sendiri. Alatnya sama; yang membedakan adalah **izin**.\n\n- Pindai **hanya** jaringan dan perangkat milikmu, atau yang pemiliknya memberimu **izin tertulis**.\n- Mengakses sistem elektronik milik orang lain tanpa hak dilarang UU ITE (Pasal 30). Memindai jaringan sekolah, kantor, atau ISP tanpa izin bisa dianggap percobaan serangan, walau niatmu hanya belajar.\n- Sebelum memindai jaringan yang bukan milik pribadi, tulis **cakupan** (subnet dan perangkat mana), **waktu**, jenis scan, dan **kontak** yang bisa dihubungi bila ada gangguan. Mintalah tanda tangan pengelola jaringan.\n- Pemindaian bisa mengganggu perangkat lemah seperti printer lama atau perangkat industri. Mulai dari scan ringan dan di luar jam sibuk.\n\nTempat latihan yang aman: VM di laptopmu, router latihan di lab, atau `scanme.nmap.org`, server yang disediakan proyek Nmap khusus untuk dicoba (bukan untuk dipindai secara agresif berulang-ulang).\n\n## Menemukan Host\n\nLangkah pertama adalah mengetahui alamat mana yang hidup:\n\n```text\nnmap -sn 192.168.10.0/24\n```\n\n`-sn` hanya melakukan penemuan host tanpa memindai port. Di subnet lokal yang sama, nmap yang dijalankan sebagai root memakai ARP, sehingga hasilnya akurat walau perangkat memblokir ping. Opsi kebalikannya, `-Pn`, melewati penemuan host dan menganggap semua target hidup; berguna untuk host yang memblokir ping, tetapi jauh lebih lambat pada subnet besar.\n\n## Jenis Scan Port\n\n| Opsi | Nama | Cara kerja singkat |\n| --- | --- | --- |\n| `-sS` | SYN scan | Kirim SYN; SYN/ACK berarti open, RST berarti closed; jabat tangan tidak diselesaikan. Bawaan bila dijalankan sebagai root |\n| `-sT` | Connect scan | Meminta OS membuat koneksi TCP penuh. Bawaan tanpa hak root; lebih mudah tercatat di log target |\n| `-sU` | UDP scan | Kirim paket UDP; ICMP port unreachable berarti closed, tanpa jawaban biasanya open\\|filtered. Lambat |\n| `-sV` | Deteksi versi | Bertanya ke port terbuka untuk mengenali program dan versinya |\n| `-O` | Deteksi OS | Menebak sistem operasi dari perilaku tumpukan TCP/IP |\n\nPort yang dipindai:\n\n- Tanpa opsi port, nmap memindai **1000 port tersering** untuk setiap protokol.\n- `-p 22,80,443` hanya port tertentu, `-p-` semua port 1 sampai 65535, `-F` hanya 100 port tersering.\n\nSimpan hasil agar bisa dibandingkan dari waktu ke waktu: `-oN hasil.txt` untuk format biasa, `-oX hasil.xml` untuk XML yang mudah diolah program.\n\nKecepatan diatur dengan templat waktu `-T0` sampai `-T5`. Bawaannya `-T3` (normal). Angka lebih besar lebih cepat tetapi lebih membebani jaringan dan lebih mungkin melewatkan port pada jaringan yang lambat; untuk audit jaringan kantor, bawaan biasanya sudah tepat.\n\nContoh audit server sendiri:\n\n```text\nsudo nmap -sS -sV -p- 192.168.20.10 -oN server-20-10.txt\n```\n\n## Enam Status Port\n\n| Status | Arti |\n| --- | --- |\n| open | Ada aplikasi yang aktif menerima koneksi di port itu |\n| closed | Port terjangkau dan menjawab, tetapi tidak ada aplikasi yang mendengarkan |\n| filtered | Probe tertahan filter (firewall), nmap tidak bisa memastikan open atau tidak |\n| unfiltered | Port terjangkau tetapi tidak bisa dipastikan open atau closed; hanya muncul pada ACK scan |\n| open\\|filtered | Tidak bisa membedakan open dan filtered, umum pada UDP scan |\n| closed\\|filtered | Tidak bisa membedakan closed dan filtered; hanya pada IP ID idle scan |\n\n## Membaca Hasil\n\nMisalkan kamu memindai router kantor dari LAN dan mendapat:\n\n```text\nPORT     STATE    SERVICE\n21/tcp   open     ftp\n22/tcp   open     ssh\n23/tcp   open     telnet\n80/tcp   closed   http\n443/tcp  filtered https\n```\n\nCara membacanya:\n\n- **21 dan 23 open**: FTP dan Telnet menyala. Keduanya mengirim sandi tanpa enkripsi. Ini temuan prioritas tinggi: matikan layanannya (bab 3).\n- **22 open**: SSH menyala. Wajar bila memang dipakai admin, tetapi periksa apakah port ini juga terbuka dari VLAN tamu atau dari internet. Ulangi scan dari zona lain untuk menguji segmentasi.\n- **80 closed**: tidak ada layanan, dan firewall membiarkan probe sampai. Bukan celah, tetapi menunjukkan firewall tidak menyaring port itu.\n- **443 filtered**: ada firewall yang membuang probe. Dari sisi ini, kamu tidak tahu ada layanan atau tidak.\n\nHasil scan paling berguna bila dibandingkan dengan **daftar layanan yang seharusnya ada** (baseline). Port terbuka yang tidak ada di daftar adalah temuan: entah layanan lupa dimatikan, perangkat baru tanpa izin, atau tanda ada yang tidak beres. Latihan bab ini membuatmu menulis pembanding itu.\n\n## Memindai dari Beberapa Arah\n\nSatu scan hanya menunjukkan apa yang terlihat dari posisi pemindai. Untuk menguji matriks kebijakan di bab 1, pindai dari setiap zona:\n\n- Dari VLAN tamu ke subnet server: seharusnya semua port filtered.\n- Dari VLAN staf ke DMZ: hanya port yang diizinkan yang open.\n- Dari luar (misalnya VPS milikmu sendiri) ke IP publik kantor: hanya layanan publik yang terlihat, tidak ada Winbox, SSH, atau DNS.\n\nBila hasilnya tidak sesuai matriks, aturan firewall atau ACL-mu perlu diperbaiki.\n\n## Rangkuman\n\n- Pindai hanya jaringan sendiri atau dengan izin tertulis yang mencantumkan cakupan, waktu, dan kontak.\n- `-sn` mencari host hidup; `-sS` (bawaan root) dan `-sT` (bawaan tanpa root) memindai TCP; `-sU` UDP; `-sV` versi; `-O` OS.\n- Bawaan nmap memindai 1000 port tersering per protokol; `-p-` semua port, `-F` 100 port.\n- Status port: open, closed, filtered, unfiltered, open|filtered, closed|filtered.\n- Bandingkan hasil scan dengan daftar layanan yang seharusnya ada, dan pindai dari beberapa zona untuk menguji segmentasi.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kamu ingin memindai jaringan Wi-Fi sebuah kafe untuk latihan. Apa yang benar?",
+     "code": "",
+     "options": [
+      "Tidak boleh tanpa izin tertulis pemilik jaringan",
+      "Boleh bila dilakukan malam hari",
+      "Boleh, karena jaringan Wi-Fi kafe bersifat publik dan terbuka untuk siapa saja",
+      "Boleh asal hanya SYN scan"
+     ],
+     "answer": 0,
+     "explanation": "Memindai jaringan milik orang lain tanpa izin bisa dianggap percobaan serangan. Latihan di lab sendiri."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa arti status port 443 pada hasil ini?",
+     "code": "PORT     STATE    SERVICE\n22/tcp   open     ssh\n443/tcp  filtered https",
+     "options": [
+      "Port terjangkau dan menjawab, tetapi tidak ada aplikasi yang mendengarkan di sana",
+      "Probe tertahan filter sehingga nmap tidak bisa memastikan",
+      "Port hanya terbuka untuk UDP",
+      "Ada layanan HTTPS yang menerima koneksi"
+     ],
+     "answer": 1,
+     "explanation": "filtered berarti firewall menahan probe. Nmap tidak tahu apakah ada layanan di baliknya."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tanpa opsi port, nmap memindai...",
+     "code": "",
+     "options": [
+      "Semua 65535 port TCP dan UDP secara berurutan dari port 1",
+      "100 port tersering",
+      "1000 port tersering untuk tiap protokol",
+      "Hanya port di bawah 1024"
+     ],
+     "answer": 2,
+     "explanation": "Bawaan nmap adalah 1000 port tersering per protokol. -p- untuk semua, -F untuk 100."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Opsi -sn melakukan penemuan host tanpa memindai port.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "-sn hanya mencari host yang hidup."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Bandingkan hasil nmap dengan baseline",
+     "prompt": "1. `bacaNmap(teks)`: ubah keluaran nmap bagian port menjadi array `{ port, proto, state, service }` (`port` berupa angka). Ambil hanya baris yang diawali `angka/tcp` atau `angka/udp`; baris lain (judul `PORT STATE SERVICE`, baris kosong) diabaikan.\n2. `bandingkan(hasil, baseline)`: `baseline` adalah array seperti `[\"22/tcp\", \"443/tcp\"]` berisi layanan yang **seharusnya** terbuka. Kembalikan `{ tidakDiharapkan, hilang }`:\n   - `tidakDiharapkan`: `\"port/proto\"` yang statusnya `open` tetapi tidak ada di baseline, urut seperti di hasil.\n   - `hilang`: anggota baseline yang tidak berstatus `open` di hasil, urut seperti di baseline.",
+     "starter": {
+      "code": "function bacaNmap(teks) {\n  // TODO: pecah per baris, ambil baris port\n  return [];\n}\n\nfunction bandingkan(hasil, baseline) {\n  // TODO: port open di luar baseline, dan baseline yang tidak open\n  return { tidakDiharapkan: [], hilang: [] };\n}\n"
+     },
+     "solution": {
+      "code": "function bacaNmap(teks) {\n  const hasil = [];\n  for (const baris of teks.split(\"\\n\")) {\n    const m = baris.trim().match(/^(\\d+)\\/(tcp|udp)\\s+(\\S+)\\s+(\\S+)/);\n    if (m) hasil.push({ port: Number(m[1]), proto: m[2], state: m[3], service: m[4] });\n  }\n  return hasil;\n}\n\nfunction bandingkan(hasil, baseline) {\n  const terbuka = hasil.filter((h) => h.state === \"open\").map((h) => `${h.port}/${h.proto}`);\n  return {\n    tidakDiharapkan: terbuka.filter((p) => !baseline.includes(p)),\n    hilang: baseline.filter((p) => !terbuka.includes(p)),\n  };\n}\n"
+     },
+     "setup": "const SCAN = `PORT     STATE    SERVICE\n21/tcp   open     ftp\n22/tcp   open     ssh\n23/tcp   open     telnet\n80/tcp   closed   http\n443/tcp  filtered https\n\nNmap done: 1 IP address (1 host up)`;",
+     "tests": [
+      {
+       "name": "lima baris port terbaca",
+       "check": "bacaNmap(SCAN).length === 5 && JSON.stringify(bacaNmap(SCAN)[0]) === JSON.stringify({ port: 21, proto: 'tcp', state: 'open', service: 'ftp' })"
+      },
+      {
+       "name": "status filtered dan closed terbaca apa adanya",
+       "check": "bacaNmap(SCAN)[3].state === 'closed' && bacaNmap(SCAN)[4].state === 'filtered' && bacaNmap(SCAN)[4].port === 443"
+      },
+      {
+       "name": "port open di luar baseline dilaporkan",
+       "check": "JSON.stringify(bandingkan(bacaNmap(SCAN), ['22/tcp', '443/tcp']).tidakDiharapkan) === '[\"21/tcp\",\"23/tcp\"]'"
+      },
+      {
+       "name": "layanan baseline yang tidak open dilaporkan hilang",
+       "check": "JSON.stringify(bandingkan(bacaNmap(SCAN), ['22/tcp', '443/tcp']).hilang) === '[\"443/tcp\"]'"
+      },
+      {
+       "name": "baris UDP ikut terbaca dan dibandingkan",
+       "check": "JSON.stringify(bandingkan(bacaNmap('53/udp open domain\\n22/tcp open ssh'), ['22/tcp'])) === '{\"tidakDiharapkan\":[\"53/udp\"],\"hilang\":[]}'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "hardening-serangan-dan-respons-insiden",
+   "title": "Hardening, Serangan Umum, dan Respons Insiden",
+   "est_minutes": 45,
+   "slide_from": 33,
+   "slide_to": 36,
+   "body": "## Tujuan\n\n- Menerapkan daftar hardening untuk router, switch, dan AP.\n- Mengenali serangan jaringan umum dan mitigasinya: DoS/DDoS, brute force, MITM, rogue DHCP dan rogue AP.\n- Menjalankan langkah respons insiden khusus jaringan.\n- Menyusun audit rutin yang menghasilkan temuan berprioritas.\n\n## Hardening Perangkat Jaringan\n\n**Hardening** berarti mengurangi cara sebuah perangkat bisa disalahgunakan. Daftar di bawah berlaku untuk hampir semua router, switch managed, dan AP, apa pun vendornya.\n\n| Langkah | Alasan |\n| --- | --- |\n| Ganti kredensial bawaan, buat akun per admin | Sandi bawaan tercantum di manual dan dicoba pertama oleh pemindai otomatis; akun per orang memberi jejak siapa melakukan apa |\n| Kelola lewat SSH atau HTTPS saja | Telnet dan HTTP mengirim sandi tanpa enkripsi |\n| Batasi akses manajemen ke VLAN manajemen atau address-list admin | Antarmuka admin tidak terlihat dari tamu atau internet (bab 1 dan 3) |\n| Matikan layanan yang tidak dipakai | Layanan yang mati tidak bisa diserang |\n| Perbarui firmware dari sumber resmi | Celah yang sudah diumumkan cepat dipakai penyerang |\n| Backup konfigurasi rutin, simpan di luar perangkat | Pemulihan cepat setelah kerusakan, salah konfigurasi, atau serangan |\n| Samakan jam dengan NTP | Log dari banyak perangkat bisa diurutkan |\n| Kirim log ke server log | Jejak tetap ada walau perangkat direset atau dikuasai |\n| Matikan port fisik yang tidak dipakai | Mencegah perangkat asing dicolok (bab 5) |\n| Pakai SNMPv3, bukan community `public` | SNMP v1/v2c memakai community string tanpa enkripsi |\n\nContoh beberapa langkah di RouterOS 7:\n\n```text\n/system package update check-for-updates\n/system ntp client set enabled=yes servers=pool.ntp.org\n/system backup save name=sebelum-ubah password=SandiBackupPanjang\n/export show-sensitive file=konfig-2026\n```\n\nBerkas `.backup` adalah salinan biner untuk perangkat yang sama. Berkas `.rsc` dari `/export` adalah teks yang bisa dibaca dan disunting. Di RouterOS 7, `/export` menyembunyikan data sensitif kecuali kamu menambah `show-sensitive`, jadi berkas hasil `show-sensitive` harus diperlakukan seperti sandi. Unduh keduanya ke tempat aman; backup yang hanya tersimpan di router ikut hilang bila router rusak.\n\n### Firmware dan Pemberitahuan Keamanan\n\nIkuti kanal resmi vendor, misalnya halaman rilis dan blog keamanan. Sebelum upgrade: backup, baca catatan rilis, uji di satu perangkat dulu, dan jadwalkan di luar jam sibuk. Perangkat yang sudah tidak menerima pembaruan dari vendor sebaiknya direncanakan untuk diganti.\n\n## Serangan Umum dan Mitigasi\n\n### DoS dan DDoS\n\n**DoS** membanjiri target sampai layanan tidak tersedia. **DDoS** melakukannya dari banyak sumber sekaligus, sering dari botnet perangkat IoT yang diretas. Bentuk umum:\n\n- **SYN flood**: banyak SYN tanpa menyelesaikan jabat tangan, sehingga tabel koneksi penuh. Mitigasi: SYN cookies di server, batas koneksi per sumber di firewall.\n- **Amplifikasi**: penyerang mengirim permintaan kecil dengan alamat sumber palsu (alamat korban) ke server DNS, NTP, atau layanan lain yang menjawab dengan balasan besar. Jawaban besar itu membanjiri korban. Mitigasi di sisimu: jangan biarkan router atau server menjawab DNS rekursif dari internet (bab 3). Mitigasi di sisi ISP: menyaring alamat sumber palsu (BCP 38).\n\nDDoS yang besar tidak bisa ditahan oleh router kantor, karena saluran internetnya sudah penuh sebelum paket sampai ke router. Untuk itu perlu bantuan ISP atau layanan mitigasi DDoS di hulu.\n\n### Brute Force\n\nMenebak sandi berulang-ulang ke SSH, Winbox, atau halaman login. Mitigasi berlapis: jangan buka manajemen ke internet, sandi panjang dan unik, login SSH dengan kunci, blokir sementara alamat yang gagal berulang kali (bab 3 dan 8), dan MFA untuk akses VPN.\n\n### MITM\n\nPenyerang menempatkan diri di tengah jalur, misalnya lewat ARP spoofing, rogue DHCP, atau AP palsu. Mitigasi jaringan: DHCP snooping dan DAI (bab 5), 802.1X dengan pemeriksaan sertifikat server (bab 6). Mitigasi lalu lintas: enkripsi ujung ke ujung (HTTPS, SSH, VPN) dan jangan mengabaikan peringatan sertifikat.\n\n### Rogue DHCP dan Rogue AP\n\n**Rogue DHCP** sering bukan serangan, tetapi router rumah yang dicolok karyawan. Akibatnya tetap sama: klien mendapat gateway yang salah. Mitigasinya DHCP snooping. **Rogue AP** adalah AP yang dipasang tanpa izin, baik untuk kenyamanan maupun untuk menyadap. Mitigasinya: 802.1X di port kabel sehingga AP liar tidak mendapat akses, survei Wi-Fi berkala, dan fitur deteksi AP liar pada controller Wi-Fi bila ada.\n\n## Respons Insiden Jaringan\n\nKelas Keamanan Siber Dasar membahas fase respons insiden secara umum. Di jaringan, langkahnya menjadi konkret:\n\n1. **Deteksi dan analisis.** Sumbernya peringatan IDS, log firewall, lonjakan trafik, atau laporan pengguna. Tentukan perangkat mana yang terlibat: alamat IP, MAC, port switch, dan VLAN. Tabel binding DHCP snooping dan tabel MAC switch membantu menemukan port fisiknya.\n2. **Penahanan.** Isolasi tanpa merusak bukti: pindahkan port ke VLAN karantina atau matikan port switch, blokir alamat di firewall, putuskan sesi VPN akun yang dicurigai. Jangan langsung mematikan atau mereset perangkat yang dicurigai, karena bukti di memori hilang.\n3. **Simpan bukti.** Salin log (router, firewall, IDS, server), tangkap lalu lintas dengan `tcpdump -w kejadian.pcap` bila masih berlangsung, simpan konfigurasi perangkat saat itu, dan catat waktu setiap tindakan. Jam yang sudah disamakan NTP sangat membantu di sini.\n4. **Pemberantasan dan pemulihan.** Tutup celahnya: ganti kredensial yang mungkin bocor, perbarui firmware, perbaiki aturan firewall, pulihkan konfigurasi dari backup yang bersih.\n5. **Evaluasi.** Tulis apa yang terjadi, mengapa tidak terdeteksi lebih cepat, dan apa yang diubah. Tambahkan aturan deteksi untuk pola yang sama.\n\n## Audit Rutin\n\nKeamanan jaringan bukan pekerjaan sekali jadi. Jadwalkan audit, misalnya tiap bulan:\n\n- **Aturan firewall**: ada aturan `accept` yang terlalu luas? Ada aturan manajemen yang terbuka dari WAN? Ada aturan yang tidak pernah terkena paket?\n- **Hasil scan**: port terbuka dibandingkan dengan daftar layanan yang seharusnya ada (bab 9).\n- **Konfigurasi perangkat**: dibandingkan dengan tabel hardening di atas.\n\nSetiap temuan diberi **prioritas** agar yang paling berbahaya ditangani dulu. Contoh pedoman sederhana: layanan manajemen atau protokol tanpa enkripsi yang terbuka dari internet adalah **tinggi**; Telnet di LAN atau firmware usang adalah **sedang**; log yang belum terpusat adalah **rendah**. Proyek akhir kelas ini adalah membuat fungsi audit seperti itu.\n\n## Rangkuman\n\n- Hardening: kredensial unik per admin, manajemen terenkripsi dan terbatas, layanan tak perlu dimatikan, firmware diperbarui, backup di luar perangkat, NTP, dan log terpusat.\n- DDoS besar perlu bantuan hulu; di sisimu, jangan menjadi amplifier dan batasi koneksi per sumber.\n- Brute force ditahan dengan tidak membuka manajemen ke internet, sandi kuat atau kunci SSH, dan blokir sementara.\n- MITM, rogue DHCP, dan rogue AP ditangkal dengan DHCP snooping, DAI, 802.1X, dan enkripsi.\n- Respons insiden jaringan: deteksi, isolasi tanpa menghapus bukti, simpan log dan pcap, perbaiki penyebab, lalu evaluasi.\n- Audit rutin memeriksa firewall, hasil scan, dan konfigurasi perangkat, lalu mengurutkan temuan menurut prioritas.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Router kantor diduga dipakai menyerang pihak lain. Langkah penahanan mana yang paling tepat?",
+     "code": "",
+     "options": [
+      "Hapus semua log agar ruang cukup",
+      "Tunggu sampai serangan berhenti sendiri",
+      "Langsung reset pabrik agar bersih",
+      "Isolasi port atau blokir alamat, lalu simpan log dan konfigurasi saat itu"
+     ],
+     "answer": 3,
+     "explanation": "Penahanan harus menghentikan dampak tanpa menghapus bukti. Reset pabrik menghilangkan bukti."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa router kantor biasa tidak bisa menahan DDoS volumetrik yang besar?",
+     "code": "",
+     "options": [
+      "Karena saluran internet sudah penuh sebelum paket sampai ke router",
+      "Karena DDoS hanya memakai UDP",
+      "Karena router tidak punya log",
+      "Karena firewall router kantor selalu stateless sehingga tidak bisa menghitung koneksi"
+     ],
+     "answer": 0,
+     "explanation": "Lalu lintas DDoS besar memenuhi saluran dari ISP. Mitigasinya perlu di hulu, misalnya oleh ISP."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Berkas hasil /export show-sensitive harus diperlakukan serahasia sandi.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "show-sensitive menyertakan data sensitif seperti sandi dan kunci dalam berkas teks."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dalam audit, temuan mana yang wajar diberi prioritas paling tinggi?",
+     "code": "",
+     "options": [
+      "Log belum dikirim ke server pusat",
+      "Winbox terbuka dari internet",
+      "Jam switch selisih satu menit",
+      "Backup terakhir dua minggu lalu"
+     ],
+     "answer": 1,
+     "explanation": "Layanan manajemen yang terbuka ke internet langsung bisa diserang brute force atau celah firmware."
+    }
+   ],
+   "exercises": []
+  }
+ ]
+}

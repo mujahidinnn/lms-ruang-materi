@@ -1,0 +1,380 @@
+{
+ "theme": "netsec",
+ "deck": "Keamanan Jaringan",
+ "kicker": "KELAS",
+ "subtitle": "Segmentasi, nftables, firewall MikroTik, ACL, layer 2, 802.1X, VPN, IDS, nmap, dan hardening",
+ "slides": [
+  {
+   "title": "Keamanan Jaringan"
+  },
+  {
+   "title": "Kenapa satu firewall tidak cukup",
+   "kicker": "PERTAHANAN BERLAPIS",
+   "bullets": [
+    "Satu kontrol pasti suatu saat gagal atau salah konfigurasi",
+    "Pertahanan berlapis: tiap lapis menahan yang lolos dari lapis lain",
+    "Lapis fisik, layer 2, jaringan, perangkat, aplikasi, dan manusia",
+    "Tujuannya memperlambat, membatasi, dan mendeteksi penyerang"
+   ]
+  },
+  {
+   "title": "Zona dan segmentasi",
+   "kicker": "PERTAHANAN BERLAPIS",
+   "bullets": [
+    "Kelompokkan perangkat menurut tingkat kepercayaan dan fungsi",
+    "Contoh zona: staf, server, tamu, CCTV/IoT, manajemen",
+    "Lalu lintas antarzona wajib lewat firewall dan bisa dicatat",
+    "Satu perangkat jebol tidak langsung membuka semuanya"
+   ]
+  },
+  {
+   "title": "DMZ dan VLAN tamu",
+   "kicker": "PERTAHANAN BERLAPIS",
+   "bullets": [
+    "DMZ: zona untuk server yang harus dijangkau dari internet",
+    "Internet boleh ke DMZ, DMZ tidak boleh bebas ke LAN",
+    "VLAN tamu: hanya ke internet, tidak ke LAN dan manajemen",
+    "Jaringan manajemen perangkat dipisah dan dibatasi ketat"
+   ],
+   "code": "Internet --> [Firewall] --> DMZ (web, mail)\n                |\n                +--> LAN staf\n                +--> VLAN tamu (internet saja)\n                +--> VLAN manajemen"
+  },
+  {
+   "title": "Zero trust sekilas",
+   "kicker": "PERTAHANAN BERLAPIS",
+   "bullets": [
+    "Tidak ada jaringan yang otomatis dipercaya, termasuk LAN",
+    "Setiap akses diverifikasi: identitas, perangkat, konteks",
+    "Hak akses sekecil mungkin dan diperiksa terus",
+    "Segmentasi kecil (mikro) mendukung zero trust"
+   ],
+   "note": "Zero trust adalah arah desain, bukan produk yang tinggal dibeli."
+  },
+  {
+   "title": "Netfilter, iptables, nftables",
+   "kicker": "FIREWALL NFTABLES",
+   "bullets": [
+    "Netfilter: kerangka penyaring paket di kernel Linux",
+    "iptables: alat lama, tabel terpisah untuk IPv4, IPv6, ARP",
+    "nftables: pengganti iptables, satu alat nft untuk semua",
+    "Family inet menangani IPv4 dan IPv6 sekaligus"
+   ]
+  },
+  {
+   "title": "Tabel, chain, hook, policy",
+   "kicker": "FIREWALL NFTABLES",
+   "bullets": [
+    "Tabel menampung chain; kamu yang menamainya",
+    "Base chain menempel ke hook: prerouting, input, forward, output, postrouting",
+    "Priority menentukan urutan chain di hook yang sama (filter = 0)",
+    "Policy: nasib paket yang tidak cocok aturan mana pun"
+   ],
+   "code": "table inet filter {\n  chain input {\n    type filter hook input priority filter; policy drop;\n  }\n}"
+  },
+  {
+   "title": "Firewall stateful dengan ct state",
+   "kicker": "FIREWALL NFTABLES",
+   "bullets": [
+    "Connection tracking mengingat setiap koneksi",
+    "established dan related: bagian dari koneksi yang sudah ada",
+    "invalid: paket aneh, buang",
+    "new: baru diputuskan oleh aturan berikutnya"
+   ],
+   "code": "ct state established,related accept\nct state invalid drop\niifname \"lo\" accept\ntcp dport 22 ip saddr 192.168.10.0/24 accept"
+  },
+  {
+   "title": "Set dan perintah penting",
+   "kicker": "FIREWALL NFTABLES",
+   "bullets": [
+    "Set anonim: tcp dport { 80, 443 } accept",
+    "Set bernama bisa diubah tanpa menulis ulang aturan",
+    "nft list ruleset untuk melihat semua aturan",
+    "nft -c -f berkas untuk cek sintaks sebelum memuat"
+   ],
+   "code": "set admin {\n  type ipv4_addr; flags interval;\n  elements = { 192.168.99.0/24 }\n}\nip saddr @admin tcp dport 22 accept"
+  },
+  {
+   "title": "Melindungi router itu sendiri",
+   "kicker": "FIREWALL MIKROTIK",
+   "bullets": [
+    "Chain input: paket yang ditujukan ke router",
+    "Izinkan established,related, buang invalid",
+    "Manajemen (Winbox, SSH) hanya dari address-list admin",
+    "Akhiri dengan drop untuk yang tidak berasal dari LAN"
+   ]
+  },
+  {
+   "title": "Address-list untuk manajemen",
+   "kicker": "FIREWALL MIKROTIK",
+   "bullets": [
+    "Daftar alamat admin dipakai banyak aturan sekaligus",
+    "Tambah atau hapus admin tanpa menyentuh aturan",
+    "Bisa diisi otomatis dengan add-src-to-address-list",
+    "Entri dinamis bisa diberi batas waktu"
+   ],
+   "code": "/ip firewall address-list add list=admin address=192.168.88.10\n/ip firewall filter add chain=input protocol=tcp \\\n  dst-port=22,8291 src-address-list=admin action=accept\n/ip firewall filter add chain=input protocol=tcp \\\n  dst-port=22,8291 action=drop"
+  },
+  {
+   "title": "Matikan layanan yang tidak perlu",
+   "kicker": "FIREWALL MIKROTIK",
+   "bullets": [
+    "/ip service: telnet, ftp, www, api biasanya tidak dipakai",
+    "Batasi layanan yang tersisa dengan address=",
+    "MAC server dan neighbor discovery hanya di antarmuka LAN",
+    "Bandwidth test server dan DNS remote dimatikan bila tak perlu"
+   ],
+   "code": "/ip service set telnet disabled=yes\n/ip service set ftp disabled=yes\n/ip service set ssh address=192.168.88.0/24\n/ip ssh set strong-crypto=yes"
+  },
+  {
+   "title": "Access control list",
+   "kicker": "ACL",
+   "bullets": [
+    "Daftar permit/deny yang dibaca berurutan, cocok pertama menang",
+    "Di akhir ACL ada deny tersirat untuk semua",
+    "Dipasang di antarmuka, arah masuk (in) atau keluar (out)",
+    "Stateless: balasan harus diizinkan sendiri"
+   ]
+  },
+  {
+   "title": "Standard vs extended",
+   "kicker": "ACL",
+   "bullets": [
+    "Standard: hanya melihat alamat sumber",
+    "Extended: sumber, tujuan, protokol, dan port",
+    "Standard dipasang dekat tujuan, extended dekat sumber",
+    "Named ACL lebih mudah dibaca dan disunting"
+   ],
+   "code": "access-list 10 permit 192.168.10.0 0.0.0.255\naccess-list 110 deny tcp any host 10.0.0.5 eq 23\naccess-list 110 permit ip any any"
+  },
+  {
+   "title": "Wildcard mask",
+   "kicker": "ACL",
+   "bullets": [
+    "Bit 0 = harus sama, bit 1 = bebas",
+    "Sering kebalikan subnet mask: /24 jadi 0.0.0.255",
+    "host 10.0.0.5 = 10.0.0.5 0.0.0.0",
+    "any = 0.0.0.0 255.255.255.255"
+   ],
+   "code": "192.168.16.0 0.0.3.255\n-> cocok 192.168.16.0 sampai 192.168.19.255"
+  },
+  {
+   "title": "Port security dan batas MAC",
+   "kicker": "KEAMANAN LAYER 2",
+   "bullets": [
+    "Batasi jumlah MAC yang boleh belajar di satu port",
+    "Menahan MAC flooding yang membanjiri tabel MAC",
+    "Pelanggaran: protect, restrict, atau shutdown port",
+    "Port tak terpakai: matikan dan masukkan VLAN kosong"
+   ]
+  },
+  {
+   "title": "DHCP snooping",
+   "kicker": "KEAMANAN LAYER 2",
+   "bullets": [
+    "Port trusted: ke server DHCP resmi atau uplink",
+    "Port untrusted: tawaran DHCP dari sini dibuang",
+    "Menghentikan rogue DHCP server di LAN",
+    "Membangun tabel binding: MAC, IP, VLAN, port"
+   ]
+  },
+  {
+   "title": "ARP spoofing dan DAI",
+   "kicker": "KEAMANAN LAYER 2",
+   "bullets": [
+    "ARP tidak punya autentikasi, siapa pun bisa mengaku",
+    "Penyerang mengaku sebagai gateway untuk menyadap (MITM)",
+    "Dynamic ARP Inspection mencocokkan ARP dengan tabel binding",
+    "ARP yang tidak cocok di port untrusted dibuang"
+   ]
+  },
+  {
+   "title": "VLAN hopping dan BPDU guard",
+   "kicker": "KEAMANAN LAYER 2",
+   "bullets": [
+    "Switch spoofing: port negosiasi jadi trunk, matikan negosiasi",
+    "Double tagging: memanfaatkan native VLAN pada trunk",
+    "Native VLAN jangan dipakai pengguna",
+    "BPDU guard mematikan port akses yang menerima BPDU"
+   ],
+   "note": "Semua fitur ini ada di switch managed; nama perintahnya beda per vendor."
+  },
+  {
+   "title": "Tiga peran 802.1X",
+   "kicker": "802.1X DAN RADIUS",
+   "bullets": [
+    "Supplicant: perangkat yang minta masuk (laptop, ponsel)",
+    "Authenticator: switch atau AP yang menjaga port",
+    "Authentication server: biasanya server RADIUS",
+    "Sebelum lolos, port hanya meneruskan EAPOL"
+   ],
+   "code": "Laptop --EAPOL--> Switch/AP --RADIUS--> Server\n(supplicant)    (authenticator)     (FreeRADIUS)"
+  },
+  {
+   "title": "RADIUS dan metode EAP",
+   "kicker": "802.1X DAN RADIUS",
+   "bullets": [
+    "RADIUS: UDP 1812 autentikasi, 1813 accounting",
+    "Authenticator dan server berbagi shared secret",
+    "EAP-TLS: sertifikat di dua sisi, paling kuat",
+    "PEAP dan EAP-TTLS: sandi di dalam terowongan TLS"
+   ]
+  },
+  {
+   "title": "WPA2/WPA3-Enterprise dan FreeRADIUS",
+   "kicker": "802.1X DAN RADIUS",
+   "bullets": [
+    "Personal: satu sandi untuk semua; Enterprise: akun per orang",
+    "Akun keluar? Matikan akunnya, sandi Wi-Fi tak perlu diganti",
+    "RADIUS bisa memberi VLAN berbeda per pengguna",
+    "FreeRADIUS: clients.conf, users, uji dengan radtest"
+   ],
+   "code": "radiusd -X        # jalankan mode debug\nradtest siswa1 Rahasia123 127.0.0.1 0 testing123"
+  },
+  {
+   "title": "Site-to-site vs remote access",
+   "kicker": "VPN",
+   "bullets": [
+    "Site-to-site: dua jaringan kantor tersambung lewat gateway",
+    "Remote access: satu pengguna tersambung ke jaringan kantor",
+    "Full tunnel: semua lalu lintas lewat VPN",
+    "Split tunnel: hanya subnet kantor yang lewat VPN"
+   ]
+  },
+  {
+   "title": "IPsec dan IKEv2",
+   "kicker": "VPN",
+   "bullets": [
+    "IKEv2 (RFC 7296) merundingkan kunci dan SA",
+    "IKE_SA_INIT lalu IKE_AUTH: empat pesan di kasus umum",
+    "UDP 500, pindah ke UDP 4500 bila ada NAT",
+    "ESP mengenkripsi; mode tunnel atau transport"
+   ]
+  },
+  {
+   "title": "WireGuard",
+   "kicker": "VPN",
+   "bullets": [
+    "Kunci privat/publik Curve25519 per peer, lewat UDP",
+    "AllowedIPs: tabel rute saat kirim, filter sumber saat terima",
+    "PersistentKeepalive 25 detik membantu di balik NAT",
+    "wg-quick up wg0 menyalakan dari berkas konfigurasi"
+   ],
+   "code": "[Interface]\nPrivateKey = <privat-klien>\nAddress = 10.8.0.2/32\n\n[Peer]\nPublicKey = <publik-server>\nEndpoint = vpn.contoh.id:51820\nAllowedIPs = 10.8.0.0/24, 192.168.10.0/24\nPersistentKeepalive = 25"
+  },
+  {
+   "title": "WireGuard di RouterOS 7 dan OpenVPN",
+   "kicker": "VPN",
+   "bullets": [
+    "/interface wireguard add listen-port=13231 name=wireguard1",
+    "Peer: public-key, allowed-address, endpoint-address",
+    "Jangan lupa aturan input untuk port UDP WireGuard",
+    "OpenVPN: berbasis TLS, port bawaan 1194, klien di banyak OS"
+   ]
+  },
+  {
+   "title": "IDS vs IPS",
+   "kicker": "IDS, IPS, DAN LOG",
+   "bullets": [
+    "IDS: mengamati salinan lalu lintas, memberi peringatan",
+    "IPS: berada di jalur, bisa membuang paket",
+    "Signature: mencocokkan pola serangan yang dikenal",
+    "Anomali: menandai yang menyimpang dari kebiasaan"
+   ]
+  },
+  {
+   "title": "Suricata",
+   "kicker": "IDS, IPS, DAN LOG",
+   "bullets": [
+    "Mesin IDS/IPS open source dari OISF",
+    "IDS: baca antarmuka, misalnya -i eth0",
+    "IPS di Linux: lewat NFQUEUE, misalnya -q 0",
+    "Aturan: aksi, header, opsi dalam kurung"
+   ],
+   "code": "alert tcp $EXTERNAL_NET any -> $HOME_NET 23 \\\n  (msg:\"Akses Telnet dari luar\"; \\\n   flow:to_server; sid:1000001; rev:1;)"
+  },
+  {
+   "title": "Log terpusat dan SIEM",
+   "kicker": "IDS, IPS, DAN LOG",
+   "bullets": [
+    "Log perangkat dikirim ke satu server (syslog)",
+    "Jam semua perangkat disamakan dengan NTP",
+    "SIEM mengumpulkan, mengkorelasi, dan memberi peringatan",
+    "Peringatan harus ada yang membaca dan menindaklanjuti"
+   ]
+  },
+  {
+   "title": "Etika memindai",
+   "kicker": "PEMINDAIAN NMAP",
+   "bullets": [
+    "Pindai hanya jaringan sendiri atau dengan izin tertulis",
+    "Akses tanpa hak ke sistem orang lain melanggar UU ITE",
+    "Tulis cakupan, waktu, dan kontak sebelum memindai",
+    "Lab: VM, router latihan, atau scanme.nmap.org"
+   ],
+   "note": "Izin tertulis dulu, pindai kemudian."
+  },
+  {
+   "title": "Jenis scan",
+   "kicker": "PEMINDAIAN NMAP",
+   "bullets": [
+    "-sn: cari host hidup tanpa memindai port",
+    "-sS: SYN scan (bawaan bila root), -sT: connect scan",
+    "-sU: UDP; -sV: versi layanan; -O: tebak OS",
+    "Bawaan: 1000 port tersering; -p- untuk semua port"
+   ],
+   "code": "nmap -sn 192.168.10.0/24\nsudo nmap -sS -sV 192.168.10.1\nnmap -p 22,80,443 -oN hasil.txt 192.168.10.0/24"
+  },
+  {
+   "title": "Membaca hasil",
+   "kicker": "PEMINDAIAN NMAP",
+   "bullets": [
+    "open: ada layanan yang menerima koneksi",
+    "closed: terjangkau, tidak ada yang mendengarkan",
+    "filtered: probe tertahan filter, tidak bisa dipastikan",
+    "Bandingkan hasil dengan daftar layanan yang seharusnya ada"
+   ],
+   "code": "PORT     STATE    SERVICE\n22/tcp   open     ssh\n23/tcp   open     telnet\n80/tcp   closed   http\n443/tcp  filtered https"
+  },
+  {
+   "title": "Hardening perangkat jaringan",
+   "kicker": "HARDENING DAN RESPONS",
+   "bullets": [
+    "Ganti kredensial bawaan, buat akun per admin",
+    "Manajemen lewat SSH, matikan Telnet dan HTTP",
+    "Perbarui firmware dari sumber resmi",
+    "Backup konfigurasi rutin, simpan di luar perangkat",
+    "Samakan jam dengan NTP, kirim log ke server log"
+   ]
+  },
+  {
+   "title": "Serangan umum dan mitigasi",
+   "kicker": "HARDENING DAN RESPONS",
+   "bullets": [
+    "DoS/DDoS: rate limit, SYN cookies, bantuan ISP",
+    "Brute force: batasi sumber, blokir sementara, MFA",
+    "MITM: DAI, enkripsi, cek sertifikat",
+    "Rogue DHCP/AP: DHCP snooping, 802.1X, survei Wi-Fi"
+   ]
+  },
+  {
+   "title": "Respons insiden jaringan",
+   "kicker": "HARDENING DAN RESPONS",
+   "bullets": [
+    "Deteksi: alarm IDS, log, laporan pengguna",
+    "Tahan: isolasi port atau VLAN, blokir alamat",
+    "Simpan bukti: log, pcap, konfigurasi saat itu",
+    "Pulihkan dan perbaiki penyebab, lalu evaluasi"
+   ]
+  },
+  {
+   "title": "Audit rutin",
+   "kicker": "HARDENING DAN RESPONS",
+   "bullets": [
+    "Tinjau aturan firewall: ada yang terlalu longgar?",
+    "Bandingkan hasil scan dengan layanan yang seharusnya",
+    "Periksa konfigurasi perangkat terhadap daftar hardening",
+    "Urutkan temuan menurut prioritas lalu tindak lanjuti"
+   ],
+   "note": "Proyek akhir: fungsi audit yang menghasilkan temuan berprioritas."
+  }
+ ]
+}
