@@ -5,7 +5,7 @@
 //   npm run draft:check -- sdlc 36      (36 = slides in the deck)
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { BIAS_LIMIT, longestCorrectShare, maxPositionShare } from "../lib/answer-bias.ts";
+import { BIAS_FLOOR, BIAS_LIMIT, longestCorrectShare, maxPositionShare } from "../lib/answer-bias.ts";
 import { diagramCount, missingDiagrams } from "../lib/chapters.ts";
 import { draftSchema, failingChecks } from "../worker/prompt.ts";
 
@@ -56,6 +56,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 for (const [name, qs] of [["ujian", d.exam_questions], ["latihan", d.practice_questions], ["kuis bab", d.chapters.flatMap((c) => c.quiz)]] as const) {
   const share = longestCorrectShare(qs);
   if (share > BIAS_LIMIT) problems.push(`bias panjang opsi: ${name} ${pct(share)} opsi benar terpanjang (batas ${pct(BIAS_LIMIT)})`);
+  if (qs.length >= 10 && share < BIAS_FLOOR) problems.push(`bias panjang opsi terbalik: ${name} hanya ${pct(share)} opsi benar terpanjang (minimal ${pct(BIAS_FLOOR)})`);
 }
 const pos = maxPositionShare(d.exam_questions);
 if (pos > BIAS_LIMIT) problems.push(`bias posisi jawaban ujian: ${pct(pos)} di satu posisi (batas ${pct(BIAS_LIMIT)})`);

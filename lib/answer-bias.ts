@@ -5,6 +5,8 @@
 type Q = { type: string; options: string[]; answer: number };
 
 export const BIAS_LIMIT = 0.4;
+// Too few correct-and-longest is a tell too ("never pick the longest"); random is about 25%.
+export const BIAS_FLOOR = 0.1;
 
 const choices = (qs: Q[]) => qs.filter((q) => q.type !== "benar_salah");
 
