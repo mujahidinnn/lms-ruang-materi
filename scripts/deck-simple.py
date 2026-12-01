@@ -3549,13 +3549,207 @@ class Layers(St):
         text(s, x + 1.2, y, w - 1.45, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
+# ---------- 61. OpenLayers: projected coordinate grid, compass rose, map controls ----------
+def compass(s, cx, cy, r, ink, accent, fill=None):  # ring + four-point star, north tip in accent
+    oval(s, cx - r, cy - r, 2 * r, 2 * r, fill, line=ink, lw=1.25)
+    k = r * 0.22
+    fpoly(s, [(cx, cy - r * 0.85), (cx + k, cy), (cx - k, cy)], accent)
+    fpoly(s, [(cx, cy + r * 0.85), (cx + k, cy), (cx - k, cy)], ink)
+    fpoly(s, [(cx - r * 0.85, cy), (cx, cy - k), (cx, cy + k)], mix(ink, WHITE, 0.55))
+    fpoly(s, [(cx + r * 0.85, cy), (cx, cy - k), (cx, cy + k)], mix(ink, WHITE, 0.55))
+
+
+def crosshair(s, cx, cy, d, color, lw=1.5):
+    oval(s, cx - d / 2, cy - d / 2, d, d, None, line=color, lw=lw)
+    pline(s, [(cx - d * 0.8, cy), (cx + d * 0.8, cy)], color, lw); pline(s, [(cx, cy - d * 0.8), (cx, cy + d * 0.8)], color, lw)
+
+
+class Projection(St):
+    head = "Linux Biolinum O"; body = "Carlito"; tsize = 32; size = 19
+    pad, gap = 0.2, 0.65
+    X0, Y0 = 11880000, -690000  # EPSG:3857 metres at the grid origin
+
+    @property
+    def bg(self): return T.card
+
+    def grid(self, s, x, y, w, h, step, lbl=True, fill=WHITE):  # viewport with metre-labelled graticule
+        rect(s, x, y, w, h, fill, line=T.ink, lw=1.5)
+        for k in range(1, int(w / step + 0.01)):
+            pline(s, [(x + k * step, y), (x + k * step, y + h)], T.line, 0.75)
+            if lbl: text(s, x + k * step - 0.5, y + h + 0.06, 1.0, 0.2, f"{(self.X0 + k * 20000) // 1000}k", 8, color=T.grey, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        for k in range(1, int(h / step + 0.01)):
+            pline(s, [(x, y + k * step), (x + w, y + k * step)], T.line, 0.75)
+            if lbl: text(s, x - 0.62, y + k * step - 0.1, 0.55, 0.2, f"{(self.Y0 - k * 20000) // 1000}k", 8, color=T.grey, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def ctrl(self, s, x, y, lb):  # square map control button
+        rrect(s, x, y, 0.4, 0.4, T.ink, adj=0.15)
+        text(s, x, y, 0.4, 0.4, lb, 16, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        gx, gy, step = 7.75, 0.75, 1.0
+        self.grid(s, gx, gy, 5.0, 5.0, step)
+        for sd, (cx, cy, r, sx) in enumerate(((9.3, 2.4, 0.95, 1.2), (11.3, 4.1, 0.7, 1.0))):  # features
+            fpoly(s, blob(cx, cy, r, seed=sd * 2 + 1, sx=sx), T.light if sd else T.accent, line=T.accent, lw=1.5)
+        pline(s, [(7.75, 4.6), (9.2, 3.9), (10.4, 4.4), (12.75, 3.3)], T.ink, 2.5)
+        for cx, cy in ((9.2, 3.9), (10.4, 4.4)): oval(s, cx - 0.08, cy - 0.08, 0.16, 0.16, WHITE, line=T.ink, lw=2)
+        crosshair(s, 10.5, 2.35, 0.3, WHITE, 2)
+        self.ctrl(s, gx + 0.15, gy + 0.15, "+"); self.ctrl(s, gx + 0.15, gy + 0.6, "−")
+        compass(s, gx + 4.5, gy + 0.55, 0.38, T.ink, T.accent, WHITE)
+        rect(s, gx + 0.15, gy + 4.55, 1.4, 0.04, T.ink); rect(s, gx + 0.15, gy + 4.5, 0.025, 0.14, T.ink); rect(s, gx + 1.55, gy + 4.5, 0.025, 0.14, T.ink)
+        text(s, gx + 0.15, gy + 4.25, 1.6, 0.2, "20 km", 9, True, T.ink, gap=0, font=MONO)
+        rect(s, gx, gy + 5.5, 5.0, 0.4, T.ink)
+        text(s, gx + 0.15, gy + 5.5, 4.7, 0.4, "EPSG:3857  ·  11900000, -710000", 10, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 0.8, 6.3, 0.45, "new ol.View({ center, zoom, projection })", 13, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.3, 2.8, sl["title"], fit(sl["title"], 52, 42), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.2, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, lb in enumerate(("View", "Layer", "Source", "Control")):
+            rect(s, 0.9 + k * 1.5, 6.05, 1.35, 0.42, T.accent if k == 0 else WHITE, line=T.accent, lw=1.25)
+            text(s, 0.9 + k * 1.5, 6.05, 1.35, 0.42, lb, 12, True, WHITE if k == 0 else T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9.5, 0.35, f"EPSG:3857  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"])
+        compass(s, 12.2, 0.95, 0.4, T.ink, T.accent, WHITE)
+        pline(s, [(0.6, 1.86), (12.7, 1.86)], T.ink, 1)  # coordinate ruler
+        for k in range(0, 49): rect(s, 0.6 + k * 0.25, 1.86 - (0.1 if k % 4 == 0 else 0.05), 0.012, 0.1 if k % 4 == 0 else 0.05, T.ink)
+        return (0.6, 2.05, 12.1, 4.75)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 8.7, 7.03, 4.0, 0.25, f"x {self.X0 + n * 20000}  ·  {n}/{N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): crosshair(s, x + 0.15, cy, 0.2, T.accent if i % 2 == 0 else T.ink)
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, lw=1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.ink, lw=1.25)
+        rect(s, x, y, w, 0.4, T.ink)
+        text(s, x + 0.25, y, w - 0.5, 0.4, "main.js", 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        oval(s, x + w - 0.4, y + 0.12, 0.16, 0.16, T.accent)
+        lines, sz = code_lines(code)
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        compass(s, x + 0.65, y + h / 2, 0.28, WHITE, T.light)
+        text(s, x + 1.2, y, w - 1.45, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 62. QGIS: desktop window with Layers panel, canvas, toolbar, attribute table ----------
+class Desktop(St):
+    head = "DejaVu Sans"; body = "Carlito"; tsize = 26; size = 19
+    pad, gap = 0.2, 0.6
+    PANEL = 2.2
+    LAYERS = ("Sekolah", "Jalan", "Batas desa", "Sungai", "OSM basemap")
+
+    @property
+    def bg(self): return T.card
+
+    def titlebar(self, s, x, y, w, label, h=0.38):
+        rect(s, x, y, w, h, T.ink)
+        text(s, x + 0.15, y, w - 1.2, h, label, 10, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+        for k in range(3): rect(s, x + w - 0.75 + k * 0.22, y + h / 2 - 0.06, 0.12, 0.12, T.light if k < 2 else T.accent)
+
+    def check(self, s, x, cy, on, d=0.17):
+        rect(s, x, cy - d / 2, d, d, T.accent if on else WHITE, line=T.accent if on else T.grey, lw=1)
+        if on: pline(s, [(x + d * 0.2, cy), (x + d * 0.42, cy + d * 0.25), (x + d * 0.8, cy - d * 0.25)], WHITE, 1.5)
+
+    def layers(self, s, x, y, w, h, active, d=0.24, fs=10):  # Layers panel
+        rect(s, x, y, w, h, WHITE, line=T.line, lw=1)
+        rect(s, x, y, w, 0.3, T.light); text(s, x + 0.12, y, w - 0.2, 0.3, "Layers", fs, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+        for k, nm in enumerate(self.LAYERS):
+            cy = y + 0.3 + d * 0.9 + k * d * 1.45
+            if k == active: rect(s, x + 0.02, cy - d * 0.65, w - 0.04, d * 1.3, T.light)
+            self.check(s, x + 0.12, cy, k != 4 or active == 4, d * 0.7)
+            sym = (lambda cx: oval(s, cx, cy - d * 0.17, d * 0.34, d * 0.34, T.accent), lambda cx: rect(s, cx, cy - 0.015, d * 0.45, 0.03, T.ink),
+                   lambda cx: rect(s, cx, cy - d * 0.17, d * 0.4, d * 0.34, T.light, line=T.accent, lw=0.75), lambda cx: rect(s, cx, cy - 0.015, d * 0.45, 0.03, T.grey),
+                   lambda cx: rect(s, cx, cy - d * 0.17, d * 0.4, d * 0.34, mix(T.line, T.ink, 0.1)))[k]
+            sym(x + 0.12 + d * 0.9)
+            text(s, x + 0.12 + d * 1.6, cy - d / 2, w - d * 1.8, d, nm, fs, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+    def toolbar(self, s, x, y, w, h, k=10, d=0.2):
+        rect(s, x, y, w, h, mix(T.card, T.ink, 0.05), line=T.line, lw=0.75)
+        for i in range(k):
+            xx = x + 0.15 + i * (d + 0.12) + (0.15 if i > 3 else 0) + (0.15 if i > 7 else 0)
+            if xx + d > x + w - 0.1: break
+            rect(s, xx, y + (h - d) / 2, d, d, T.accent if i in (0, 5) else WHITE, line=T.grey, lw=0.75)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        x, y, w, h = 6.1, 0.6, 6.9, 6.3
+        rect(s, x, y, w, h, T.card, line=T.mid, lw=1.5)
+        self.titlebar(s, x, y, w, "sekolah.qgz — QGIS 3.40")
+        self.toolbar(s, x, y + 0.38, w, 0.42, 14)
+        py = y + 0.8
+        self.layers(s, x, py, 1.75, 3.55, 0)
+        cx0, cw, ch = x + 1.75, w - 1.75, 3.55   # map canvas
+        rect(s, cx0, py, cw, ch, WHITE, line=T.line, lw=1)
+        fpoly(s, blob(cx0 + 1.5, py + 1.3, 0.85, seed=3, sx=1.3), T.light, line=T.accent, lw=1.5)
+        fpoly(s, blob(cx0 + 3.6, py + 2.4, 0.7, seed=5, sx=1.2), T.light, line=T.accent, lw=1.5)
+        pline(s, [(cx0, py + 2.8), (cx0 + 1.6, py + 2.2), (cx0 + 2.6, py + 2.7), (cx0 + cw, py + 1.2)], T.grey, 2)
+        pline(s, [(cx0 + 0.6, py), (cx0 + 1.7, py + 1.2), (cx0 + 2.2, py + ch)], T.ink, 1.5)
+        for dx, dy in ((1.2, 1.0), (1.8, 1.6), (3.4, 2.2), (4.0, 2.7), (2.6, 0.8)): oval(s, cx0 + dx - 0.07, py + dy - 0.07, 0.14, 0.14, T.accent, line=WHITE, lw=1)
+        ty = py + ch + 0.1   # attribute table
+        rect(s, x + 0.1, ty, w - 0.2, 1.4, WHITE, line=T.line, lw=1)
+        rect(s, x + 0.1, ty, w - 0.2, 0.3, T.light)
+        for k, (cxx, hd) in enumerate(((0.2, "fid"), (1.0, "nama"), (3.2, "jenis"), (5.0, "siswa"))):
+            text(s, x + 0.1 + cxx, ty, 1.8, 0.3, hd, 9, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        for r, row in enumerate((("1", "SDN 01 Menteng", "SD", "412"), ("2", "SMPN 5 Jakarta", "SMP", "688"), ("3", "SMAN 8", "SMA", "945"))):
+            if r == 1: rect(s, x + 0.11, ty + 0.3 + r * 0.33, w - 0.22, 0.33, T.light)
+            for cxx, v in zip((0.2, 1.0, 3.2, 5.0), row): text(s, x + 0.1 + cxx, ty + 0.3 + r * 0.33, 1.9, 0.33, v, 9, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        rect(s, x, y + h - 0.28, w, 0.28, mix(T.ink, T.accent, 0.3))
+        text(s, x + 0.15, y + h - 0.28, w - 0.3, 0.28, "Koordinat 106.8272,-6.1754   Skala 1:25000   Rotasi 0.0°   EPSG:4326", 8, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        logo(s, "white", 0.9, 0.75, 0.55)
+        text(s, 1.6, 0.8, 4.3, 0.45, "QGIS Desktop  ·  3.40 LTR", 13, True, T.light, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 4.9, 2.9, sl["title"], fit(sl["title"], 44, 36), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.65, 4.8, 1.2, spec.get("subtitle", ""), 16, color=SLATE, gap=0, font=self.body)
+        for k, lb in enumerate(("Layers", "Browser", "Processing")):
+            rect(s, 0.9 + k * 1.6, 6.2, 1.45, 0.4, T.accent if k == 0 else T.ink, line=T.accent, lw=1.25)
+            text(s, 0.9 + k * 1.6, 6.2, 1.45, 0.4, lb, 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        self.titlebar(s, 0, 0, W, f"{spec['deck']} — QGIS 3.40")
+        self.layers(s, 0, 0.38, self.PANEL, 6.4, n % 5)
+        self.toolbar(s, self.PANEL, 0.38, W - self.PANEL, 0.4, 24)
+        text(s, 2.6, 0.95, 9.8, 0.3, f"{kick(sl).upper()}", 11, True, T.accent, gap=0, font=MONO)
+        self.title(s, 2.6, 1.25, 10.1, sl["title"], h=0.7)
+        rect(s, 2.6, 2.0, 10.1, 0.015, T.line)
+        return (2.6, 2.15, 10.1, 4.65)
+
+    def foot(self, s, n, sl):
+        rect(s, 0, 7.18, W, 0.32, mix(T.ink, T.accent, 0.3))
+        text(s, 0.2, 7.18, 8, 0.32, "Koordinat 106.8272,-6.1754   Skala 1:25000   EPSG:4326", 9, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 10.2, 7.18, 2.9, 0.32, f"{n} / {N}", 9, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): self.check(s, x, cy, True, 0.22)
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.04, w, h - 0.08, WHITE if i % 2 else T.light, line=T.line, lw=0.75)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.line, lw=1)
+        rect(s, x, y, w, 0.34, T.light)
+        text(s, x + 0.2, y, w - 0.4, 0.34, "Python Console", 10, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+        lines, sz = code_lines(code)
+        text(s, x + 0.25, y + 0.5, w - 0.5, h - 0.6, lines, sz, color=T.ink, gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        rect(s, x + 0.2, y + h / 2 - 0.18, 1.0, 0.36, T.accent)
+        text(s, x + 0.2, y + h / 2 - 0.18, 1.0, 0.36, "TIPS", 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, x + 1.45, y, w - 1.7, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
 STYLES = {"npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
           "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip,
           "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook,
           "layanan": Daemon, "netsec": Firewall,
-          "sig": Contour, "leaflet": Tiles, "maplibre": Extrude, "turf": Buffer, "postgis": Geom, "ogc": Layers}
+          "sig": Contour, "leaflet": Tiles, "maplibre": Extrude, "turf": Buffer, "postgis": Geom, "ogc": Layers, "openlayers": Projection, "qgis": Desktop}
 st = STYLES[spec["theme"]]()
 
 

@@ -1,0 +1,724 @@
+{
+  "slug": "api-puskesmas-terdekat",
+  "title": "API Puskesmas Terdekat",
+  "summary": "Bangun REST API geospasial dengan Node.js, Express, dan PostgreSQL + PostGIS di Docker Compose: rancang skema dan indeks GiST, impor data CSV dan GeoJSON, tulis endpoint terdekat (KNN), kotak, radius, dan spatial join yang aman dari injeksi SQL, buktikan indeks dipakai dengan EXPLAIN, uji, tampilkan di peta Leaflet, lalu online-kan di VPS.",
+  "level": "lanjut",
+  "est_hours": 11,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "siapa-pemakai-peta-faskes",
+      "title": "Siapa yang mencari puskesmas?",
+      "est_minutes": 15,
+      "body": "## Peta yang menjawab \"puskesmas mana yang paling dekat?\"\n\nSaat sakit di tempat yang asing, pertanyaan pertama biasanya sama: **puskesmas mana yang paling dekat dari sini?** Aplikasi peta bisa menjawabnya, tapi di belakangnya ada API yang menghitung jarak, mencari di dalam kotak peta, dan menggabungkan titik dengan wilayah. Itulah yang akan kamu bangun, dengan PostgreSQL + PostGIS sebagai mesin hitungnya.\n\nPengguna API ini adalah **developer lain**: pembuat aplikasi peta, dasbor dinas kesehatan, atau chatbot. Mereka hanya melihat alamat, parameter, dan jawaban GeoJSON, jadi brief-nya berbicara tentang **kontrak**.\n\n## Yang perlu kamu kerjakan\n\n1. Lengkapi kalimat: **\"API ini dipakai oleh ___ untuk ___.\"** Contoh: \"dipakai oleh aplikasi peta untuk menampilkan puskesmas di sekitar pengguna\".\n2. Tulis tiga pertanyaan yang **pasti** terjawab di versi pertama.\n3. Tulis dari mana datanya. Di proyek ini datanya **fiktif** (disediakan di langkah impor), tapi tulis bagaimana kamu akan mengganti dengan data nyata, misalnya dari data terbuka pemerintah daerah.\n4. Tulis tujuan pribadimu. Proyek ini cocok untuk melamar posisi **backend**, **GIS developer**, atau **full-stack** karena menunjukkan SQL spasial, API, tes, dan deploy.\n5. Tulis batas versi pertama. Saran kuat: **tanpa login, tanpa rute jalan, tanpa jam buka**. Jarak di sini adalah garis lurus, bukan jarak tempuh.\n\n> Ukuran keberhasilan: developer lain bisa memakai API-mu hanya dengan membaca README.\n\nSalin template di bagian Bahan ke catatanmu.\n",
+      "materials": [
+        {
+          "id": "m-pz-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief API Puskesmas Terdekat\n\nAPI ini dipakai oleh ___ untuk ___.\n\nTiga pertanyaan yang pasti bisa dijawab di versi pertama:\n1. ___\n2. ___\n3. ___\n\nWilayah dan data: ___ (fiktif atau nyata? dari mana?)\nTujuan pribadi: ___\nTidak dibuat di versi pertama: ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-brief-pemakai",
+          "text": "Kalimat \"API ini dipakai oleh ___ untuk ___\" sudah terisi."
+        },
+        {
+          "id": "pz-brief-tiga",
+          "text": "Tiga pertanyaan yang pasti terjawab sudah ditulis."
+        },
+        {
+          "id": "pz-brief-data",
+          "text": "Sudah jelas data yang dipakai fiktif atau nyata, dan dari mana."
+        },
+        {
+          "id": "pz-brief-batas",
+          "text": "Batas versi pertama sudah ditulis (tanpa login, tanpa rute jalan)."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "petakan-pertanyaan-spasial",
+      "title": "Dari pertanyaan sehari-hari ke pertanyaan spasial",
+      "est_minutes": 20,
+      "body": "## Bahasa sehari-hari dulu, SQL belakangan\n\nPemakai tidak berkata \"jalankan KNN\". Mereka berkata \"yang paling dekat\". Tugasmu menerjemahkan kalimat sehari-hari menjadi **jenis pertanyaan spasial**. Hampir semua pertanyaan peta jatuh ke empat jenis ini:\n\n| Kalimat pemakai | Jenis pertanyaan | Bentuk jawabannya |\n| --- | --- | --- |\n| \"Puskesmas mana yang paling dekat dari sini?\" | Terdekat (nearest neighbor) | n titik, diurutkan menurut jarak |\n| \"Ada puskesmas apa saja di layar peta ini?\" | Di dalam kotak (bounding box) | semua titik di dalam persegi panjang |\n| \"Mana yang bisa kujangkau dalam 1 km?\" | Dalam radius | titik dengan jarak <= batas |\n| \"Puskesmas di kecamatan saya apa saja?\" | Di dalam wilayah | titik yang jatuh di dalam poligon |\n\n## Yang perlu kamu kerjakan\n\n1. Tulis lima sampai tujuh pertanyaan yang mungkin diajukan pemakai, dengan kata-katamu sendiri.\n2. Golongkan tiap pertanyaan ke salah satu dari empat jenis di atas. Kalau ada yang tidak masuk (misalnya \"rute tercepat\"), tandai **nanti**.\n3. Pilih empat pertanyaan **wajib** untuk versi pertama. Yang lain masuk daftar rencana di README.\n4. Tulis tiga hal yang bisa **salah**: `lat` bukan angka, kotak peta terbalik (barat lebih besar dari timur), kecamatan yang diminta tidak ada.\n\n## Kesalahan yang tidak bisa ditangkap validasi\n\nAda satu kesalahan yang diam-diam: **lat dan lon tertukar**. Titik `(110.35, -7.79)` yang dibaca sebagai lat=110 jelas ditolak (di luar -90 sampai 90), tapi titik di dekat khatulistiwa yang tertukar akan tampak valid dan hasilnya salah tanpa pesan error. Satu-satunya pertahanan: konsisten, dan tulis tes yang memeriksa **urutan koordinat** (kamu akan melakukannya di langkah tes).\n",
+      "materials": [],
+      "checks": [
+        {
+          "id": "pz-ide-pertanyaan",
+          "text": "Kamu punya daftar pertanyaan pemakai dalam bahasa sehari-hari."
+        },
+        {
+          "id": "pz-ide-jenis",
+          "text": "Setiap pertanyaan sudah digolongkan: terdekat, di dalam kotak, dalam radius, atau di dalam wilayah."
+        },
+        {
+          "id": "pz-ide-prioritas",
+          "text": "Empat pertanyaan wajib sudah dipilih, sisanya masuk daftar nanti."
+        },
+        {
+          "id": "pz-ide-gagal",
+          "text": "Kamu menulis tiga input yang bisa salah (lat bukan angka, bbox terbalik, kecamatan tidak ada)."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-stack-postgis",
+      "title": "Pilih tumpukan teknologi: Express, PostGIS, Docker",
+      "est_minutes": 20,
+      "body": "## Tumpukan teknologi\n\n| Bagian | Pilihan | Alasan singkat |\n| --- | --- | --- |\n| Runtime | Node.js 22 atau lebih baru | JavaScript di server, punya test runner dan pembaca `.env` bawaan |\n| Framework | Express 5 | Kecil, matang, error di fungsi `async` otomatis diteruskan ke penanganan error |\n| Database | PostgreSQL 18 + PostGIS 3.7 | PostGIS menambahkan tipe `geometry`/`geography`, fungsi spasial, dan indeks GiST |\n| Driver | `pg` | SQL ditulis langsung, nilai dikirim sebagai parameter terikat |\n| Menjalankan | Docker Compose | Satu perintah menghidupkan database yang sama di laptop dan di server |\n| Peta | Leaflet | Pustaka peta kecil yang membaca GeoJSON langsung |\n| Uji | `node:test` + `supertest` | Tanpa framework tes tambahan |\n\nBacaan pendukung di Ruang Materi kalau ada bagian yang terasa baru: kelas [PostGIS](/belajar/postgis), [PostgreSQL](/belajar/postgresql), [Express.js](/belajar/expressjs), dan [Leaflet](/belajar/leaflet).\n\n## Kenapa versi image di-pin\n\nKita memakai `postgis/postgis:18-3.7`: PostgreSQL 18, PostGIS 3.7. Tag `latest` bisa berubah saat kamu menarik image lagi, dan upgrade mayor PostgreSQL tidak bisa dilakukan hanya dengan mengganti image (format data berubah). Dengan tag yang di-pin, laptopmu, server, dan kawanmu menjalankan hal yang sama. Cek tag terbaru di halaman Docker Hub pada bagian Bahan sebelum memulai, dan pakai pasangan yang sama dari awal sampai akhir.\n\n## Tiga hal tentang koordinat\n\n![Urutan koordinat dan dua tipe: geometry menghitung di bidang datar (satuan derajat), geography menghitung di permukaan bumi (satuan meter)](/studio/api-puskesmas-terdekat/lon-lat-geography.svg)\n\n1. **SRID 4326** berarti WGS 84, sistem lat/lon yang dipakai GPS dan GeoJSON.\n2. **Urutan: lon dulu, lat kemudian** (x, y). GeoJSON, `ST_MakePoint`, dan `ST_MakeEnvelope` semuanya begitu. Google Maps dan kebanyakan orang menyebut \"lat, lon\". Di API kita, query string memakai nama (`lat=...&lon=...`) supaya tidak ada yang bingung.\n3. **geometry vs geography.** `geometry` menghitung di bidang datar sehingga jarak berupa derajat (tidak berguna untuk manusia). `geography` menghitung di bumi dan menjawab dalam **meter**. Kita menyimpan `geometry` (lebih cepat dan fungsinya lengkap) dan mengubahnya ke `geography` saat butuh meter.\n\n## Yang perlu kamu siapkan\n\n1. Pasang Node.js 22 atau lebih baru (`node -v`).\n2. Pasang Docker dengan Docker Compose (`docker compose version`).\n3. Pastikan `curl` ada.\n4. Buka halaman RFC 7946 dan cari bagian tentang urutan koordinat. Tulis dengan kata-katamu sendiri.\n",
+      "materials": [
+        {
+          "id": "m-pz-postgis-docs",
+          "kind": "tautan",
+          "name": "Dokumentasi PostGIS",
+          "url": "https://postgis.net/documentation/"
+        },
+        {
+          "id": "m-pz-postgis-image",
+          "kind": "tautan",
+          "name": "Image Docker postgis/postgis",
+          "url": "https://hub.docker.com/r/postgis/postgis"
+        },
+        {
+          "id": "m-pz-rfc7946",
+          "kind": "tautan",
+          "name": "RFC 7946: format GeoJSON",
+          "url": "https://datatracker.ietf.org/doc/html/rfc7946"
+        },
+        {
+          "id": "m-pz-express-v5",
+          "kind": "tautan",
+          "name": "Express: panduan pindah ke versi 5",
+          "url": "https://expressjs.com/en/guide/migrating-5/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-tek-stack",
+          "text": "Kamu bisa menyebut peran Node.js, Express, PostgreSQL + PostGIS, Docker Compose, dan Leaflet."
+        },
+        {
+          "id": "pz-tek-versi",
+          "text": "Kamu tahu kenapa versi image di-pin (postgis/postgis:18-3.7), bukan latest."
+        },
+        {
+          "id": "pz-tek-srid",
+          "text": "Kamu bisa menjelaskan arti SRID 4326 dan urutan lon, lat."
+        },
+        {
+          "id": "pz-tek-alat",
+          "text": "Docker, Node.js 22 atau lebih baru, dan curl sudah terpasang."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-skema-dan-endpoint",
+      "title": "Rancang skema, indeks, dan kontrak endpoint",
+      "est_minutes": 50,
+      "body": "## Kontrak lebih dulu, kode kemudian\n\nSebelum menulis SQL, tetapkan apa yang dijanjikan API. Kontrak yang rapi membuat langkah ngoding terasa seperti mengisi kotak.\n\n![Kontrak API Puskesmas Terdekat: empat endpoint, dua tabel, dan indeks GiST yang menopangnya](/studio/api-puskesmas-terdekat/skema-dan-endpoint.svg)\n\n## Dua tabel, tiga indeks\n\n- `puskesmas(id, nama, kecamatan, geom geometry(Point, 4326))`. Kolom `kecamatan` berisi nama menurut sumber data.\n- `kecamatan(id, nama, geom geometry(MultiPolygon, 4326))`. Satu kecamatan bisa terdiri dari beberapa petak terpisah (pulau, kantong wilayah), karena itu `MultiPolygon`.\n\nIndeks **GiST** membuat pencarian spasial tidak perlu membaca semua baris. Kita membuat tiga: satu di `puskesmas.geom`, satu di `kecamatan.geom`, dan satu lagi **indeks ekspresi** pada `(geom::geography)` supaya pencarian dalam meter juga bisa memakai indeks. Di langkah EXPLAIN kamu akan melihat sendiri bedanya.\n\n## Keluaran: GeoJSON\n\nSemua endpoint menjawab `FeatureCollection` menurut RFC 7946, dengan header `Content-Type: application/geo+json`:\n\n```json\n{\n  \"type\": \"FeatureCollection\",\n  \"features\": [\n    {\n      \"type\": \"Feature\",\n      \"id\": 1,\n      \"geometry\": { \"type\": \"Point\", \"coordinates\": [110.3528, -7.789] },\n      \"properties\": { \"nama\": \"Puskesmas Tirta Asri\", \"kecamatan\": \"Tirta Asri\", \"jarak_m\": 15.6 }\n    }\n  ]\n}\n```\n\nPerhatikan `coordinates`: **[lon, lat]**.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `rancangan-api.md` dari bagian Bahan.\n2. Isi kolom **Fungsi PostGIS** dengan tebakanmu. Boleh salah, kamu akan mengoreksinya di langkah ngoding. Petunjuk: kamu butuh `ST_MakePoint`, `ST_Distance`, `ST_DWithin`, `ST_MakeEnvelope`, `ST_Intersects`, dan operator `<->` serta `&&`. Buka dokumentasi PostGIS untuk tiap nama.\n3. Tulis contoh jawaban sukses dan satu contoh jawaban error untuk tiap endpoint.\n4. Tetapkan aturan input: `lat` -90 sampai 90, `lon` -180 sampai 180, `n` 1 sampai 20 (bawaan 3), `meter` 1 sampai 100000, `bbox` empat angka dengan barat < timur dan selatan < utara.\n5. Tetapkan kode status: **400** untuk input tidak valid, **404** untuk kecamatan yang tidak ada.\n\nAturan input yang ketat bukan sekadar sopan santun: nilai yang masuk ke fungsi spasial (misalnya `meter` negatif atau `n` sejuta) bisa membuat query mahal atau error yang membingungkan.\n",
+      "materials": [
+        {
+          "id": "m-pz-rancangan",
+          "kind": "kode",
+          "name": "rancangan-api.md",
+          "lang": "markdown",
+          "content": "# Rancangan API Puskesmas Terdekat\n\n## Pertanyaan -> endpoint\n| Pertanyaan pemakai | Endpoint | Fungsi PostGIS yang kupikirkan |\n| --- | --- | --- |\n| Puskesmas mana yang paling dekat dari titik ini? | GET /puskesmas/terdekat?lat&lon&n | ___ |\n| Puskesmas apa saja di layar peta ini? | GET /puskesmas?bbox=... | ___ |\n| Puskesmas apa saja dalam radius sekian meter? | GET /puskesmas/radius?lat&lon&meter | ___ |\n| Puskesmas apa saja di kecamatan ini? | GET /kecamatan/:id/puskesmas | ___ |\n\n## Aturan input\n| Parameter | Tipe | Batas | Bawaan |\n| --- | --- | --- | --- |\n| lat | angka | -90 sampai 90 | wajib |\n| lon | angka | -180 sampai 180 | wajib |\n| n | bilangan bulat | 1 sampai 20 | 3 |\n| meter | angka | 1 sampai 100000 | wajib |\n| bbox | 4 angka | barat,selatan,timur,utara | wajib |\n\n## Bentuk keluaran\nFeatureCollection GeoJSON (RFC 7946): koordinat [lon, lat], properti id, nama, kecamatan, dan jarak_m kalau ada jaraknya.\n\n## Bentuk error\n{ \"error\": \"...\", \"details\": { \"lat\": \"...\" } }\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-ran-endpoint",
+          "text": "Empat endpoint sudah punya path, parameter, dan contoh jawaban di catatanmu."
+        },
+        {
+          "id": "pz-ran-tabel",
+          "text": "Dua tabel dan tipe kolom geometri-nya sudah kamu rancang."
+        },
+        {
+          "id": "pz-ran-fungsi",
+          "text": "Kolom Fungsi PostGIS di rancangan-api.md sudah terisi dengan tebakanmu."
+        },
+        {
+          "id": "pz-ran-aturan",
+          "text": "Aturan input (batas lat, lon, n, meter, bbox) sudah tertulis."
+        },
+        {
+          "id": "pz-ran-error",
+          "text": "Bentuk error dan kode status 400 serta 404 sudah ditetapkan."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "siapkan-postgis-dengan-compose",
+      "title": "Jalankan PostGIS dengan Docker Compose",
+      "est_minutes": 50,
+      "body": "## PostGIS yang menyala dengan satu perintah\n\nTarget langkah ini: database PostgreSQL + PostGIS berjalan di Docker, tabel dan indeks sudah ada, dan kamu bisa menanyakan versi PostGIS lewat `psql`.\n\n## Langkah-langkah\n\n1. Jalankan perintah di `setup.sh` satu per satu.\n2. Buka `package.json` dan samakan dengan versi di bagian Bahan, terutama `\"type\": \"module\"` dan bagian `scripts`. Biarkan `dependencies` yang dibuat npm.\n3. Buat `.env.example` dan `.gitignore` dari bagian Bahan. Salin `.env.example` menjadi `.env`.\n4. Buat `compose.yaml` di folder paling atas dan `db/init/01-skema.sql`.\n5. Jalankan `docker compose up -d db`, lalu `docker compose ps` sampai statusnya **healthy** (sekitar 10 sampai 20 detik).\n6. Masuk ke psql dengan `npm run db:psql`, lalu jalankan:\n\n```sql\nSELECT postgis_full_version();\n\\d puskesmas\n\\q\n```\n\nVersi PostGIS harus `3.7.x`. `\\d puskesmas` harus menampilkan kolom `geom` bertipe `geometry(Point,4326)` dan tiga indeks.\n\n7. Commit dengan pesan `Siapkan PostGIS dengan Docker Compose`.\n\n## Hal yang perlu kamu pahami di compose.yaml\n\n- **Port `127.0.0.1:5433:5432`.** Port 5433 di komputermu supaya tidak bentrok dengan PostgreSQL lain yang mungkin sudah memakai 5432. Awalan `127.0.0.1` membuat database hanya bisa dijangkau dari komputer itu sendiri, bukan dari jaringan, sebuah kebiasaan baik yang nanti sangat berguna di server.\n- **`mem_limit: 256m`.** Membatasi memori container supaya laptopmu tidak kehabisan RAM. Data kecil seperti ini sangat cukup.\n- **`pgdata:/var/lib/postgresql`.** Volume bernama menyimpan data database. Pada image PostgreSQL 18, folder data berada di bawah `/var/lib/postgresql`, jadi volume dipasang di sana.\n- **`./db/init:/docker-entrypoint-initdb.d`.** Berkas `.sql` di folder ini dijalankan **sekali**, saat volume masih kosong. Itu cara kita membuat tabel otomatis.\n- **`healthcheck`.** `pg_isready` membuat Compose tahu kapan database benar-benar siap menerima koneksi. Alamat `127.0.0.1` dipakai agar pengecekan baru lolos setelah server sungguhan menyala, bukan server sementara saat inisialisasi.\n- **`${POSTGRES_PASSWORD:?...}`.** Kata sandi dibaca dari `.env`. Kalau kosong, Compose berhenti dengan pesan yang jelas.\n\n![Volume menyimpan data di luar container: coba hapus container lalu buat lagi, dan lihat data mana yang selamat](sim:docker-volume)\n\n## Kalau gagal\n\n- `port is already allocated` pada 5433: ada program lain memakainya. Ganti angka kiri di `ports` (misalnya `5434`) **dan** angka yang sama di `DATABASE_URL`.\n- Tabel tidak ada padahal `01-skema.sql` sudah dibuat: berkas init hanya berjalan saat volume kosong. Ulangi dari nol dengan `docker compose down -v` lalu `docker compose up -d db`. Perintah ini **menghapus data database**, aman untuk proyek latihan ini.\n- Kata sandi diganti di `.env` tapi `password authentication failed`: kata sandi ditanam saat volume pertama dibuat. Hapus volume dengan `down -v`.\n- `docker compose ps` menunjukkan `unhealthy`: baca `docker compose logs db`.\n\n> `.env` berisi rahasia. Pastikan `.env` ada di `.gitignore` **sebelum** commit pertama.\n",
+      "materials": [
+        {
+          "id": "m-pz-setup",
+          "kind": "kode",
+          "name": "setup.sh",
+          "lang": "bash",
+          "content": "mkdir api-puskesmas-terdekat && cd api-puskesmas-terdekat\ngit init\nnpm init -y\nnpm install express pg\nnpm install --save-dev supertest\nmkdir -p src test web data db/init\n"
+        },
+        {
+          "id": "m-pz-package",
+          "kind": "kode",
+          "name": "package.json",
+          "lang": "json",
+          "content": "{\n  \"name\": \"api-puskesmas-terdekat\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=22\"\n  },\n  \"scripts\": {\n    \"dev\": \"node --watch --env-file=.env src/server.js\",\n    \"start\": \"node src/server.js\",\n    \"db:impor\": \"docker compose exec -T db psql -U postgres -d puskesmas -f /data/import.sql\",\n    \"db:psql\": \"docker compose exec db psql -U postgres -d puskesmas\",\n    \"test\": \"node --env-file=.env --test\"\n  }\n}\n"
+        },
+        {
+          "id": "m-pz-env",
+          "kind": "kode",
+          "name": ".env.example",
+          "lang": "bash",
+          "content": "PORT=3000\nPOSTGRES_PASSWORD=rahasia\nDATABASE_URL=postgres://postgres:rahasia@localhost:5433/puskesmas\n"
+        },
+        {
+          "id": "m-pz-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "text",
+          "content": "node_modules\n.env\n"
+        },
+        {
+          "id": "m-pz-compose",
+          "kind": "kode",
+          "name": "compose.yaml",
+          "lang": "yaml",
+          "content": "name: puskesmas\n\nservices:\n  db:\n    image: postgis/postgis:18-3.7\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di berkas .env}\n      POSTGRES_DB: puskesmas\n    ports:\n      - \"127.0.0.1:5433:5432\"\n    volumes:\n      - pgdata:/var/lib/postgresql\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n      - ./data:/data:ro\n    mem_limit: 256m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -h 127.0.0.1 -U postgres -d puskesmas\"]\n      interval: 5s\n      timeout: 3s\n      retries: 12\n\nvolumes:\n  pgdata:\n"
+        },
+        {
+          "id": "m-pz-skema",
+          "kind": "kode",
+          "name": "db/init/01-skema.sql",
+          "lang": "sql",
+          "content": "CREATE EXTENSION IF NOT EXISTS postgis;\n\nCREATE TABLE kecamatan (\n  id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  nama text NOT NULL UNIQUE,\n  geom geometry(MultiPolygon, 4326) NOT NULL\n);\n\nCREATE TABLE puskesmas (\n  id        integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  nama      text NOT NULL,\n  kecamatan text NOT NULL,\n  geom      geometry(Point, 4326) NOT NULL\n);\n\n-- Indeks GiST: tanpa ini, setiap pencarian spasial membaca seluruh tabel.\nCREATE INDEX kecamatan_geom_idx ON kecamatan USING gist (geom);\nCREATE INDEX puskesmas_geom_idx ON puskesmas USING gist (geom);\n-- Indeks untuk pencarian dalam meter (tipe geography, dari kolom geometry yang sama).\nCREATE INDEX puskesmas_geog_idx ON puskesmas USING gist ((geom::geography));\n"
+        },
+        {
+          "id": "m-pz-compose-docs",
+          "kind": "tautan",
+          "name": "Docker: Compose file reference",
+          "url": "https://docs.docker.com/reference/compose-file/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-setup-sehat",
+          "text": "docker compose ps menunjukkan db berstatus healthy."
+        },
+        {
+          "id": "pz-setup-postgis",
+          "text": "SELECT postgis_full_version() menjawab versi 3.7."
+        },
+        {
+          "id": "pz-setup-tabel",
+          "text": "\\d puskesmas menampilkan kolom geom bertipe geometry(Point,4326) dan tiga indeks."
+        },
+        {
+          "id": "pz-setup-env",
+          "text": ".env tidak ikut ter-commit, .env.example ikut."
+        },
+        {
+          "id": "pz-setup-commit",
+          "text": "Kerangka proyek sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "impor-data-fiktif",
+      "title": "Impor CSV dan GeoJSON ke PostGIS",
+      "est_minutes": 45,
+      "body": "## Dari berkas CSV dan GeoJSON ke tabel spasial\n\nData dunia nyata hampir selalu datang sebagai berkas: CSV berisi kolom lon dan lat, atau GeoJSON berisi poligon. Langkah ini mengubahnya menjadi baris di tabel dengan geometri yang benar.\n\n> Datanya **fiktif**. Koordinatnya diletakkan di sekitar pusat Yogyakarta supaya peta dasar OpenStreetMap terlihat nyata, tapi nama kecamatan, nama puskesmas, dan batas wilayahnya karangan.\n\n## Langkah-langkah\n\n1. Buat `data/puskesmas.csv` dan `data/kecamatan.geojson` dari bagian Bahan.\n2. Buat `data/import.sql`. Folder `data` sudah dipasang ke container sebagai `/data` oleh `compose.yaml`.\n3. Jalankan `npm run db:impor`. Akhir keluarannya menunjukkan **16 puskesmas** dan **4 kecamatan**.\n4. Periksa hasilnya dengan `npm run db:psql`:\n\n```sql\nSELECT nama, ST_IsValid(geom) AS valid, GeometryType(geom) AS tipe,\n       ST_NumGeometries(geom) AS petak, ST_SRID(geom) AS srid\nFROM kecamatan;\n\nSELECT nama, ST_AsText(geom) FROM puskesmas LIMIT 2;\n```\n\n5. Jalankan `npm run db:impor` **sekali lagi**, lalu hitung ulang. Jumlahnya harus tetap 16 dan 4.\n6. Commit dengan pesan `Tambah data fiktif dan skrip impor`.\n\n## Bagaimana skrip impor bekerja\n\n- **Tabel sementara untuk CSV.** `\\copy` membaca CSV ke `stg_puskesmas` dengan kolom `lon` dan `lat` biasa, lalu `ST_MakePoint(lon, lat)` merakitnya menjadi titik. Urutan argumen: **x = lon, y = lat**. `ST_SetSRID(..., 4326)` memberi tahu PostGIS sistem koordinatnya.\n- **GeoJSON lewat SQL.** psql membaca seluruh berkas ke variabel `geojson` (tanda kutip balik menjalankan `cat` di dalam container), lalu `jsonb_array_elements` membongkar `features` satu per satu dan `ST_GeomFromGeoJSON` mengubah tiap `geometry` menjadi geometri PostGIS.\n- **`ST_Multi`.** Tiga kecamatan berbentuk `Polygon`, satu (Bukit Lestari) punya dua petak terpisah. Kolomnya bertipe `MultiPolygon`, jadi semuanya dibungkus `ST_Multi`.\n- **`TRUNCATE ... RESTART IDENTITY` di dalam transaksi** membuat skrip bisa dijalankan berulang tanpa menggandakan data, dan kalau satu langkah gagal, tidak ada data setengah jadi karena `ON_ERROR_STOP` dan `BEGIN`/`COMMIT`.\n- **`ANALYZE`** memperbarui statistik supaya perencana query memilih rencana yang tepat.\n\n## Alternatif: ogr2ogr\n\nDi dunia nyata orang sering memakai `ogr2ogr` dari paket GDAL, yang bisa memasukkan GeoJSON, Shapefile, dan puluhan format lain ke PostGIS dalam satu perintah. Kita tidak memakainya di sini supaya kamu tidak perlu memasang GDAL, dan supaya kamu melihat sendiri apa yang terjadi di balik layar. Kalau suatu hari kamu mendapat Shapefile milik dinas, buka dokumentasi `ogr2ogr` di bagian Bahan.\n\n## Kalau gagal\n\n- `could not open file \"/data/puskesmas.csv\"`: folder `data` belum ada saat container dibuat. Jalankan `docker compose up -d db` lagi (Compose membuat ulang container dengan pemasangan folder yang benar).\n- `relation \"puskesmas\" does not exist`: skema belum dibuat. Lihat bagian \"Kalau gagal\" di langkah sebelumnya.\n- `Parse error` / `invalid GeoJSON`: periksa bahwa isi `kecamatan.geojson` tersalin utuh, termasuk kurung penutup.\n",
+      "materials": [
+        {
+          "id": "m-pz-csv",
+          "kind": "kode",
+          "name": "data/puskesmas.csv",
+          "lang": "text",
+          "content": "nama,kecamatan,lon,lat\nPuskesmas Tirta Asri,Tirta Asri,110.3528,-7.789\nPuskesmas Kali Biru,Tirta Asri,110.35204,-7.77654\nPuskesmas Sendang Mulyo,Tirta Asri,110.3621,-7.76854\nPuskesmas Banyu Tenang,Tirta Asri,110.35896,-7.77404\nPuskesmas Karang Sari,Karang Sari,110.382,-7.77015\nPuskesmas Pasar Baru,Karang Sari,110.38524,-7.78594\nPuskesmas Taman Indah,Karang Sari,110.38239,-7.78061\nPuskesmas Sumber Rejo,Karang Sari,110.39349,-7.77602\nPuskesmas Mekar Jaya,Mekar Jaya,110.35132,-7.80545\nPuskesmas Griya Hijau,Mekar Jaya,110.33962,-7.80846\nPuskesmas Lembah Subur,Mekar Jaya,110.35528,-7.81244\nPuskesmas Ngudi Waras,Mekar Jaya,110.34635,-7.81563\nPuskesmas Bukit Lestari,Bukit Lestari,110.38947,-7.80998\nPuskesmas Wanasari,Bukit Lestari,110.39786,-7.81779\nPuskesmas Cempaka Putih,Bukit Lestari,110.3852,-7.81524\nPuskesmas Pulau Kecil,Bukit Lestari,110.421,-7.81\n"
+        },
+        {
+          "id": "m-pz-geojson",
+          "kind": "kode",
+          "name": "data/kecamatan.geojson",
+          "lang": "json",
+          "content": "{\n \"type\": \"FeatureCollection\",\n \"features\": [\n  {\n   \"type\": \"Feature\",\n   \"properties\": {\n    \"nama\": \"Tirta Asri\"\n   },\n   \"geometry\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n     [\n      [\n       110.33,\n       -7.76\n      ],\n      [\n       110.33,\n       -7.79844\n      ],\n      [\n       110.36899,\n       -7.79721\n      ],\n      [\n       110.3714,\n       -7.76\n      ],\n      [\n       110.33,\n       -7.76\n      ]\n     ]\n    ]\n   }\n  },\n  {\n   \"type\": \"Feature\",\n   \"properties\": {\n    \"nama\": \"Karang Sari\"\n   },\n   \"geometry\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n     [\n      [\n       110.3714,\n       -7.76\n      ],\n      [\n       110.36899,\n       -7.79721\n      ],\n      [\n       110.41,\n       -7.79827\n      ],\n      [\n       110.41,\n       -7.76\n      ],\n      [\n       110.3714,\n       -7.76\n      ]\n     ]\n    ]\n   }\n  },\n  {\n   \"type\": \"Feature\",\n   \"properties\": {\n    \"nama\": \"Mekar Jaya\"\n   },\n   \"geometry\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n     [\n      [\n       110.33,\n       -7.79844\n      ],\n      [\n       110.33,\n       -7.83\n      ],\n      [\n       110.37461,\n       -7.83\n      ],\n      [\n       110.36899,\n       -7.79721\n      ],\n      [\n       110.33,\n       -7.79844\n      ]\n     ]\n    ]\n   }\n  },\n  {\n   \"type\": \"Feature\",\n   \"properties\": {\n    \"nama\": \"Bukit Lestari\"\n   },\n   \"geometry\": {\n    \"type\": \"MultiPolygon\",\n    \"coordinates\": [\n     [\n      [\n       [\n        110.36899,\n        -7.79721\n       ],\n       [\n        110.37461,\n        -7.83\n       ],\n       [\n        110.41,\n        -7.83\n       ],\n       [\n        110.41,\n        -7.79827\n       ],\n       [\n        110.36899,\n        -7.79721\n       ]\n      ]\n     ],\n     [\n      [\n       [\n        110.416,\n        -7.805\n       ],\n       [\n        110.416,\n        -7.815\n       ],\n       [\n        110.426,\n        -7.815\n       ],\n       [\n        110.426,\n        -7.805\n       ],\n       [\n        110.416,\n        -7.805\n       ]\n      ]\n     ]\n    ]\n   }\n  }\n ]\n}"
+        },
+        {
+          "id": "m-pz-impor",
+          "kind": "kode",
+          "name": "data/import.sql",
+          "lang": "sql",
+          "content": "\\set ON_ERROR_STOP on\nBEGIN;\n\nTRUNCATE puskesmas, kecamatan RESTART IDENTITY;\n\n-- 1. Puskesmas: CSV lewat tabel sementara, lalu dirakit menjadi titik.\nCREATE TEMP TABLE stg_puskesmas (\n  nama text, kecamatan text, lon double precision, lat double precision\n);\n\\copy stg_puskesmas FROM '/data/puskesmas.csv' WITH (FORMAT csv, HEADER)\n\nINSERT INTO puskesmas (nama, kecamatan, geom)\nSELECT nama, kecamatan, ST_SetSRID(ST_MakePoint(lon, lat), 4326)  -- x = lon, y = lat\nFROM stg_puskesmas;\n\n-- 2. Kecamatan: isi berkas GeoJSON dibaca psql, lalu dibongkar per feature.\n\\set geojson `cat /data/kecamatan.geojson`\n\nINSERT INTO kecamatan (nama, geom)\nSELECT f->'properties'->>'nama',\n       ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(f->>'geometry'), 4326))\nFROM jsonb_array_elements(:'geojson'::jsonb->'features') AS f;\n\nCOMMIT;\nANALYZE;\n\nSELECT 'puskesmas' AS tabel, count(*) FROM puskesmas\nUNION ALL SELECT 'kecamatan', count(*) FROM kecamatan;\n"
+        },
+        {
+          "id": "m-pz-psql-copy",
+          "kind": "tautan",
+          "name": "PostgreSQL: perintah \\copy di psql",
+          "url": "https://www.postgresql.org/docs/current/app-psql.html"
+        },
+        {
+          "id": "m-pz-ogr2ogr",
+          "kind": "tautan",
+          "name": "GDAL: ogr2ogr, alternatif impor berkas spasial",
+          "url": "https://gdal.org/en/stable/programs/ogr2ogr.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-impor-jumlah",
+          "text": "Hasil impor menunjukkan 16 puskesmas dan 4 kecamatan."
+        },
+        {
+          "id": "pz-impor-valid",
+          "text": "Semua geometri kecamatan valid (ST_IsValid bernilai true)."
+        },
+        {
+          "id": "pz-impor-ulang",
+          "text": "Menjalankan db:impor dua kali tidak menggandakan data."
+        },
+        {
+          "id": "pz-impor-sridsemua",
+          "text": "ST_SRID bernilai 4326 untuk kedua tabel."
+        },
+        {
+          "id": "pz-impor-commit",
+          "text": "Data dan skrip impor sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "kerangka-api-dan-terdekat",
+      "title": "Kerangka Express, validasi, dan endpoint terdekat",
+      "est_minutes": 100,
+      "body": "## Kerangka yang menyala, lalu endpoint pertama\n\nTarget langkah ini: server Express hidup, `/health` menyapa database dan PostGIS, dan `GET /puskesmas/terdekat` menjawab FeatureCollection yang diurutkan menurut jarak, dengan input yang divalidasi ketat.\n\n## Langkah-langkah\n\n1. Buat berkas dari bagian Bahan: `src/db.js`, `src/validasi.js`, `src/geojson.js`, `src/rute.js` (versi awal), `src/app.js` (versi awal), dan `src/server.js`.\n2. Pastikan database masih jalan (`docker compose ps`), lalu `npm run dev`.\n3. Buka http://localhost:3000/health. Harus muncul `{\"status\":\"ok\",\"postgis\":\"3.7\"}`.\n4. Coba endpoint terdekat:\n\n```bash\ncurl -i \"http://localhost:3000/puskesmas/terdekat?lat=-7.7891&lon=110.3529&n=3\"\n```\n\nHarus 200, `Content-Type: application/geo+json`, tiga fitur, yang pertama **Puskesmas Tirta Asri** dengan `jarak_m` sekitar 15.6.\n\n5. Coba input buruk: `lat=abc`, `lat=91`, tanpa `lon`, dan `n=0`. Semuanya harus **400** dengan bagian `details`.\n6. Commit dengan pesan `Tambah kerangka Express dan endpoint terdekat`.\n\n![Perjalanan satu request: validasi, query berparameter, indeks GiST di PostGIS, lalu GeoJSON](/studio/api-puskesmas-terdekat/alur-permintaan.svg)\n\n## Query terdekat, baris demi baris\n\n```sql\nSELECT p.id, p.nama, p.kecamatan, ST_AsGeoJSON(p.geom)::jsonb AS geometry,\n       round(ST_Distance(p.geom::geography, <titik>)::numeric, 1)::float8 AS jarak_m\n  FROM puskesmas p\n ORDER BY p.geom::geography <-> <titik>\n LIMIT $3\n```\n\n- **`<->`** adalah operator jarak untuk **KNN**: bersama indeks GiST ia bisa menemukan n tetangga terdekat tanpa menghitung jarak ke semua baris. Karena kedua sisi bertipe `geography`, urutannya benar menurut meter.\n- **`ST_Distance`** menghitung jarak dalam meter untuk ditampilkan. `round(...)::float8` menjaga angka tetap ringkas dan tampil sebagai angka JSON biasa (tipe `numeric` akan dikirim sebagai teks oleh `pg`).\n- **`ST_AsGeoJSON(...)::jsonb`** membuat geometri sudah berbentuk objek JSON, sehingga `src/geojson.js` tinggal membungkusnya menjadi `Feature`.\n\n## Aman dari injeksi SQL\n\nLihat `rute.js`: teks query hanya menyisipkan `KOLOM` dan `TITIK`, dua konstanta yang kamu tulis sendiri. Semua nilai dari pemakai (`lon`, `lat`, `n`) lewat **`$1`, `$2`, `$3`**, yang dikirim terpisah ke database oleh `pg`. Database tidak pernah menafsirkan nilai itu sebagai SQL. Berlapis dengannya, `validasi.js` menolak apa pun yang bukan angka dalam rentang yang benar, jadi `lat=1; DROP TABLE puskesmas` berhenti dengan 400 bahkan sebelum menyentuh database. Aturan emasnya: **jangan pernah menempelkan nilai dari pemakai ke teks SQL dengan `${...}`**.\n\n## Penanganan error\n\n![Rantai middleware di Express: pilih skenario dan lihat siapa yang memanggil next(), siapa yang langsung membalas](sim:middleware-flow)\n\n`validasi.js` melempar `HttpError` dengan status 400. Express 5 meneruskan error dari fungsi `async` ke penanganan error di akhir `app.js` secara otomatis, tanpa `try/catch` di tiap rute. Penanganan itu mengubahnya menjadi JSON `{ error, details }`. Error di luar dugaan (status 500) dicatat di log server, tapi pemakai hanya melihat \"Kesalahan di server\", tanpa bocoran isi error.\n\n## Kalau gagal\n\n- `ECONNREFUSED`: database belum jalan atau port di `DATABASE_URL` salah (harus 5433).\n- `password authentication failed`: kata sandi di `DATABASE_URL` harus sama dengan `POSTGRES_PASSWORD`.\n- `function postgis_version() does not exist`: ekstensi belum aktif, ulangi dari `down -v`.\n- `Cannot use import statement outside a module`: `\"type\": \"module\"` belum ada di `package.json`.\n- Hasil terdekatmu aneh (jarak ribuan kilometer): hampir pasti lat dan lon tertukar.\n",
+      "materials": [
+        {
+          "id": "m-pz-db",
+          "kind": "kode",
+          "name": "src/db.js",
+          "lang": "javascript",
+          "content": "import pg from \"pg\";\n\nexport const pool = new pg.Pool({\n  connectionString: process.env.DATABASE_URL,\n  max: 5,\n});\n"
+        },
+        {
+          "id": "m-pz-validasi",
+          "kind": "kode",
+          "name": "src/validasi.js",
+          "lang": "javascript",
+          "content": "export class HttpError extends Error {\n  constructor(status, pesan, details) {\n    super(pesan);\n    this.status = status;\n    this.details = details;\n  }\n}\n\nconst ATURAN = {\n  lat: { min: -90, max: 90 },\n  lon: { min: -180, max: 180 },\n  n: { min: 1, max: 20, bulat: true, bawaan: 3 },\n  meter: { min: 1, max: 100000 },\n  id: { min: 1, max: 2147483647, bulat: true },\n};\n\n// Membaca angka dari query string atau params, semuanya diperiksa dulu.\nexport function baca(sumber, ...nama) {\n  const nilai = {};\n  const details = {};\n  for (const k of nama) {\n    const r = ATURAN[k];\n    const mentah = sumber[k];\n    if (mentah === undefined || mentah === \"\") {\n      if (r.bawaan !== undefined) nilai[k] = r.bawaan;\n      else details[k] = \"wajib diisi\";\n      continue;\n    }\n    // ?lat=1&lat=2 menghasilkan array, bukan teks.\n    const x = typeof mentah === \"string\" && mentah.trim() !== \"\" ? Number(mentah) : NaN;\n    if (!Number.isFinite(x)) details[k] = \"harus berupa satu angka\";\n    else if (r.bulat && !Number.isInteger(x)) details[k] = \"harus bilangan bulat\";\n    else if (x < r.min || x > r.max) details[k] = `harus antara ${r.min} dan ${r.max}`;\n    else nilai[k] = x;\n  }\n  if (Object.keys(details).length) throw new HttpError(400, \"Parameter tidak valid\", details);\n  return nilai;\n}\n\n// bbox=barat,selatan,timur,utara (derajat, urutan lon,lat,lon,lat)\nexport function bacaBbox(mentah) {\n  const p = typeof mentah === \"string\"\n    ? mentah.split(\",\").map((s) => (s.trim() === \"\" ? NaN : Number(s)))\n    : [];\n  const [barat, selatan, timur, utara] = p;\n  const ok =\n    p.length === 4 && p.every(Number.isFinite) &&\n    barat >= -180 && timur <= 180 && selatan >= -90 && utara <= 90 &&\n    barat < timur && selatan < utara;\n  if (!ok) {\n    throw new HttpError(400, \"Parameter tidak valid\", {\n      bbox: \"harus 4 angka: barat,selatan,timur,utara (barat < timur, selatan < utara)\",\n    });\n  }\n  return p;\n}\n"
+        },
+        {
+          "id": "m-pz-geojson-js",
+          "kind": "kode",
+          "name": "src/geojson.js",
+          "lang": "javascript",
+          "content": "// Baris hasil query -> FeatureCollection GeoJSON (RFC 7946).\n// Baris harus punya kolom id dan geometry; kolom lain menjadi properties.\nexport function kirim(res, rows) {\n  const features = rows.map(({ id, geometry, ...properties }) => ({\n    type: \"Feature\",\n    id,\n    geometry,\n    properties,\n  }));\n  res.type(\"application/geo+json\").json({ type: \"FeatureCollection\", features });\n}\n"
+        },
+        {
+          "id": "m-pz-app-v1",
+          "kind": "kode",
+          "name": "src/app.js",
+          "lang": "javascript",
+          "content": "import express from \"express\";\nimport { pool } from \"./db.js\";\nimport { rute } from \"./rute.js\";\n\nexport const app = express();\napp.disable(\"x-powered-by\");\n\napp.get(\"/health\", async (req, res) => {\n  const { rows } = await pool.query(\"SELECT postgis_version() AS versi\");\n  res.json({ status: \"ok\", postgis: rows[0].versi.split(\" \")[0] });\n});\n\napp.use(rute);\n\napp.use((req, res) => {\n  res.status(404).json({ error: \"Rute tidak ditemukan\" });\n});\n\n// Empat parameter: Express mengenalinya sebagai penanganan error.\napp.use((err, req, res, next) => {\n  const status = err.status ?? 500;\n  if (status >= 500) console.error(err);\n  res.status(status).json({\n    error: status >= 500 ? \"Kesalahan di server\" : err.message,\n    ...(err.details && { details: err.details }),\n  });\n});\n"
+        },
+        {
+          "id": "m-pz-server",
+          "kind": "kode",
+          "name": "src/server.js",
+          "lang": "javascript",
+          "content": "import { app } from \"./app.js\";\n\nconst port = Number(process.env.PORT) || 3000;\n\napp.listen(port, () => {\n  console.log(`API berjalan di http://localhost:${port}`);\n});\n"
+        },
+        {
+          "id": "m-pz-rute-v1",
+          "kind": "kode",
+          "name": "src/rute.js",
+          "lang": "javascript",
+          "content": "import { Router } from \"express\";\nimport { pool } from \"./db.js\";\nimport { baca } from \"./validasi.js\";\nimport { kirim } from \"./geojson.js\";\n\nexport const rute = Router();\n\n// Hanya potongan SQL tetap yang disisipkan ke teks query.\n// Nilai dari pemakai selalu lewat $1, $2, ... (parameter terikat).\nconst KOLOM = \"p.id, p.nama, p.kecamatan, ST_AsGeoJSON(p.geom)::jsonb AS geometry\";\nconst TITIK = \"ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography\"; // $1 = lon, $2 = lat\n\nrute.get(\"/puskesmas/terdekat\", async (req, res) => {\n  const { lat, lon, n } = baca(req.query, \"lat\", \"lon\", \"n\");\n  const { rows } = await pool.query(\n    `SELECT ${KOLOM},\n            round(ST_Distance(p.geom::geography, ${TITIK})::numeric, 1)::float8 AS jarak_m\n       FROM puskesmas p\n      ORDER BY p.geom::geography <-> ${TITIK}\n      LIMIT $3`,\n    [lon, lat, n],\n  );\n  kirim(res, rows);\n});\n"
+        },
+        {
+          "id": "m-pz-pg-params",
+          "kind": "tautan",
+          "name": "node-postgres: query berparameter",
+          "url": "https://node-postgres.com/features/queries"
+        },
+        {
+          "id": "m-pz-st-distance",
+          "kind": "tautan",
+          "name": "PostGIS: ST_Distance",
+          "url": "https://postgis.net/docs/ST_Distance.html"
+        },
+        {
+          "id": "m-pz-knn",
+          "kind": "tautan",
+          "name": "PostGIS: operator <-> (KNN)",
+          "url": "https://postgis.net/docs/geometry_distance_knn.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-ker-health",
+          "text": "GET /health menjawab status ok beserta versi PostGIS."
+        },
+        {
+          "id": "pz-ker-terdekat",
+          "text": "GET /puskesmas/terdekat?lat=-7.7891&lon=110.3529 mengembalikan 3 fitur, yang pertama Puskesmas Tirta Asri."
+        },
+        {
+          "id": "pz-ker-urut",
+          "text": "Properti jarak_m naik dari fitur pertama ke ketiga."
+        },
+        {
+          "id": "pz-ker-400",
+          "text": "lat=abc, lat=91, dan lon yang hilang menghasilkan 400 dengan details."
+        },
+        {
+          "id": "pz-ker-param",
+          "text": "Tidak ada nilai dari pemakai yang ditempel ke teks SQL, semuanya lewat $1, $2, $3."
+        },
+        {
+          "id": "pz-ker-commit",
+          "text": "Kerangka dan endpoint terdekat sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "endpoint-bbox-radius-kecamatan",
+      "title": "Endpoint kotak, radius, dan kecamatan",
+      "est_minutes": 75,
+      "body": "## Tiga pertanyaan lagi: kotak, radius, wilayah\n\nTarget langkah ini: tiga endpoint baru, masing-masing memakai teknik spasial yang berbeda, ditambah satu endpoint pendukung untuk menggambar batas kecamatan.\n\n## Langkah-langkah\n\n1. **Ganti seluruh isi** `src/rute.js` dengan versi akhir di bagian Bahan. Endpoint terdekat tetap sama, hanya dirapikan: ekspresi jarak kini ada di konstanta `JARAK`.\n2. Biarkan `npm run dev` memuat ulang, lalu coba satu per satu:\n\n```bash\n# kotak: barat,selatan,timur,utara. Harus memuat 4 puskesmas\ncurl \"http://localhost:3000/puskesmas?bbox=110.345,-7.795,110.375,-7.765\"\n\n# radius 1 km: hanya Tirta Asri (jarak_m 15.6)\ncurl \"http://localhost:3000/puskesmas/radius?lat=-7.7891&lon=110.3529&meter=1000\"\n\n# radius 2 km: empat puskesmas, urut dari terdekat\ncurl \"http://localhost:3000/puskesmas/radius?lat=-7.7891&lon=110.3529&meter=2000\"\n\n# puskesmas di kecamatan 4 (Bukit Lestari): 4 fitur, termasuk Puskesmas Pulau Kecil\ncurl http://localhost:3000/kecamatan/4/puskesmas\n\n# kecamatan yang tidak ada: 404; id bukan angka: 400\ncurl -i http://localhost:3000/kecamatan/999/puskesmas\ncurl -i http://localhost:3000/kecamatan/abc/puskesmas\n```\n\n3. Coba bbox yang rusak: `bbox=110.5,-7.8,110.3,-7.7` (barat > timur) dan `bbox=1,2,3`. Keduanya 400.\n4. Commit dengan pesan `Tambah endpoint kotak, radius, dan kecamatan`.\n\n## Tiga teknik, tiga alat\n\n| Endpoint | Alat PostGIS | Kenapa |\n| --- | --- | --- |\n| `/puskesmas?bbox=` | `geom && ST_MakeEnvelope(...)` | `&&` berarti \"kotak pembatas saling bersinggungan\". Sangat cepat karena langsung memakai indeks GiST. Cocok untuk \"apa yang ada di layar\". |\n| `/puskesmas/radius` | `ST_DWithin(geom::geography, titik, meter)` | Jarak dalam meter di permukaan bumi. PostGIS memakai indeks untuk menyaring kandidat, lalu menghitung jarak sebenarnya. |\n| `/kecamatan/:id/puskesmas` | `JOIN ... ON ST_Intersects(k.geom, p.geom)` | **Spatial join**: baris dari dua tabel dipasangkan berdasarkan hubungan ruang, bukan kolom yang sama. |\n\nDua catatan penting:\n\n- **Jangan menulis `ST_Distance(...) < 1000` di `WHERE`.** Itu menghitung jarak ke semua baris dan tidak bisa memakai indeks. `ST_DWithin` dibuat untuk tujuan ini.\n- **Kolom `kecamatan` di tabel `puskesmas` hanya kata-kata dari sumber data.** Spatial join adalah kebenaran sebenarnya menurut peta. Di data kita keduanya cocok (tesmu nanti memeriksanya), tapi di data nyata sering tidak, misalnya titik yang bergeser sedikit melewati batas. `ST_Intersects` menghitung titik tepat di garis batas sebagai milik kedua kecamatan, sedangkan `ST_Within` tidak.\n\nKecamatan 4 punya dua petak, dan Puskesmas Pulau Kecil berada di petak yang terpisah dari yang utama. Karena kolomnya `MultiPolygon`, join tetap menemukannya.\n\n`LIMIT 500` pada endpoint kotak melindungi server dari jawaban raksasa kalau suatu hari datanya ribuan.\n\n## Kalau gagal\n\n- `bbox` selalu 400: urutannya **barat,selatan,timur,utara** (lon,lat,lon,lat), bukan lat dulu.\n- Radius mengembalikan kosong padahal puskesmas ada: `meter` adalah **meter**, bukan kilometer, dan periksa lagi lon/lat tidak tertukar.\n- `Route /puskesmas/radius` tertangkap oleh rute lain: urutan rute penting. Di sini tidak ada `/puskesmas/:id`, tapi kalau kamu menambahkannya nanti, taruh di **bawah** rute `terdekat` dan `radius`.\n",
+      "materials": [
+        {
+          "id": "m-pz-rute-final",
+          "kind": "kode",
+          "name": "src/rute.js",
+          "lang": "javascript",
+          "content": "import { Router } from \"express\";\nimport { pool } from \"./db.js\";\nimport { HttpError, baca, bacaBbox } from \"./validasi.js\";\nimport { kirim } from \"./geojson.js\";\n\nexport const rute = Router();\n\n// Hanya potongan SQL tetap yang disisipkan ke teks query.\n// Nilai dari pemakai selalu lewat $1, $2, ... (parameter terikat).\nconst KOLOM = \"p.id, p.nama, p.kecamatan, ST_AsGeoJSON(p.geom)::jsonb AS geometry\";\nconst TITIK = \"ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography\"; // $1 = lon, $2 = lat\nconst JARAK = `round(ST_Distance(p.geom::geography, ${TITIK})::numeric, 1)::float8 AS jarak_m`;\n\n// n puskesmas terdekat dari sebuah titik.\nrute.get(\"/puskesmas/terdekat\", async (req, res) => {\n  const { lat, lon, n } = baca(req.query, \"lat\", \"lon\", \"n\");\n  const { rows } = await pool.query(\n    `SELECT ${KOLOM}, ${JARAK}\n       FROM puskesmas p\n      ORDER BY p.geom::geography <-> ${TITIK}\n      LIMIT $3`,\n    [lon, lat, n],\n  );\n  kirim(res, rows);\n});\n\n// Semua puskesmas dalam radius (meter) dari sebuah titik.\nrute.get(\"/puskesmas/radius\", async (req, res) => {\n  const { lat, lon, meter } = baca(req.query, \"lat\", \"lon\", \"meter\");\n  const { rows } = await pool.query(\n    `SELECT ${KOLOM}, ${JARAK}\n       FROM puskesmas p\n      WHERE ST_DWithin(p.geom::geography, ${TITIK}, $3)\n      ORDER BY jarak_m`,\n    [lon, lat, meter],\n  );\n  kirim(res, rows);\n});\n\n// Puskesmas di dalam kotak peta: bbox=barat,selatan,timur,utara\nrute.get(\"/puskesmas\", async (req, res) => {\n  const [barat, selatan, timur, utara] = bacaBbox(req.query.bbox);\n  const { rows } = await pool.query(\n    `SELECT ${KOLOM}\n       FROM puskesmas p\n      WHERE p.geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)\n      ORDER BY p.id\n      LIMIT 500`,\n    [barat, selatan, timur, utara],\n  );\n  kirim(res, rows);\n});\n\n// Batas semua kecamatan (untuk digambar di peta).\nrute.get(\"/kecamatan\", async (req, res) => {\n  const { rows } = await pool.query(\n    `SELECT id, nama, ST_AsGeoJSON(geom, 5)::jsonb AS geometry\n       FROM kecamatan\n      ORDER BY id`,\n  );\n  kirim(res, rows);\n});\n\n// Puskesmas yang titiknya berada di dalam batas kecamatan: spatial join.\nrute.get(\"/kecamatan/:id/puskesmas\", async (req, res) => {\n  const { id } = baca(req.params, \"id\");\n  const ada = await pool.query(\"SELECT 1 FROM kecamatan WHERE id = $1\", [id]);\n  if (ada.rowCount === 0) throw new HttpError(404, \"Kecamatan tidak ditemukan\");\n  const { rows } = await pool.query(\n    `SELECT ${KOLOM}\n       FROM puskesmas p\n       JOIN kecamatan k ON ST_Intersects(k.geom, p.geom)\n      WHERE k.id = $1\n      ORDER BY p.id`,\n    [id],\n  );\n  kirim(res, rows);\n});\n"
+        },
+        {
+          "id": "m-pz-st-dwithin",
+          "kind": "tautan",
+          "name": "PostGIS: ST_DWithin",
+          "url": "https://postgis.net/docs/ST_DWithin.html"
+        },
+        {
+          "id": "m-pz-bbox-op",
+          "kind": "tautan",
+          "name": "PostGIS: operator &&",
+          "url": "https://postgis.net/docs/geometry_overlaps.html"
+        },
+        {
+          "id": "m-pz-st-intersects",
+          "kind": "tautan",
+          "name": "PostGIS: ST_Intersects",
+          "url": "https://postgis.net/docs/ST_Intersects.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-tiga-bbox",
+          "text": "GET /puskesmas?bbox=110.345,-7.795,110.375,-7.765 hanya memuat puskesmas di dalam kotak."
+        },
+        {
+          "id": "pz-tiga-radius",
+          "text": "GET /puskesmas/radius dengan meter=1000 mengembalikan hanya yang jarak_m-nya <= 1000."
+        },
+        {
+          "id": "pz-tiga-kecamatan",
+          "text": "GET /kecamatan/4/puskesmas memuat 4 puskesmas, termasuk yang di petak terpisah."
+        },
+        {
+          "id": "pz-tiga-404",
+          "text": "GET /kecamatan/999/puskesmas menjawab 404, /kecamatan/abc/puskesmas menjawab 400."
+        },
+        {
+          "id": "pz-tiga-commit",
+          "text": "Empat endpoint sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "peta-leaflet-dan-cors",
+      "title": "Peta Leaflet yang memanggil API, dan CORS",
+      "est_minutes": 60,
+      "body": "## Peta kecil yang memanggil API-mu\n\nTarget langkah ini: halaman Leaflet statis yang menggambar batas kecamatan, menampilkan puskesmas di layar, dan saat diklik menunjukkan tiga puskesmas terdekat atau yang ada dalam radius 1 km. Di tengah jalan kamu akan bertemu dan menyelesaikan **CORS**.\n\n## Langkah-langkah\n\n1. Buat `web/index.html` dari bagian Bahan.\n2. Layani folder `web` dari **port lain** (anggap ini situs terpisah): `npx serve web -l 8080` (jawab `y` kalau npx meminta izin memasang). Biarkan `npm run dev` tetap jalan di terminal lain.\n3. Buka http://localhost:8080 dan buka konsol browser (F12). Peta dasar muncul, tapi data tidak: konsol menampilkan galat `blocked by CORS policy`. Itu **sengaja**.\n4. Pasang middleware CORS: `npm install cors`.\n5. **Ganti isi** `src/app.js` dengan versi kedua di bagian Bahan (menambah `cors` dan folder `/peta`).\n6. Muat ulang http://localhost:8080. Kecamatan (garis dan isian hijau tipis) dan titik puskesmas muncul.\n7. Klik di mana saja pada peta. Garis ditarik ke tiga puskesmas terdekat dan panel kanan menampilkan jaraknya. Ganti mode ke **Dalam radius 1 km**, klik lagi: kamu melihat lingkaran putus-putus dan hanya puskesmas di dalamnya.\n8. Buka juga http://localhost:3000/peta/. Peta yang sama dilayani langsung oleh API (satu alamat, jadi tidak perlu CORS), dan itulah yang akan kita pakai saat deploy.\n9. Commit dengan pesan `Tambah peta Leaflet dan CORS`.\n\n![Hasil akhir: klik di peta menarik garis ke tiga puskesmas terdekat, dan panel kanan memuat jaraknya dalam meter](/studio/api-puskesmas-terdekat/peta-hasil.webp)\n\n## Kenapa CORS ada\n\nBrowser menerapkan **kebijakan asal yang sama**: skrip dari `localhost:8080` tidak boleh membaca jawaban dari `localhost:3000` kecuali server itu mengizinkannya lewat header `Access-Control-Allow-Origin`. Perhatikan beberapa hal:\n\n- Yang menolak adalah **browser**, bukan server. `curl` tidak pernah terkena CORS, jadi tesmu lewat curl tidak akan memperlihatkan masalah ini.\n- `GET` biasa tanpa header khusus adalah \"permintaan sederhana\". Request-nya tetap dikirim dan dijawab, browser hanya menahan skrip membaca jawabannya. Untuk metode seperti `PUT` atau header tambahan, browser mengirim permintaan `OPTIONS` (preflight) lebih dulu. API kita hanya `GET`, jadi cukup.\n- `origin: \"*\"` aman di sini karena datanya publik dan hanya dibaca. Untuk API yang memakai cookie atau login, **jangan** memakai `*`. Di `app.js`, variabel `CORS_ORIGIN` memungkinkan membatasinya, misalnya `CORS_ORIGIN=https://peta.contoh.id`.\n\n## Beberapa kebiasaan baik di `index.html`\n\n- `integrity=\"sha256-...\"` pada tag Leaflet adalah **Subresource Integrity**: browser menolak berkas jika isinya berbeda dari yang diharapkan, sehingga CDN yang bermasalah tidak bisa menyuntikkan skrip.\n- Teks dari API dipasang lewat `textContent`, **bukan** `innerHTML`. Kalau suatu hari nama puskesmas berisi `<script>`, ia hanya tampil sebagai teks.\n- Setiap kali peta bergeser, `muatLayar` meminta ulang `/puskesmas?bbox=...` dengan batas layar saat itu. Inilah gunanya endpoint kotak.\n- `const [x, y] = f.geometry.coordinates` lalu `[y, x]` untuk Leaflet: GeoJSON **lon, lat**, Leaflet **lat, lon**. Titik tertukar di sini adalah bug klasik peta.\n\n## Kalau gagal\n\n- Peta kosong abu-abu: kamu offline, atau ubin OpenStreetMap diblokir. Data tetap bisa dicek lewat curl.\n- Masih CORS setelah `npm install cors`: pastikan `npm run dev` sudah memuat ulang `app.js` (lihat terminalnya), dan jangan lupa `app.use(cors(...))` ada **sebelum** `app.use(rute)`.\n- `Failed to fetch` di panel: API mati.\n",
+      "materials": [
+        {
+          "id": "m-pz-web",
+          "kind": "kode",
+          "name": "web/index.html",
+          "lang": "html",
+          "content": "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Peta Puskesmas Terdekat</title>\n  <link rel=\"icon\" href=\"data:,\">\n  <link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\"\n        integrity=\"sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=\" crossorigin=\"\">\n  <style>\n    html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }\n    #peta { height: 100%; }\n    .panel { position: absolute; z-index: 1000; top: 12px; right: 12px; width: 250px;\n             background: #fff; border: 2px solid #0f100d; border-radius: 12px; padding: 12px 14px; font-size: 14px; }\n    .panel h1 { font-size: 16px; margin: 0 0 8px; }\n    .panel select { width: 100%; padding: 6px; margin-bottom: 8px; }\n    .panel ol { margin: 6px 0 0; padding-left: 20px; }\n    #status { color: #555; }\n    .label { font-weight: 600; }\n  </style>\n</head>\n<body>\n  <div id=\"peta\"></div>\n  <div class=\"panel\">\n    <h1>Puskesmas terdekat</h1>\n    <select id=\"mode\">\n      <option value=\"terdekat\">3 terdekat dari titik yang diklik</option>\n      <option value=\"radius\">Dalam radius 1 km</option>\n    </select>\n    <div id=\"status\">Klik di peta untuk mencari.</div>\n    <ol id=\"daftar\"></ol>\n  </div>\n\n  <script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"\n          integrity=\"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=\" crossorigin=\"\"></script>\n  <script>\n    // Dibuka dari port 8080 (server statis terpisah) -> API di port 3000, itulah yang membutuhkan CORS.\n    // Dibuka dari API itu sendiri (/peta/) -> alamat yang sama.\n    const API = location.port === \"8080\" ? \"http://localhost:3000\" : location.origin;\n\n    const peta = L.map(\"peta\", { minZoom: 10 }).setView([-7.795, 110.37], 13);\n    L.tileLayer(\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\", {\n      maxZoom: 19,\n      attribution: \"&copy; kontributor OpenStreetMap. Data puskesmas fiktif.\",\n    }).addTo(peta);\n\n    // Teks dari API dipasang sebagai teks, bukan HTML.\n    const teks = (s) => Object.assign(document.createElement(\"span\"), { textContent: s });\n    const status = document.querySelector(\"#status\");\n\n    async function ambil(path, params = {}) {\n      const res = await fetch(`${API}${path}?${new URLSearchParams(params)}`);\n      const body = await res.json();\n      if (!res.ok) throw new Error(body.error);\n      return body;\n    }\n\n    const gaya = { radius: 6, color: \"#0f100d\", weight: 2, fillColor: \"#e3edc8\", fillOpacity: 1 };\n    const semua = L.layerGroup().addTo(peta);\n    const hasil = L.layerGroup().addTo(peta);\n\n    // 1. Batas kecamatan, sekali saja.\n    ambil(\"/kecamatan\").then((fc) =>\n      L.geoJSON(fc, {\n        style: { color: \"#0f100d\", weight: 2, fillColor: \"#b5d36f\", fillOpacity: 0.12 },\n        onEachFeature: (f, layer) => layer.bindTooltip(teks(\"Kecamatan \" + f.properties.nama), { sticky: true }),\n      }).addTo(peta),\n    ).catch((e) => (status.textContent = e.message));\n\n    // 2. Puskesmas di dalam layar, diminta ulang setiap peta bergeser (endpoint bbox).\n    async function muatLayar() {\n      const b = peta.getBounds();\n      const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(\",\");\n      try {\n        const fc = await ambil(\"/puskesmas\", { bbox });\n        semua.clearLayers();\n        L.geoJSON(fc, {\n          pointToLayer: (f, ll) => L.circleMarker(ll, gaya).bindTooltip(teks(f.properties.nama)),\n        }).addTo(semua);\n      } catch (e) {\n        status.textContent = e.message;\n      }\n    }\n    peta.on(\"moveend\", muatLayar);\n    muatLayar();\n\n    // 3. Klik: cari yang terdekat atau yang dalam radius.\n    peta.on(\"click\", async (e) => {\n      const { lat, lng } = e.latlng.wrap();\n      const radius = document.querySelector(\"#mode\").value === \"radius\";\n      status.textContent = \"Mencari...\";\n      try {\n        const fc = radius\n          ? await ambil(\"/puskesmas/radius\", { lat, lon: lng, meter: 1000 })\n          : await ambil(\"/puskesmas/terdekat\", { lat, lon: lng, n: 3 });\n        hasil.clearLayers();\n        L.circleMarker([lat, lng], { radius: 5, color: \"#0f100d\", fillColor: \"#0f100d\", fillOpacity: 1 }).addTo(hasil);\n        if (radius) L.circle([lat, lng], { radius: 1000, color: \"#0f100d\", weight: 2, dashArray: \"6 6\", fillOpacity: 0.05 }).addTo(hasil);\n        const daftar = document.querySelector(\"#daftar\");\n        daftar.replaceChildren();\n        for (const f of fc.features) {\n          const [x, y] = f.geometry.coordinates; // GeoJSON: lon dulu, lat kemudian\n          L.polyline([[lat, lng], [y, x]], { color: \"#0f100d\", weight: 3 }).addTo(hasil);\n          L.circleMarker([y, x], { ...gaya, radius: 9, fillColor: \"#b5d36f\" }).addTo(hasil);\n          const li = document.createElement(\"li\");\n          li.append(teks(f.properties.nama + \" - \" + f.properties.jarak_m + \" m\"));\n          daftar.append(li);\n        }\n        status.textContent = fc.features.length\n          ? `${fc.features.length} puskesmas ditemukan.`\n          : \"Tidak ada puskesmas dalam radius itu.\";\n      } catch (err) {\n        status.textContent = err.message;\n      }\n    });\n  </script>\n</body>\n</html>\n"
+        },
+        {
+          "id": "m-pz-app-v2",
+          "kind": "kode",
+          "name": "src/app.js",
+          "lang": "javascript",
+          "content": "import express from \"express\";\nimport cors from \"cors\";\nimport { pool } from \"./db.js\";\nimport { rute } from \"./rute.js\";\n\nexport const app = express();\napp.disable(\"x-powered-by\");\n\n// API ini hanya membaca data publik, jadi semua asal boleh memanggil (GET saja).\n// Di produksi, batasi lewat CORS_ORIGIN, misalnya https://peta.contoh.id\napp.use(cors({ origin: process.env.CORS_ORIGIN?.split(\",\") ?? \"*\", methods: [\"GET\"] }));\n\n// Peta statis dilayani dari alamat yang sama di /peta/\napp.use(\"/peta\", express.static(\"web\"));\n\napp.get(\"/health\", async (req, res) => {\n  const { rows } = await pool.query(\"SELECT postgis_version() AS versi\");\n  res.json({ status: \"ok\", postgis: rows[0].versi.split(\" \")[0] });\n});\n\napp.use(rute);\n\napp.use((req, res) => {\n  res.status(404).json({ error: \"Rute tidak ditemukan\" });\n});\n\n// Empat parameter: Express mengenalinya sebagai penanganan error.\napp.use((err, req, res, next) => {\n  const status = err.status ?? 500;\n  if (status >= 500) console.error(err);\n  res.status(status).json({\n    error: status >= 500 ? \"Kesalahan di server\" : err.message,\n    ...(err.details && { details: err.details }),\n  });\n});\n"
+        },
+        {
+          "id": "m-pz-leaflet-docs",
+          "kind": "tautan",
+          "name": "Leaflet: panduan cepat",
+          "url": "https://leafletjs.com/examples/quick-start/"
+        },
+        {
+          "id": "m-pz-cors-mdn",
+          "kind": "tautan",
+          "name": "MDN: Cross-Origin Resource Sharing (CORS)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS"
+        },
+        {
+          "id": "m-pz-cors-npm",
+          "kind": "tautan",
+          "name": "Paket npm cors",
+          "url": "https://expressjs.com/en/resources/middleware/cors.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-peta-cors-gagal",
+          "text": "Dari port 8080 sebelum cors dipasang, konsol browser menampilkan galat CORS."
+        },
+        {
+          "id": "pz-peta-cors-ok",
+          "text": "Setelah cors dipasang, peta di port 8080 memuat kecamatan dan titik puskesmas."
+        },
+        {
+          "id": "pz-peta-klik",
+          "text": "Klik di peta menggambar garis ke tiga puskesmas terdekat beserta jaraknya."
+        },
+        {
+          "id": "pz-peta-radius",
+          "text": "Mode radius menggambar lingkaran 1 km dan hanya puskesmas di dalamnya."
+        },
+        {
+          "id": "pz-peta-commit",
+          "text": "Peta sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "uji-curl-dan-explain",
+      "title": "Uji dengan curl dan bukti indeks lewat EXPLAIN",
+      "est_minutes": 50,
+      "body": "## Uji manual, lalu buktikan indeksnya benar-benar dipakai\n\nDua tujuan: memastikan setiap endpoint menjawab kode yang kamu janjikan, dan **membuktikan** (bukan percaya) bahwa indeks GiST mempercepat pencarian.\n\n## Bagian A: uji dengan curl\n\n1. Buat `uji-manual.sh` dari bagian Bahan.\n2. Jalankan `bash uji-manual.sh` (server dan database harus hidup).\n3. Cocokkan setiap jawaban dengan komentarnya: kasus sukses 200, kasus gagal 400 (kecuali kecamatan 999 yang 404), percobaan injeksi 400 **dan** perintah sesudahnya masih mengembalikan tiga puskesmas (tabel tidak terhapus), dan nomor 8 memuat `Access-Control-Allow-Origin: *`.\n\nTambahkan `-i` di depan setiap `curl` supaya kamu melihat status dan header. Jangan hanya menatap badan jawabannya.\n\n## Bagian B: EXPLAIN\n\nTabel `puskesmas` hanya punya 16 baris, jadi tidak ada bedanya. Kita membuat **tabel uji** berisi 100.000 titik acak di wilayah yang sama, lalu membandingkan rencana query dengan dan tanpa indeks.\n\n1. Buat `data/explain.sql` dari bagian Bahan.\n2. Jalankan:\n\n```bash\ndocker compose exec -T db psql -U postgres -d puskesmas -f /data/explain.sql\n```\n\n3. Baca keluarannya, enam bagian:\n\n| Bagian | Yang dicari | Hasil di mesin pembuat materi |\n| --- | --- | --- |\n| 1. Terdekat tanpa indeks | `Seq Scan on titik_uji` lalu `Sort` | sekitar 70 ms |\n| 2. Terdekat dengan indeks | `Index Scan using titik_uji_geom_idx` dengan baris `Order By` | kurang dari 1 ms |\n| 3. Terdekat dalam geography | `Index Scan using titik_uji_geog_idx` | puluhan ms |\n| 4. Kotak `&&` | `Bitmap Index Scan on titik_uji_geom_idx` | beberapa ms |\n| 5. Radius `ST_DWithin` | `Bitmap Index Scan on titik_uji_geog_idx` | beberapa ms |\n| 6. Tabel `puskesmas` asli | `Index Scan using puskesmas_geog_idx` (setelah dipaksa) | tanpa waktu (tidak dijalankan) |\n\nAngka waktumu akan berbeda, tapi **urutan besarnya** harus mirip: ratusan kali lebih cepat dengan indeks.\n\n4. Tulis di catatanmu: berapa Execution Time bagian 1 dan bagian 2, dan berapa kali lipat bedanya.\n\n## Cara membaca hasilnya\n\n- **Seq Scan** artinya seluruh tabel dibaca. **Index Scan** atau **Bitmap Index Scan** artinya indeks dipakai.\n- **`Order By: (geom <-> ...)`** pada Index Scan: indeks GiST langsung mengeluarkan baris dalam urutan jarak, jadi `LIMIT 3` berhenti setelah tiga baris. Itulah KNN.\n- **Bagian 3 lebih lambat dari bagian 2** karena menghitung jarak pada permukaan bumi lebih mahal daripada pada bidang datar. Hasilnya benar dalam meter, dan tetap jauh lebih cepat daripada tanpa indeks. Untuk tabel jutaan baris, pola yang umum adalah mengambil kandidat dengan `geom <-> titik` (geometry), lalu mengurutkan ulang sedikit kandidat itu dengan `ST_Distance` geography. Itu tantangan tambahan kalau kamu mau.\n- **Jebakan indeks ekspresi.** Indeks `puskesmas_geog_idx` dibuat pada `(geom::geography)`. Query harus menulis ekspresi yang **persis sama**. Kalau kamu menulis `ST_DWithin(geom, ...)` dengan `geometry`, indeks ini tidak terpakai.\n- **Bagian 6** menunjukkan bahwa pada tabel kecil perencana lebih suka `Seq Scan` karena memang lebih murah. `SET enable_seqscan = off` hanyalah alat percobaan, jangan dibiarkan di aplikasi.\n\nSetelah selesai bereksperimen, hapus tabel uji: `npm run db:psql`, lalu `DROP TABLE titik_uji;`.\n",
+      "materials": [
+        {
+          "id": "m-pz-curl",
+          "kind": "kode",
+          "name": "uji-manual.sh",
+          "lang": "bash",
+          "content": "BASE=http://localhost:3000\n\n# 1. Server, database, dan PostGIS hidup?\ncurl -i $BASE/health\n\n# 2. Tiga puskesmas terdekat dari sebuah titik (harus 200, urut dari yang terdekat)\ncurl -i \"$BASE/puskesmas/terdekat?lat=-7.7891&lon=110.3529&n=3\"\n\n# 3. Puskesmas di dalam kotak: barat,selatan,timur,utara\ncurl -i \"$BASE/puskesmas?bbox=110.345,-7.795,110.375,-7.765\"\n\n# 4. Puskesmas dalam radius 1 km\ncurl -i \"$BASE/puskesmas/radius?lat=-7.7891&lon=110.3529&meter=1000\"\n\n# 5. Daftar kecamatan, lalu puskesmas di satu kecamatan\ncurl -i $BASE/kecamatan\ncurl -i $BASE/kecamatan/1/puskesmas\n\n# 6. Kasus gagal (semuanya harus 400, kecuali yang terakhir: 404)\ncurl -i \"$BASE/puskesmas/terdekat?lat=abc&lon=110.35\"          # bukan angka\ncurl -i \"$BASE/puskesmas/terdekat?lat=91&lon=110.35\"           # di luar batas\ncurl -i \"$BASE/puskesmas/terdekat?lat=-7.79\"                   # lon hilang\ncurl -i \"$BASE/puskesmas/terdekat?lat=-7.79&lon=110.35&n=0\"    # n terlalu kecil\ncurl -i \"$BASE/puskesmas?bbox=110.5,-7.8,110.3,-7.7\"           # barat > timur\ncurl -i \"$BASE/kecamatan/999/puskesmas\"                        # tidak ada: 404\n\n# 7. Percobaan injeksi SQL: harus ditolak 400, tabel tetap utuh\ncurl -i -G \"$BASE/puskesmas/terdekat\" --data-urlencode \"lat=1;DROP TABLE puskesmas\" --data-urlencode \"lon=110.35\"\ncurl -i \"$BASE/puskesmas/terdekat?lat=-7.79&lon=110.35\"\n\n# 8. CORS: balasan harus memuat Access-Control-Allow-Origin\ncurl -i -H \"Origin: http://localhost:8080\" $BASE/health\n"
+        },
+        {
+          "id": "m-pz-titik-uji",
+          "kind": "kode",
+          "name": "data/explain.sql",
+          "lang": "sql",
+          "content": "\\set ON_ERROR_STOP on\n\\pset pager off\n\n-- Tabel uji: 100.000 titik acak di sekitar wilayah kita. Tabel puskesmas asli tidak disentuh.\nDROP TABLE IF EXISTS titik_uji;\nCREATE TABLE titik_uji AS\nSELECT g AS id,\n       ST_SetSRID(ST_MakePoint(110.30 + random() * 0.20, -7.90 + random() * 0.20), 4326) AS geom\nFROM generate_series(1, 100000) AS g;\nANALYZE titik_uji;\n\n\\echo\n\\echo '=== 1. Tiga titik terdekat, TANPA indeks'\nEXPLAIN (ANALYZE, COSTS OFF)\nSELECT id FROM titik_uji\nORDER BY geom <-> ST_SetSRID(ST_MakePoint(110.36, -7.79), 4326) LIMIT 3;\n\nCREATE INDEX titik_uji_geom_idx ON titik_uji USING gist (geom);\nCREATE INDEX titik_uji_geog_idx ON titik_uji USING gist ((geom::geography));\nANALYZE titik_uji;\n\n\\echo\n\\echo '=== 2. Pertanyaan yang sama, DENGAN indeks GiST'\nEXPLAIN (ANALYZE, COSTS OFF)\nSELECT id FROM titik_uji\nORDER BY geom <-> ST_SetSRID(ST_MakePoint(110.36, -7.79), 4326) LIMIT 3;\n\n\\echo\n\\echo '=== 3. Terdekat dalam geography (yang dipakai API)'\nEXPLAIN (ANALYZE, COSTS OFF)\nSELECT id FROM titik_uji\nORDER BY geom::geography <-> ST_SetSRID(ST_MakePoint(110.36, -7.79), 4326)::geography LIMIT 3;\n\n\\echo\n\\echo '=== 4. Kotak (bbox) dengan operator &&'\nEXPLAIN (ANALYZE, COSTS OFF)\nSELECT id FROM titik_uji\nWHERE geom && ST_MakeEnvelope(110.35, -7.80, 110.37, -7.78, 4326);\n\n\\echo\n\\echo '=== 5. Radius 1 km dengan ST_DWithin (geography)'\nEXPLAIN (ANALYZE, COSTS OFF)\nSELECT id FROM titik_uji\nWHERE ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(110.36, -7.79), 4326)::geography, 1000);\n\n\\echo\n\\echo '=== 6. Tabel puskesmas asli: hanya 16 baris, planner memilih Seq Scan. Paksa supaya terlihat indeksnya bisa dipakai.'\nSET enable_seqscan = off;\nEXPLAIN (COSTS OFF)\nSELECT id FROM puskesmas\nORDER BY geom::geography <-> ST_SetSRID(ST_MakePoint(110.36, -7.79), 4326)::geography LIMIT 3;\nRESET enable_seqscan;\n\n-- Selesai bereksperimen? DROP TABLE titik_uji;\n"
+        },
+        {
+          "id": "m-pz-explain-pg",
+          "kind": "tautan",
+          "name": "PostgreSQL: menggunakan EXPLAIN",
+          "url": "https://www.postgresql.org/docs/current/using-explain.html"
+        },
+        {
+          "id": "m-pz-gist-postgis",
+          "kind": "tautan",
+          "name": "PostGIS: indeks spasial GiST",
+          "url": "https://postgis.net/docs/using_postgis_dbmanagement.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-uji-curl",
+          "text": "Semua perintah di uji-manual.sh menjawab kode yang diharapkan."
+        },
+        {
+          "id": "pz-uji-seq",
+          "text": "Kamu melihat Seq Scan pada query terdekat tanpa indeks."
+        },
+        {
+          "id": "pz-uji-index",
+          "text": "Kamu melihat Index Scan using titik_uji_geom_idx setelah indeks dibuat."
+        },
+        {
+          "id": "pz-uji-banding",
+          "text": "Kamu membandingkan Execution Time sebelum dan sesudah indeks."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tes-otomatis-node-test",
+      "title": "Tes otomatis dengan node:test dan supertest",
+      "est_minutes": 75,
+      "body": "## Uji sekali tulis, jalankan selamanya\n\nUji manual bagus untuk menemukan masalah, tapi melelahkan kalau diulang tiap perubahan. Tes otomatis menjaga janji kontrakmu: kode status, bentuk GeoJSON, **urutan koordinat**, dan penolakan input buruk.\n\n![Piramida tes: banyak tes kecil di bawah, sedikit tes menyeluruh di atas. Tes di proyek ini adalah tes integrasi: request sungguhan ke database PostGIS sungguhan](sim:piramida-tes)\n\n## Langkah-langkah\n\n1. Pasang supertest bila belum: `npm install --save-dev supertest`.\n2. Buat `test/puskesmas.test.js` dari bagian Bahan.\n3. Pastikan database hidup dan sudah terisi (`npm run db:impor`), lalu jalankan `npm test`. Ketiga belas tes harus lulus.\n4. **Rusak kodemu dengan sengaja.** Di `src/rute.js`, pada endpoint terdekat, ubah `[lon, lat, n]` menjadi `[lat, lon, n]`. Jalankan tes lagi: tes terdekat harus gagal. Kembalikan seperti semula. Tes yang tidak pernah gagal belum tentu menguji sesuatu.\n5. Tambahkan minimal satu tes milikmu sendiri. Ide: `n=20` mengembalikan paling banyak 20 fitur, `n=21` ditolak 400, `meter=100001` ditolak, atau titik tepat di atas sebuah puskesmas punya `jarak_m` 0.\n6. Commit dengan pesan `Tambah tes otomatis`.\n\n## Yang diuji dan kenapa\n\n- **Titik uji** `(-7.7891, 110.3529)` hanya sekitar 15 meter dari Puskesmas Tirta Asri, sehingga hasil pertama sudah pasti.\n- **`assert.deepEqual(pertama.geometry.coordinates, [110.3528, -7.789])`** mengunci urutan `[lon, lat]`. Ini pertahanan terhadap kesalahan diam-diam yang dibahas di langkah brainstorming.\n- **Tes injeksi** mengirim `lat=1; DROP TABLE puskesmas`, lalu memastikan jawabannya 400 **dan** tabel masih berisi 16 baris.\n- **Tes spatial join** memeriksa bahwa hasil `ST_Intersects` cocok dengan kolom `kecamatan` di CSV untuk keempat kecamatan, dan jumlah totalnya 16: tak ada puskesmas yang hilang atau terhitung dua kali.\n- **Tes CORS** memastikan header ada, jadi peta tidak mati diam-diam setelah refactor.\n\n## Penting soal database tes\n\nTes ini membaca database di `DATABASE_URL` dan **berasumsi datanya tepat seperti hasil impor** (16 puskesmas, 4 kecamatan). Tes tidak menulis apa pun, tapi jangan arahkan ke database produksi yang datanya berbeda. Kalau tes gagal karena jumlah baris, jalankan `npm run db:impor` lagi.\n\n`after(() => pool.end())` menutup koneksi supaya proses tes selesai. Tanpa baris itu proses bisa menggantung.\n",
+      "materials": [
+        {
+          "id": "m-pz-test",
+          "kind": "kode",
+          "name": "test/puskesmas.test.js",
+          "lang": "javascript",
+          "content": "import { test, after } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport request from \"supertest\";\nimport { app } from \"../src/app.js\";\nimport { pool } from \"../src/db.js\";\n\n// Tutup koneksi database supaya proses tes bisa selesai.\nafter(() => pool.end());\n\n// Titik uji: sekitar 15 meter dari \"Puskesmas Tirta Asri\" (110.3528, -7.789).\nconst TITIK = { lat: -7.7891, lon: 110.3529 };\n\ntest(\"GET /health menyebut versi PostGIS\", async () => {\n  const res = await request(app).get(\"/health\");\n  assert.equal(res.status, 200);\n  assert.equal(res.body.status, \"ok\");\n  assert.match(res.body.postgis, /^\\d+\\.\\d+/);\n});\n\ntest(\"terdekat: FeatureCollection GeoJSON, urut dari yang terdekat\", async () => {\n  const res = await request(app).get(\"/puskesmas/terdekat\").query({ ...TITIK, n: 3 });\n  assert.equal(res.status, 200);\n  assert.match(res.headers[\"content-type\"], /^application\\/geo\\+json/);\n  assert.equal(res.body.type, \"FeatureCollection\");\n  assert.equal(res.body.features.length, 3);\n  const [pertama] = res.body.features;\n  assert.equal(pertama.properties.nama, \"Puskesmas Tirta Asri\");\n  assert.ok(pertama.properties.jarak_m < 50);\n  // GeoJSON: urutan koordinat [lon, lat]\n  assert.deepEqual(pertama.geometry.coordinates, [110.3528, -7.789]);\n  const jarak = res.body.features.map((f) => f.properties.jarak_m);\n  assert.deepEqual(jarak, [...jarak].sort((a, b) => a - b));\n});\n\ntest(\"terdekat: n bawaan 3, n=1 hanya satu\", async () => {\n  const bawaan = await request(app).get(\"/puskesmas/terdekat\").query(TITIK);\n  assert.equal(bawaan.body.features.length, 3);\n  const satu = await request(app).get(\"/puskesmas/terdekat\").query({ ...TITIK, n: 1 });\n  assert.equal(satu.body.features.length, 1);\n});\n\ntest(\"terdekat: input buruk ditolak 400 dengan details\", async () => {\n  const kasus = [\n    { lat: \"abc\", lon: 110.35 },\n    { lat: 91, lon: 110.35 },\n    { lat: -7.79 },\n    { lat: -7.79, lon: 110.35, n: 0 },\n    { lat: -7.79, lon: 110.35, n: 2.5 },\n    { lat: \" \", lon: 110.35 },\n  ];\n  for (const q of kasus) {\n    const res = await request(app).get(\"/puskesmas/terdekat\").query(q);\n    assert.equal(res.status, 400, JSON.stringify(q));\n    assert.ok(res.body.details, JSON.stringify(q));\n  }\n});\n\ntest(\"injeksi SQL ditolak dan tabel tetap utuh\", async () => {\n  const res = await request(app)\n    .get(\"/puskesmas/terdekat\")\n    .query({ lat: \"1; DROP TABLE puskesmas\", lon: 110.35 });\n  assert.equal(res.status, 400);\n  const { rows } = await pool.query(\"SELECT count(*)::int AS n FROM puskesmas\");\n  assert.equal(rows[0].n, 16);\n});\n\ntest(\"bbox: kotak kecil hanya memuat satu puskesmas\", async () => {\n  const res = await request(app).get(\"/puskesmas\").query({ bbox: \"110.352,-7.790,110.354,-7.788\" });\n  assert.equal(res.status, 200);\n  assert.deepEqual(res.body.features.map((f) => f.properties.nama), [\"Puskesmas Tirta Asri\"]);\n});\n\ntest(\"bbox: kotak besar memuat semua, bbox rusak ditolak\", async () => {\n  const semua = await request(app).get(\"/puskesmas\").query({ bbox: \"110.30,-7.90,110.50,-7.70\" });\n  assert.equal(semua.body.features.length, 16);\n  for (const bbox of [undefined, \"1,2,3\", \"110.5,-7.8,110.3,-7.7\", \"a,b,c,d\", \"110.3,-7.8,110.5,-95\"]) {\n    const res = await request(app).get(\"/puskesmas\").query(bbox ? { bbox } : {});\n    assert.equal(res.status, 400, String(bbox));\n  }\n});\n\ntest(\"radius: semua hasil berada dalam jarak dan terurut\", async () => {\n  const res = await request(app).get(\"/puskesmas/radius\").query({ ...TITIK, meter: 1500 });\n  assert.equal(res.status, 200);\n  assert.ok(res.body.features.length >= 1);\n  const jarak = res.body.features.map((f) => f.properties.jarak_m);\n  assert.ok(jarak.every((j) => j <= 1500));\n  assert.deepEqual(jarak, [...jarak].sort((a, b) => a - b));\n});\n\ntest(\"radius: meter 0 atau hilang ditolak\", async () => {\n  for (const q of [{ ...TITIK, meter: 0 }, TITIK, { ...TITIK, meter: \"banyak\" }]) {\n    const res = await request(app).get(\"/puskesmas/radius\").query(q);\n    assert.equal(res.status, 400);\n  }\n});\n\ntest(\"kecamatan: spatial join cocok dengan kolom kecamatan di CSV\", async () => {\n  const daftar = await request(app).get(\"/kecamatan\");\n  assert.equal(daftar.body.features.length, 4);\n  let total = 0;\n  for (const k of daftar.body.features) {\n    const res = await request(app).get(`/kecamatan/${k.id}/puskesmas`);\n    assert.equal(res.status, 200);\n    assert.ok(res.body.features.length >= 3);\n    for (const f of res.body.features) assert.equal(f.properties.kecamatan, k.properties.nama);\n    total += res.body.features.length;\n  }\n  assert.equal(total, 16);\n});\n\ntest(\"kecamatan: id tidak ada 404, id bukan angka 400\", async () => {\n  assert.equal((await request(app).get(\"/kecamatan/9999/puskesmas\")).status, 404);\n  assert.equal((await request(app).get(\"/kecamatan/abc/puskesmas\")).status, 400);\n});\n\ntest(\"rute tidak dikenal menjawab 404 JSON\", async () => {\n  const res = await request(app).get(\"/tidak-ada\");\n  assert.equal(res.status, 404);\n  assert.equal(res.body.error, \"Rute tidak ditemukan\");\n});\n\ntest(\"CORS: GET dari asal lain diizinkan\", async () => {\n  const res = await request(app).get(\"/health\").set(\"Origin\", \"http://localhost:8080\");\n  assert.equal(res.headers[\"access-control-allow-origin\"], \"*\");\n});\n"
+        },
+        {
+          "id": "m-pz-node-test",
+          "kind": "tautan",
+          "name": "Node.js: test runner bawaan",
+          "url": "https://nodejs.org/api/test.html"
+        },
+        {
+          "id": "m-pz-supertest",
+          "kind": "tautan",
+          "name": "supertest",
+          "url": "https://github.com/ladjs/supertest"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-tes-lulus",
+          "text": "npm test menunjukkan semua tes lulus."
+        },
+        {
+          "id": "pz-tes-rusak",
+          "text": "Setelah kamu merusak kode dengan sengaja (misalnya menukar lon dan lat), tes gagal."
+        },
+        {
+          "id": "pz-tes-sendiri",
+          "text": "Kamu menambahkan minimal satu tes milikmu sendiri."
+        },
+        {
+          "id": "pz-tes-injeksi",
+          "text": "Tes injeksi SQL ada dan lulus."
+        },
+        {
+          "id": "pz-tes-commit",
+          "text": "Tes sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "deploy-compose-di-vps",
+      "title": "Online-kan dengan Docker Compose di VPS",
+      "est_minutes": 60,
+      "body": "## Dari localhost ke server sungguhan\n\nCara paling jujur untuk mengonlinekan API ini adalah dengan **Docker Compose di sebuah VPS** (server virtual): kamu menjalankan persis susunan yang sama dengan di laptopmu. Alternatif terkelola ada di akhir langkah.\n\n![Susunan di VPS: pemakai memanggil lewat HTTPS ke Caddy, Caddy meneruskan ke container api, api bicara dengan container db di jaringan Compose, dan data ada di volume](/studio/api-puskesmas-terdekat/deploy-compose-vps.svg)\n\n## Bagian A: bungkus API jadi image dan coba di laptop\n\n1. Buat `Dockerfile` dan `.dockerignore` dari bagian Bahan.\n2. **Ganti isi** `compose.yaml` dengan versi akhir di bagian Bahan (menambah layanan `api`).\n3. Hentikan `npm run dev` dulu (port 3000 akan dipakai container), lalu jalankan:\n\n```bash\ndocker compose up -d --build\nnpm run db:impor\ncurl http://localhost:3000/health\ncurl \"http://localhost:3000/puskesmas/terdekat?lat=-7.7891&lon=110.3529&n=3\"\n```\n\n4. Buka http://localhost:3000/peta/. Peta bekerja dari container.\n5. Commit dengan pesan `Tambah Dockerfile dan layanan api di Compose`.\n\nBeberapa catatan tentang berkas-berkasnya:\n\n- `npm ci --omit=dev` memasang persis versi di `package-lock.json` tanpa paket pengembangan (supertest tidak ikut). Karena itu `package-lock.json` harus ada di repo.\n- `USER node` menjalankan aplikasi tanpa hak root.\n- Di dalam jaringan Compose, API menemukan database lewat nama layanan: `@db:5432`, bukan `localhost:5433`. Port 5433 hanya untuk komputermu.\n- `depends_on` dengan `service_healthy` membuat `api` menunggu sampai database benar-benar siap.\n- Kedua layanan punya `mem_limit` dan `restart: unless-stopped`.\n\n## Bagian B: di VPS\n\nLangkah ini butuh VPS (Ubuntu 24.04 atau yang lebih baru, 1 GB RAM cukup untuk data sekecil ini) dan, untuk HTTPS, sebuah nama domain yang menunjuk ke IP server. Tampilan panel penyedia berbeda-beda, jadi ikuti dokumentasi mereka untuk membuat server.\n\n1. Masuk lewat SSH, lalu pasang Docker Engine mengikuti dokumentasi resmi (tautan di Bahan). Cek `docker compose version`.\n2. Aktifkan firewall hanya untuk yang perlu: `sudo ufw allow OpenSSH`, `sudo ufw allow 80,443/tcp`, `sudo ufw enable`. Perhatikan bahwa Docker memasang aturan jaringannya sendiri yang **melewati ufw** untuk port yang dipublikasikan. Itu sebabnya database kita dibatasi ke `127.0.0.1` di `compose.yaml` dan jangan pernah dipublikasikan tanpa awalan itu.\n3. `git clone` repomu ke server, lalu `cd` ke foldernya.\n4. Buat `.env` berisi **kata sandi yang kuat**, misalnya: `echo \"POSTGRES_PASSWORD=$(openssl rand -hex 16)\" > .env`. Bentuk heksadesimal sengaja dipilih karena kata sandi dengan karakter khusus bisa merusak URL koneksi.\n5. `docker compose up -d --build`, tunggu sampai `docker compose ps` menunjukkan keduanya berjalan.\n6. Impor data (tanpa npm, karena server tidak butuh Node):\n\n```bash\ndocker compose exec -T db psql -U postgres -d puskesmas -f /data/import.sql\n```\n\n7. Untuk HTTPS, pasang **Caddy** di server (lihat dokumentasi di Bahan) dengan `Caddyfile` sependek ini:\n\n```\npuskesmas.contoh.id {\n    reverse_proxy 127.0.0.1:3000\n}\n```\n\n   Lalu ubah `\"3000:3000\"` di `compose.yaml` menjadi `\"127.0.0.1:3000:3000\"` dan jalankan `docker compose up -d` lagi, sehingga API hanya bisa dicapai lewat Caddy. Caddy mengurus sertifikat HTTPS sendiri.\n8. Uji dari komputermu: `curl https://puskesmas.contoh.id/health`, lalu buka `https://puskesmas.contoh.id/peta/`.\n9. Pastikan database tidak terbuka dari luar: dari komputermu, `nc -zv IP-SERVER 5433` atau `nmap -p 5433 IP-SERVER` harus menunjukkan port tertutup.\n\nUntuk memperbarui versi: `git pull`, lalu `docker compose up -d --build`. Data aman di volume `pgdata`. **Jangan** menjalankan `docker compose down -v` di server, karena `-v` menghapus volume.\n\n## Alternatif terkelola: Render\n\nRender tidak menjalankan Compose, tapi memisahkan layanan: Web Service dari `Dockerfile` kita dan database **Render Postgres**. Menurut dokumentasi Render, PostGIS tersedia di Render Postgres versi 13 ke atas dan diaktifkan sendiri dengan `CREATE EXTENSION postgis;` lewat psql. Garis besarnya:\n\n1. Buat Render Postgres, buka sesi psql dari halaman Info database, jalankan `CREATE EXTENSION postgis;`.\n2. Jalankan skema dan impor ke database itu dengan psql dari image yang sama, memakai **External Database URL**: `docker run --rm -v \"$PWD/data:/data:ro\" -v \"$PWD/db/init:/init:ro\" postgis/postgis:18-3.7 sh -c 'psql \"$0\" -f /init/01-skema.sql && psql \"$0\" -f /data/import.sql' \"URL-EKSTERNAL\"`.\n3. Buat Web Service dari repositori, pilih **Docker** sebagai runtime, dan isi variabel `DATABASE_URL` dengan **Internal Database URL**. Render mengisi `PORT` sendiri, dan kode kita sudah membacanya.\n\nPerhatikan batas paket gratis menurut dokumentasi: web service tidur setelah 15 menit tanpa lalu lintas (bangun kembali sekitar satu menit), dan database gratis kedaluwarsa 30 hari setelah dibuat. Cocok untuk demo portofolio, bukan untuk layanan sungguhan. Tulis keterbatasan itu di README.\n\n## Kalau gagal\n\n- Build gagal di `npm ci`: `package-lock.json` tidak ikut di-commit.\n- `api` selalu restart: lihat `docker compose logs api`. Biasanya `POSTGRES_PASSWORD` di `.env` server kosong, atau database belum sehat.\n- `/health` 500 setelah impor: skema belum dibuat. Berkas `01-skema.sql` hanya berjalan saat volume baru; jalankan manual dengan psql seperti langkah impor kalau volume sudah terlanjur dibuat.\n- Caddy gagal mendapat sertifikat: DNS domain belum menunjuk ke IP server, atau port 80/443 tertutup.\n",
+      "materials": [
+        {
+          "id": "m-pz-dockerfile",
+          "kind": "kode",
+          "name": "Dockerfile",
+          "lang": "dockerfile",
+          "content": "FROM node:24-alpine\nWORKDIR /app\nENV NODE_ENV=production\n\nCOPY package.json package-lock.json ./\nRUN npm ci --omit=dev\n\nCOPY src ./src\nCOPY web ./web\n\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"src/server.js\"]\n"
+        },
+        {
+          "id": "m-pz-dockerignore",
+          "kind": "kode",
+          "name": ".dockerignore",
+          "lang": "text",
+          "content": "node_modules\n.env\n.git\ntest\ndata\ndb\n"
+        },
+        {
+          "id": "m-pz-compose-final",
+          "kind": "kode",
+          "name": "compose.yaml",
+          "lang": "yaml",
+          "content": "name: puskesmas\n\nservices:\n  db:\n    image: postgis/postgis:18-3.7\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di berkas .env}\n      POSTGRES_DB: puskesmas\n    ports:\n      - \"127.0.0.1:5433:5432\"\n    volumes:\n      - pgdata:/var/lib/postgresql\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n      - ./data:/data:ro\n    mem_limit: 256m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -h 127.0.0.1 -U postgres -d puskesmas\"]\n      interval: 5s\n      timeout: 3s\n      retries: 12\n\n  api:\n    build: .\n    environment:\n      PORT: \"3000\"\n      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/puskesmas\n    ports:\n      - \"3000:3000\"\n    depends_on:\n      db:\n        condition: service_healthy\n    mem_limit: 128m\n    restart: unless-stopped\n\nvolumes:\n  pgdata:\n"
+        },
+        {
+          "id": "m-pz-docker-install",
+          "kind": "tautan",
+          "name": "Docker: pasang Docker Engine di Ubuntu",
+          "url": "https://docs.docker.com/engine/install/ubuntu/"
+        },
+        {
+          "id": "m-pz-caddy",
+          "kind": "tautan",
+          "name": "Caddy: reverse proxy dan HTTPS otomatis",
+          "url": "https://caddyserver.com/docs/quick-starts/reverse-proxy"
+        },
+        {
+          "id": "m-pz-render-postgres",
+          "kind": "tautan",
+          "name": "Render: PostgreSQL dan ekstensi yang didukung",
+          "url": "https://render.com/docs/postgresql-extensions"
+        },
+        {
+          "id": "m-pz-render-docker",
+          "kind": "tautan",
+          "name": "Render: deploy dengan Dockerfile",
+          "url": "https://render.com/docs/docker"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-dep-build",
+          "text": "docker compose up -d --build selesai dan kedua layanan berjalan."
+        },
+        {
+          "id": "pz-dep-data",
+          "text": "Data berhasil diimpor ke database di server."
+        },
+        {
+          "id": "pz-dep-publik",
+          "text": "/health dan /puskesmas/terdekat menjawab dari alamat publik."
+        },
+        {
+          "id": "pz-dep-db",
+          "text": "Port database tidak terbuka ke internet."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-dan-tautan",
+      "title": "README dan kirim tautan proyek",
+      "est_minutes": 30,
+      "body": "## README yang membuat orang lain bisa memakai APImu\n\nUkuran keberhasilan dari brief: developer lain bisa memakai API-mu **hanya dengan membaca README**. Saatnya mengujinya.\n\n## Langkah-langkah\n\n1. Buat `README.md` dari bagian Bahan.\n2. Isi tautan demo dan repo. Ambil tangkapan layar peta hasil pencarianmu, simpan sebagai `docs/peta.webp` (atau `.png`, sesuaikan tautan gambar di README).\n3. Lengkapi tabel endpoint kalau kamu menambah fitur sendiri.\n4. Isi **Keputusan desain** dengan alasanmu. Ide: kenapa `geography` untuk jarak tapi `geometry` untuk kotak, kenapa dua indeks, kenapa validasi ketat dan 400, kenapa database hanya terbuka di `127.0.0.1`.\n5. Isi **Yang kupelajari** dengan tiga hal yang benar-benar baru bagimu.\n6. **Uji README dari nol.** Kloning repomu ke folder kosong, ikuti bagian \"Menjalankan di komputer sendiri\" persis seperti tertulis, dan pastikan `npm test` lulus. Setiap langkah yang macet adalah perbaikan README.\n7. Pastikan kata sandi nyata tidak ada di repo: cek `git log -p | grep -i password` dan pastikan hanya `.env.example` yang berisi contoh.\n8. Commit dan push dengan pesan `Tambah README`.\n\n## Kirim tautan proyekmu\n\nBuka halaman ringkasan proyek ini, lalu kirim **tautan demo** (alamat peta di `/peta/`) atau **tautan repositori GitHub**. Kalau demo-mu di paket gratis yang bisa tidur, tulis itu di README.\n\n## Rencana berikutnya\n\nTulis di README yang ingin kamu tambah: jam buka dan layanan tiap puskesmas, impor data nyata dari data terbuka daerahmu, jarak tempuh lewat jalan (pgRouting atau layanan rute), tile vektor dengan MapLibre, atau autentikasi untuk endpoint yang menulis data.\n",
+      "materials": [
+        {
+          "id": "m-pz-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# API Puskesmas Terdekat\n\nREST API untuk mencari puskesmas berdasarkan lokasi: yang terdekat, dalam kotak peta,\ndalam radius, atau di satu kecamatan. Dibangun dengan Node.js, Express 5, dan PostgreSQL + PostGIS.\nSemua data adalah **data fiktif**.\n\n**Demo:** https://___ (peta di /peta/)\n**Kode:** https://github.com/___/api-puskesmas-terdekat\n\n![Peta hasil pencarian](docs/peta.webp)\n\n## Endpoint\n\nSemua keluaran berupa GeoJSON FeatureCollection (RFC 7946, koordinat [lon, lat]).\n\n| Metode | Path | Keterangan |\n| --- | --- | --- |\n| GET | /health | Cek server, database, dan versi PostGIS |\n| GET | /puskesmas/terdekat?lat&lon&n | n puskesmas terdekat (n 1-20, bawaan 3), ada `jarak_m` |\n| GET | /puskesmas?bbox=barat,selatan,timur,utara | Puskesmas di dalam kotak |\n| GET | /puskesmas/radius?lat&lon&meter | Puskesmas dalam radius (1-100000 m), ada `jarak_m` |\n| GET | /kecamatan | Batas semua kecamatan |\n| GET | /kecamatan/:id/puskesmas | Puskesmas di dalam batas satu kecamatan |\n\nError berbentuk `{ \"error\": \"...\", \"details\": { ... } }`: 400 input tidak valid, 404 tidak ditemukan, 500 kesalahan server.\n\n## Contoh\n\n```bash\ncurl \"https://___/puskesmas/terdekat?lat=-7.7891&lon=110.3529&n=3\"\n```\n\n## Menjalankan di komputer sendiri\n\n1. `npm install`\n2. Salin `.env.example` menjadi `.env`.\n3. `docker compose up -d db`, tunggu sampai sehat.\n4. `npm run db:impor` untuk mengisi data.\n5. `npm run dev`, lalu buka http://localhost:3000/peta/\n6. `npm test` untuk tes otomatis.\n\n## Keputusan desain\n\n- ___ (contoh: kenapa geography untuk jarak, geometry untuk kotak)\n- ___\n\n## Yang kupelajari\n\n- ___\n- ___\n- ___\n\nYang ingin kutambah berikutnya: ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pz-dok-tabel",
+          "text": "README punya tabel endpoint dan bentuk error."
+        },
+        {
+          "id": "pz-dok-jalankan",
+          "text": "Langkah menjalankan di komputer sendiri sudah dicoba dari folder bersih."
+        },
+        {
+          "id": "pz-dok-keputusan",
+          "text": "Bagian Keputusan desain dan Yang kupelajari terisi."
+        },
+        {
+          "id": "pz-dok-tautan",
+          "text": "Tautan demo dan repo sudah dikirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
