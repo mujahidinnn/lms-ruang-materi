@@ -1,0 +1,1786 @@
+{
+ "title": "Virtualisasi Server",
+ "description": "Kuasai virtualisasi server dengan Proxmox VE: hypervisor, VM dan container, storage ZFS, jaringan virtual, backup, cluster, dan HA.",
+ "summary": "Kelas ini membawamu dari konsep dasar virtualisasi sampai mengelola host Proxmox VE seperti admin ruang server. Kamu belajar kenapa konsolidasi server menghemat biaya, fitur CPU apa yang dibutuhkan, perbedaan hypervisor tipe 1 dan tipe 2, serta kapan memilih VM atau container.\n\nBagian praktik berfokus pada Proxmox VE: instalasi, antarmuka web di port 8006, membuat VM dan container dengan qm dan pct, template dan clone, lalu perencanaan sumber daya seperti rasio overcommit, ballooning, dan thin provisioning. Kamu juga menghitung kapasitas ZFS mirror dan RAIDZ, menyusun bridge dan VLAN, serta merancang backup dengan aturan 3-2-1.\n\nBab terakhir membahas cluster, quorum, live migration, high availability, dan cara mengamankan serta memantau host. Proyek akhirnya adalah perencana kapasitas host virtualisasi yang menghitung CPU, RAM, disk, dan kesiapan N+1.",
+ "tips": [
+  "Cek dukungan VT-x/AMD-V di BIOS sebelum instalasi, dan beri host IP statis serta hostname final.",
+  "Mulai VM dengan vCPU dan RAM kecil, lalu naikkan berdasarkan grafik pemakaian.",
+  "Hitung kapasitas ZFS dengan rumus n − paritas, lalu sisakan sekitar 20% ruang kosong.",
+  "Snapshot sebelum perubahan berisiko, tetapi tetap jalankan backup terjadwal ke storage lain.",
+  "Untuk cluster, pakai jumlah node ganjil atau tambah QDevice pada cluster 2 node.",
+  "Jangan buka port 8006 ke internet; akses lewat VPN dan akun dengan hak minimum."
+ ],
+ "flashcards": [
+  {
+   "front": "Virtualisasi",
+   "back": "Menjalankan banyak mesin virtual di satu server fisik, dengan hypervisor membagi CPU, RAM, disk, dan jaringan."
+  },
+  {
+   "front": "Host",
+   "back": "Mesin fisik tempat VM berjalan."
+  },
+  {
+   "front": "Guest",
+   "back": "Sistem operasi yang berjalan di dalam VM."
+  },
+  {
+   "front": "Konsolidasi server",
+   "back": "Menggabungkan banyak server fisik yang menganggur ke sedikit host."
+  },
+  {
+   "front": "Intel VT-x / AMD-V",
+   "back": "Ekstensi CPU untuk virtualisasi; flag vmx (Intel) dan svm (AMD), harus aktif di BIOS."
+  },
+  {
+   "front": "IOMMU",
+   "back": "Intel VT-d / AMD-Vi; membatasi akses DMA perangkat, syarat PCI passthrough."
+  },
+  {
+   "front": "Hypervisor tipe 1",
+   "back": "Berjalan langsung di perangkat keras: ESXi, Hyper-V, XCP-ng, KVM/Proxmox VE."
+  },
+  {
+   "front": "Hypervisor tipe 2",
+   "back": "Berjalan sebagai aplikasi di atas OS: VirtualBox, VMware Workstation."
+  },
+  {
+   "front": "VM vs container",
+   "back": "VM membawa kernel sendiri; container berbagi kernel host."
+  },
+  {
+   "front": "LXC",
+   "back": "Container sistem; di Proxmox disebut CT dan dikelola dengan pct."
+  },
+  {
+   "front": "Port antarmuka web Proxmox VE",
+   "back": "HTTPS port 8006."
+  },
+  {
+   "front": "apt full-upgrade",
+   "back": "Cara update host Proxmox yang dianjurkan; boleh menambah atau menghapus paket."
+  },
+  {
+   "front": "local dan local-lvm",
+   "back": "Storage bawaan: direktori /var/lib/vz dan LVM-thin untuk disk VM/CT."
+  },
+  {
+   "front": "VMID",
+   "back": "Nomor unik VM atau CT di seluruh cluster, mulai dari 100."
+  },
+  {
+   "front": "Linked clone",
+   "back": "Clone yang berbagi disk template; cepat dan hemat, tapi butuh template tetap ada."
+  },
+  {
+   "front": "Container unprivileged",
+   "back": "Root di container dipetakan ke UID biasa di host."
+  },
+  {
+   "front": "Rasio overcommit CPU",
+   "back": "Total vCPU semua VM dibagi thread fisik host."
+  },
+  {
+   "front": "Ballooning",
+   "back": "memory = RAM maksimum, balloon = RAM minimum terjamin; balloon 0 mematikan driver."
+  },
+  {
+   "front": "Thin provisioning",
+   "back": "Ruang disk dipakai hanya saat ditulis; pool penuh membuat VM error."
+  },
+  {
+   "front": "Kapasitas ZFS",
+   "back": "Mirror = 1 disk, RAIDZ1 = n−1, RAIDZ2 = n−2, RAIDZ3 = n−3."
+  },
+  {
+   "front": "ARC ZFS",
+   "back": "Cache RAM ZFS; patokan 2 GiB + 1 GiB per TiB storage."
+  },
+  {
+   "front": "vmbr0",
+   "back": "Linux bridge bawaan: switch virtual yang menyambung NIC fisik, host, dan VM."
+  },
+  {
+   "front": "VLAN-aware bridge",
+   "back": "Bridge yang membawa banyak VLAN; NIC VM diberi tag, port switch harus trunk."
+  },
+  {
+   "front": "Snapshot vs backup",
+   "back": "Snapshot titik undo di storage yang sama; backup salinan utuh di tempat lain."
+  },
+  {
+   "front": "Mode vzdump",
+   "back": "stop paling konsisten, snapshot tanpa henti, suspend untuk kompatibilitas."
+  },
+  {
+   "front": "Aturan 3-2-1",
+   "back": "3 salinan, 2 media berbeda, 1 di luar lokasi."
+  },
+  {
+   "front": "Quorum",
+   "back": "Lebih dari separuh suara; tanpa quorum /etc/pve read-only."
+  },
+  {
+   "front": "QDevice",
+   "back": "Suara tambahan dari mesin luar; untuk cluster genap, terutama 2 node."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Teknik menggabungkan banyak server fisik ke sedikit host disebut",
+   "code": "",
+   "options": [
+    "Konsolidasi server",
+    "Clustering",
+    "Passthrough perangkat",
+    "Provisioning"
+   ],
+   "answer": 0,
+   "explanation": "Konsolidasi mengurangi jumlah server fisik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fitur IOMMU pada Intel disebut",
+   "code": "",
+   "options": [
+    "VT-x",
+    "AMD-Vi",
+    "VT-d",
+    "SVM"
+   ],
+   "answer": 2,
+   "explanation": "Intel VT-d adalah IOMMU, VT-x adalah ekstensi CPU."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hypervisor berbasis Xen yang open source adalah",
+   "code": "",
+   "options": [
+    "VirtualBox",
+    "ESXi",
+    "Hyper-V",
+    "XCP-ng"
+   ],
+   "answer": 3,
+   "explanation": "XCP-ng berbasis hypervisor Xen."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "LXC adalah container sistem yang terasa seperti mini server Linux.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "LXC punya init, layanan, dan apt di dalamnya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Repositori Proxmox gratis untuk host tanpa langganan adalah",
+   "code": "",
+   "options": [
+    "enterprise",
+    "no-subscription",
+    "testing-paid",
+    "community-pro-free"
+   ],
+   "answer": 1,
+   "explanation": "Repositori no-subscription bisa dipakai tanpa langganan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk mengunduh template container adalah",
+   "code": "",
+   "options": [
+    "pct template",
+    "qm importdisk",
+    "pveam download",
+    "pvesm get"
+   ],
+   "answer": 2,
+   "explanation": "pveam mengelola template appliance."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "VM dan CT di Proxmox boleh memakai VMID yang sama selama jenisnya berbeda.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "VMID unik untuk VM dan CT di seluruh cluster."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Total vCPU 64 di host 32 thread menghasilkan rasio",
+   "code": "",
+   "options": [
+    "2 : 1",
+    "1 : 2",
+    "4 : 1",
+    "32 : 1"
+   ],
+   "answer": 0,
+   "explanation": "64 / 32 = 2."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai balloon 0 pada VM berarti",
+   "code": "",
+   "options": [
+    "VM mendapat RAM 0",
+    "RAM VM tak terbatas",
+    "Driver balloon dimatikan",
+    "Ballooning diatur otomatis"
+   ],
+   "answer": 2,
+   "explanation": "Nol mematikan driver balloon."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kapasitas usable mirror dua disk 4 TB adalah",
+   "code": "",
+   "options": [
+    "4 TB",
+    "8 TB",
+    "2 TB",
+    "6 TB (dikurangi paritas)"
+   ],
+   "answer": 0,
+   "explanation": "Mirror menyimpan data yang sama di kedua disk."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Baris konfigurasi yang membuat bridge mengerti VLAN adalah",
+   "code": "",
+   "options": [
+    "bridge-stp on",
+    "bridge-fd 0",
+    "vlan-raw-device eno1 aktif",
+    "bridge-vlan-aware yes"
+   ],
+   "answer": 3,
+   "explanation": "bridge-vlan-aware yes mengaktifkan VLAN di bridge."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk kembali ke snapshot bernama sebelum-update adalah",
+   "code": "",
+   "options": [
+    "qm restore 100 sebelum-update",
+    "qm rollback 100 sebelum-update",
+    "qm snapshot 100 --undo",
+    "vzdump 100 --rollback"
+   ],
+   "answer": 1,
+   "explanation": "qm rollback mengembalikan VM ke snapshot."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Proxmox Backup Server diakses lewat antarmuka web di port 8007.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "PBS memakai port 8007."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cluster 2 node tanpa QDevice tahan berapa node mati?",
+   "code": "",
+   "options": [
+    "1",
+    "0",
+    "2",
+    "Tergantung RAM"
+   ],
+   "answer": 1,
+   "explanation": "Mayoritas dari 2 adalah 2, jadi tidak ada yang boleh mati."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Hasil perintah berikut menunjukkan apa?",
+   "code": "$ grep -E -c '(vmx|svm)' /proc/cpuinfo\n12",
+   "options": [
+    "CPU tidak mendukung virtualisasi",
+    "Ada 12 VM yang berjalan",
+    "IOMMU sudah aktif",
+    "CPU mendukung virtualisasi hardware"
+   ],
+   "answer": 3,
+   "explanation": "Angka lebih dari 0 berarti ada flag vmx atau svm."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perangkat lunak yang membagi CPU, RAM, disk, dan jaringan ke tiap VM disebut",
+   "code": "",
+   "options": [
+    "Hypervisor",
+    "Guest",
+    "Bridge",
+    "Corosync cluster engine"
+   ],
+   "answer": 0,
+   "explanation": "Hypervisor mengatur pembagian sumber daya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Flag CPU Intel yang menandakan VT-x adalah",
+   "code": "",
+   "options": [
+    "svm",
+    "vtx",
+    "vmx",
+    "ept-intel"
+   ],
+   "answer": 2,
+   "explanation": "Intel VT-x tampil sebagai vmx."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "VT-x atau AMD-V sering mati secara bawaan dan harus diaktifkan di BIOS/UEFI.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Banyak motherboard mematikan fitur ini secara bawaan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "IOMMU dibutuhkan terutama untuk",
+   "code": "",
+   "options": [
+    "Thin provisioning",
+    "Quorum cluster",
+    "Kompresi backup vzdump harian",
+    "PCI passthrough perangkat ke VM"
+   ],
+   "answer": 3,
+   "explanation": "IOMMU membatasi DMA sehingga passthrough aman."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Lima server 200 W diganti satu host 400 W selama 30 hari. Penghematan energinya",
+   "code": "",
+   "options": [
+    "288 kWh",
+    "432 kWh",
+    "720 kWh",
+    "600 kWh per bulan"
+   ],
+   "answer": 1,
+   "explanation": "(1000 − 400) × 24 × 30 / 1000 = 432 kWh."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "VMware ESXi termasuk hypervisor",
+   "code": "",
+   "options": [
+    "Tipe 2",
+    "Container engine",
+    "Tipe 1",
+    "Emulator"
+   ],
+   "answer": 2,
+   "explanation": "ESXi dipasang langsung di perangkat keras."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hypervisor yang berupa modul kernel Linux adalah",
+   "code": "",
+   "options": [
+    "KVM",
+    "Xen",
+    "ESXi",
+    "VirtualBox"
+   ],
+   "answer": 0,
+   "explanation": "KVM adalah modul kernel Linux."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Hypervisor tipe 2 cocok untuk belajar di laptop.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Mudah dipasang di atas OS desktop."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cara yang dianjurkan Proxmox untuk menjalankan Docker adalah",
+   "code": "",
+   "options": [
+    "Langsung di host Proxmox",
+    "Menggantikan LXC",
+    "Di dalam sebuah VM",
+    "Di dalam template ISO"
+   ],
+   "answer": 2,
+   "explanation": "Docker di dalam VM memberi isolasi terbaik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kelebihan container dibanding VM adalah",
+   "code": "",
+   "options": [
+    "Overhead kecil dan cepat menyala",
+    "Bisa menjalankan kernel berbeda",
+    "Isolasi selalu lebih kuat",
+    "Mendukung Windows di host Linux"
+   ],
+   "answer": 0,
+   "explanation": "Container berbagi kernel host."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Proxmox VE dibangun di atas distribusi",
+   "code": "",
+   "options": [
+    "Ubuntu",
+    "Fedora",
+    "Alpine Linux",
+    "Debian"
+   ],
+   "answer": 3,
+   "explanation": "Proxmox VE berbasis Debian GNU/Linux."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Realm login untuk akun root saat pertama masuk antarmuka web adalah",
+   "code": "",
+   "options": [
+    "Proxmox VE authentication",
+    "Linux PAM",
+    "LDAP",
+    "Active Directory"
+   ],
+   "answer": 1,
+   "explanation": "root adalah akun Linux di host."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Antarmuka web Proxmox bisa dibuka lewat http biasa di port 8006.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Port 8006 hanya melayani HTTPS."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Layanan yang melayani antarmuka web Proxmox bernama",
+   "code": "",
+   "options": [
+    "corosync",
+    "pveproxy",
+    "pvestatd",
+    "smartmontools"
+   ],
+   "answer": 1,
+   "explanation": "pveproxy melayani port 8006."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "VMID terkecil yang dianjurkan antarmuka web adalah",
+   "code": "",
+   "options": [
+    "1",
+    "0",
+    "1000",
+    "100"
+   ],
+   "answer": 3,
+   "explanation": "VMID dimulai dari 100."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi --net0 virtio,bridge=vmbr0 artinya",
+   "code": "",
+   "options": [
+    "NIC pertama model virtio di bridge vmbr0",
+    "Disk virtio di storage vmbr0",
+    "VLAN 0 di bridge virtio",
+    "NIC kedua yang di-passthrough"
+   ],
+   "answer": 0,
+   "explanation": "net0 adalah NIC pertama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk masuk ke shell container 200 tanpa SSH adalah",
+   "code": "",
+   "options": [
+    "pct exec 200",
+    "qm terminal 200",
+    "pct enter 200",
+    "pct console-root 200"
+   ],
+   "answer": 2,
+   "explanation": "pct enter membuka shell root di container."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Linked clone tetap membutuhkan template asalnya.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Linked clone membaca disk template."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah yang mengubah VM 9000 menjadi template adalah",
+   "code": "",
+   "options": [
+    "qm clone 9000",
+    "qm freeze 9000",
+    "pct template 9000 --vm",
+    "qm template 9000"
+   ],
+   "answer": 3,
+   "explanation": "qm template mengubah VM menjadi template."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Konfigurasi VM 100 tersimpan di berkas",
+   "code": "",
+   "options": [
+    "/var/lib/vz/100.conf",
+    "/etc/pve/qemu-server/100.conf",
+    "/etc/qemu/100.xml",
+    "/etc/pve/lxc/100.conf"
+   ],
+   "answer": 1,
+   "explanation": "Konfigurasi VM ada di qemu-server, CT di lxc."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Host 2 soket, 10 core per soket, Hyper-Threading memiliki thread fisik",
+   "code": "",
+   "options": [
+    "20",
+    "10",
+    "40",
+    "80 thread"
+   ],
+   "answer": 2,
+   "explanation": "2 × 10 × 2 = 40."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Host 24 thread dengan rasio target 3:1 bisa menampung total vCPU sebanyak",
+   "code": "",
+   "options": [
+    "72",
+    "24",
+    "48",
+    "96 vCPU"
+   ],
+   "answer": 0,
+   "explanation": "24 × 3 = 72."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Satu VM boleh diberi vCPU lebih banyak dari CPU fisik host.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Proxmox menolak menyalakan VM seperti itu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Target pemakaian RAM host bawaan yang dipakai Proxmox untuk ballooning adalah",
+   "code": "",
+   "options": [
+    "50%",
+    "95%",
+    "80%",
+    "100%"
+   ],
+   "answer": 2,
+   "explanation": "Target bawaannya 80% dan bisa diubah."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Thick provisioning artinya",
+   "code": "",
+   "options": [
+    "Seluruh kapasitas disk dipesan saat dibuat",
+    "Ruang dipakai hanya saat ditulis",
+    "Disk disimpan di RAM",
+    "Disk otomatis dikompres"
+   ],
+   "answer": 0,
+   "explanation": "Thick memesan semua ruang di awal."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kapasitas usable RAIDZ2 dengan 6 disk 4 TB adalah",
+   "code": "",
+   "options": [
+    "20 TB",
+    "24 TB",
+    "12 TB setelah paritas",
+    "16 TB"
+   ],
+   "answer": 3,
+   "explanation": "(6 − 2) × 4 = 16 TB."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jumlah disk minimum untuk RAIDZ2 menurut dokumentasi Proxmox adalah",
+   "code": "",
+   "options": [
+    "3",
+    "4",
+    "2",
+    "5 disk"
+   ],
+   "answer": 1,
+   "explanation": "RAIDZ-2 butuh minimal 4 disk."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "ZFS memakai checksum di setiap blok untuk mendeteksi kerusakan data.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Checksum memungkinkan deteksi bit rot."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jenis konten storage untuk hasil vzdump adalah",
+   "code": "",
+   "options": [
+    "images",
+    "backup",
+    "rootdir",
+    "vztmpl"
+   ],
+   "answer": 1,
+   "explanation": "Konten backup menyimpan arsip vzdump."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dengan batas aman 80%, pool ZFS 12 TB sebaiknya diisi paling banyak",
+   "code": "",
+   "options": [
+    "12 TB",
+    "10,8 TB",
+    "8 TB",
+    "9,6 TB"
+   ],
+   "answer": 3,
+   "explanation": "12 × 0,8 = 9,6 TB."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Pada konfigurasi berikut, NIC fisik yang menjadi uplink bridge adalah",
+   "code": "auto vmbr0\niface vmbr0 inet static\n    address 192.168.1.10/24\n    gateway 192.168.1.1\n    bridge-ports eno1",
+   "options": [
+    "eno1",
+    "vmbr0",
+    "192.168.1.1",
+    "lo"
+   ],
+   "answer": 0,
+   "explanation": "bridge-ports menunjuk NIC uplink."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Agar VM bertag VLAN bisa keluar dari host, port switch fisik ke host harus dikonfigurasi sebagai",
+   "code": "",
+   "options": [
+    "Access di VLAN 1",
+    "Port mirror",
+    "Trunk yang membawa VLAN tersebut",
+    "Port yang dimatikan STP"
+   ],
+   "answer": 2,
+   "explanation": "Frame bertag butuh port trunk."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Pada mode NAT, VM memakai IP host saat keluar ke jaringan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Masquerade menukar IP sumber dengan IP host."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk menerapkan perubahan /etc/network/interfaces tanpa reboot adalah",
+   "code": "",
+   "options": [
+    "systemctl restart vmbr0",
+    "pvecm reload",
+    "qm network apply",
+    "ifreload -a"
+   ],
+   "answer": 3,
+   "explanation": "ifupdown2 menyediakan ifreload -a."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mode vzdump yang membuat VM tetap berjalan selama backup adalah",
+   "code": "",
+   "options": [
+    "stop",
+    "snapshot",
+    "suspend",
+    "offline-copy"
+   ],
+   "answer": 1,
+   "explanation": "Mode snapshot memberi henti layanan paling kecil."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi prune yang menyimpan N backup terbaru apa pun tanggalnya adalah",
+   "code": "",
+   "options": [
+    "keep-daily",
+    "keep-all",
+    "keep-last",
+    "keep-hourly"
+   ],
+   "answer": 2,
+   "explanation": "keep-last mengambil N backup terbaru."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah untuk memulihkan VM dari arsip vzdump di terminal adalah",
+   "code": "",
+   "options": [
+    "qmrestore",
+    "qm rollback",
+    "pct restore-vm",
+    "vzdump --undo"
+   ],
+   "answer": 0,
+   "explanation": "VM dipulihkan dengan qmrestore, CT dengan pct restore."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cluster 4 node. Mayoritas suara untuk quorum adalah",
+   "code": "",
+   "options": [
+    "2",
+    "4",
+    "3",
+    "5 suara"
+   ],
+   "answer": 2,
+   "explanation": "floor(4/2) + 1 = 3."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Fitur HA menyalakan ulang VM di node lain bila node asal mati mendadak.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "HA melakukan restart VM di node yang sehat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kelebihan memakai API token dibanding kata sandi root di skrip otomasi adalah",
+   "code": "",
+   "options": [
+    "Hak token bisa dibatasi sesuai kebutuhan",
+    "Token tidak pernah kedaluwarsa",
+    "Token mematikan firewall",
+    "Token menggantikan 2FA host"
+   ],
+   "answer": 0,
+   "explanation": "Prinsip least privilege."
+  }
+ ],
+ "prerequisites": [
+  "administrasi-server-dan-keamanan",
+  "linux-dan-terminal"
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Perencana Kapasitas Host Virtualisasi",
+  "prompt": "Lengkapi enam fungsi perencana kapasitas: threadFisik, rasioVcpu, ramTerpakai, kapasitasZfs, cekHost, dan muatSaatSatuMati.",
+  "starter": {
+   "code": "function threadFisik(host) {\n  // soket × core × threadPerCore\n  return 0;\n}\n\nfunction rasioVcpu(host, vms) {\n  // total vCPU / thread fisik, 2 desimal\n  return 0;\n}\n\nfunction ramTerpakai(host, vms) {\n  // RAM semua VM + cadangan host\n  return 0;\n}\n\nfunction kapasitasZfs(tataLetak, jumlahDisk, ukuranGB) {\n  // mirror, raidz1, raidz2; null bila tidak valid\n  return null;\n}\n\nfunction cekHost(host, vms, batasRasio, poolGB) {\n  // { rasio, ramGB, diskGB, aman, masalah }\n  return { rasio: 0, ramGB: 0, diskGB: 0, aman: true, masalah: [] };\n}\n\nfunction muatSaatSatuMati(nodes, vms) {\n  // N+1: node terbesar mati, sisa RAM bersih harus cukup\n  return true;\n}\n"
+  },
+  "solution": {
+   "code": "function threadFisik(host) {\n  return host.soket * host.core * host.threadPerCore;\n}\n\nfunction rasioVcpu(host, vms) {\n  const total = vms.reduce((a, v) => a + v.vcpu, 0);\n  return Math.round((total / threadFisik(host)) * 100) / 100;\n}\n\nfunction ramTerpakai(host, vms) {\n  return vms.reduce((a, v) => a + v.ramGB, 0) + host.cadanganRamGB;\n}\n\nfunction kapasitasZfs(tataLetak, jumlahDisk, ukuranGB) {\n  if (tataLetak === \"mirror\") return jumlahDisk >= 2 ? ukuranGB : null;\n  if (tataLetak === \"raidz1\") return jumlahDisk >= 3 ? (jumlahDisk - 1) * ukuranGB : null;\n  if (tataLetak === \"raidz2\") return jumlahDisk >= 4 ? (jumlahDisk - 2) * ukuranGB : null;\n  return null;\n}\n\nfunction cekHost(host, vms, batasRasio, poolGB) {\n  const rasio = rasioVcpu(host, vms);\n  const ramGB = ramTerpakai(host, vms);\n  const diskGB = vms.reduce((a, v) => a + v.diskGB, 0);\n  const masalah = [];\n  if (rasio > batasRasio) masalah.push(\"cpu\");\n  if (ramGB > host.ramGB) masalah.push(\"ram\");\n  if (diskGB > poolGB * 0.8) masalah.push(\"disk\");\n  return { rasio, ramGB, diskGB, aman: masalah.length === 0, masalah };\n}\n\nfunction muatSaatSatuMati(nodes, vms) {\n  const bersih = nodes.map((n) => n.ramGB - n.cadanganRamGB);\n  const sisa = bersih.reduce((a, b) => a + b, 0) - Math.max(...bersih);\n  return vms.reduce((a, v) => a + v.ramGB, 0) <= sisa;\n}\n"
+  },
+  "setup": "const HOST = { nama: \"pve1\", soket: 1, core: 16, threadPerCore: 2, ramGB: 128, cadanganRamGB: 8 };\nconst VMS = [\n  { nama: \"web01\", vcpu: 4, ramGB: 8, diskGB: 40 },\n  { nama: \"web02\", vcpu: 4, ramGB: 8, diskGB: 40 },\n  { nama: \"db01\", vcpu: 8, ramGB: 32, diskGB: 200 },\n  { nama: \"moodle\", vcpu: 6, ramGB: 16, diskGB: 120 },\n  { nama: \"dns\", vcpu: 2, ramGB: 2, diskGB: 10 },\n  { nama: \"monitor\", vcpu: 4, ramGB: 8, diskGB: 50 },\n  { nama: \"lab-1\", vcpu: 4, ramGB: 8, diskGB: 30 },\n  { nama: \"lab-2\", vcpu: 4, ramGB: 8, diskGB: 30 },\n];\nconst NODES = [\n  { nama: \"pve1\", ramGB: 128, cadanganRamGB: 8 },\n  { nama: \"pve2\", ramGB: 128, cadanganRamGB: 8 },\n  { nama: \"pve3\", ramGB: 64, cadanganRamGB: 8 },\n];\n",
+  "tests": [
+   {
+    "name": "Thread fisik pve1 = 32",
+    "check": "threadFisik(HOST) === 32"
+   },
+   {
+    "name": "Rasio vCPU 36/32 = 1.13",
+    "check": "rasioVcpu(HOST, VMS) === 1.13"
+   },
+   {
+    "name": "RAM terpakai 90 + 8 = 98 GB",
+    "check": "ramTerpakai(HOST, VMS) === 98"
+   },
+   {
+    "name": "Kapasitas ZFS",
+    "check": "kapasitasZfs(\"mirror\", 2, 1000) === 1000 && kapasitasZfs(\"raidz1\", 4, 1000) === 3000 && kapasitasZfs(\"raidz2\", 6, 2000) === 8000"
+   },
+   {
+    "name": "ZFS tidak valid",
+    "check": "kapasitasZfs(\"raidz1\", 2, 1000) === null && kapasitasZfs(\"raidz2\", 3, 1000) === null && kapasitasZfs(\"raid5\", 4, 1000) === null"
+   },
+   {
+    "name": "Host aman dengan pool 1000 GB",
+    "check": "(() => { const r = cekHost(HOST, VMS, 4, 1000); return r.aman === true && r.diskGB === 520 && r.masalah.length === 0; })()"
+   },
+   {
+    "name": "Pool 600 GB terlalu sempit (batas 80%)",
+    "check": "JSON.stringify(cekHost(HOST, VMS, 4, 600).masalah) === JSON.stringify([\"disk\"])"
+   },
+   {
+    "name": "Batas rasio 1 memicu masalah cpu",
+    "check": "cekHost(HOST, VMS, 1, 1000).masalah.includes(\"cpu\")"
+   },
+   {
+    "name": "RAM berlebih memicu masalah ram",
+    "check": "cekHost(HOST, [...VMS, { nama: \"besar\", vcpu: 2, ramGB: 40, diskGB: 10 }], 4, 1000).masalah.includes(\"ram\")"
+   },
+   {
+    "name": "N+1 tiga node muat",
+    "check": "muatSaatSatuMati(NODES, VMS) === true"
+   },
+   {
+    "name": "N+1 gagal bila VM terlalu besar",
+    "check": "muatSaatSatuMati(NODES, [...VMS, { nama: \"ai\", vcpu: 16, ramGB: 100, diskGB: 100 }]) === false"
+   }
+  ],
+  "brief": "Sekolahmu akan memindahkan server lama ke Proxmox VE. Kamu diminta membuat perencana kapasitas sederhana sebelum membeli host. Data contoh sudah tersedia di `HOST`, `VMS`, dan `NODES`.\n\n**Fungsi yang harus kamu buat:**\n\n- `threadFisik(host)`: `soket × core × threadPerCore`.\n- `rasioVcpu(host, vms)`: total vCPU semua VM dibagi thread fisik, dibulatkan 2 desimal dengan `Math.round(x * 100) / 100`.\n- `ramTerpakai(host, vms)`: jumlah `ramGB` semua VM ditambah `host.cadanganRamGB`.\n- `kapasitasZfs(tataLetak, jumlahDisk, ukuranGB)`: kapasitas usable satu vdev. `\"mirror\"` minimal 2 disk (kapasitas 1 disk), `\"raidz1\"` minimal 3 disk (n − 1), `\"raidz2\"` minimal 4 disk (n − 2). Kembalikan `null` bila tidak valid.\n- `cekHost(host, vms, batasRasio, poolGB)`: kembalikan `{ rasio, ramGB, diskGB, aman, masalah }`. `diskGB` adalah jumlah disk semua VM (anggap thick). Isi `masalah` dengan urutan `\"cpu\"` (rasio di atas `batasRasio`), `\"ram\"` (RAM terpakai di atas `host.ramGB`), `\"disk\"` (diskGB di atas 80% `poolGB`). `aman` bernilai `true` bila `masalah` kosong.\n- `muatSaatSatuMati(nodes, vms)`: cek N+1. RAM bersih tiap node = `ramGB − cadanganRamGB`. Anggap node dengan RAM bersih **terbesar** mati, lalu periksa apakah total `ramGB` semua VM muat di RAM bersih node yang tersisa.\n\n**Contoh hasil dengan data bawaan:** thread fisik 32, rasio vCPU 1.13 (36 vCPU), RAM terpakai 98 GB, total disk 520 GB. Dengan pool 1000 GB host aman, tetapi dengan pool 600 GB batas 80% (480 GB) terlampaui."
+ },
+ "chapters": [
+  {
+   "slug": "konsep-virtualisasi",
+   "title": "Konsep Virtualisasi dan Dukungan CPU",
+   "est_minutes": 30,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan apa itu virtualisasi server beserta istilah host, guest, dan hypervisor.\n- Menghitung manfaat konsolidasi server dan menyebut risikonya.\n- Memeriksa apakah CPU mendukung Intel VT-x atau AMD-V.\n- Memahami fungsi IOMMU dan kapan PCI passthrough dibutuhkan.\n\n## Dari satu server satu layanan ke banyak VM\n\nBayangkan ruang server sebuah sekolah. Ada satu server untuk aplikasi rapor, satu untuk e-learning, satu untuk file server, satu untuk DNS dan DHCP, dan satu lagi untuk ujian online. Lima mesin fisik, lima catu daya, lima set kabel, dan lima perangkat yang harus dirawat. Kalau kamu lihat grafik pemakaiannya, kebanyakan server itu hanya memakai 5 sampai 15 persen CPU sepanjang hari. Sisanya menganggur sambil tetap menghabiskan listrik.\n\n**Virtualisasi** menyelesaikan pemborosan itu. Satu server fisik yang cukup kuat menjalankan banyak **mesin virtual (VM)** sekaligus. Tiap VM punya CPU virtual, RAM, disk, dan kartu jaringan virtual sendiri, lalu menjalankan sistem operasi lengkap seolah memakai komputer sungguhan.\n\nBeberapa istilah yang akan terus kamu temui:\n\n- **Host**: mesin fisik tempat semua VM berjalan.\n- **Guest**: sistem operasi yang berjalan di dalam VM, misalnya Debian, Ubuntu Server, atau Windows Server.\n- **Hypervisor**: perangkat lunak yang membagi sumber daya host ke setiap VM dan menjaga agar VM satu tidak bisa mengganggu VM lain.\n\nGuest umumnya tidak tahu bahwa ia berbagi mesin. Ia melihat prosesor, disk, dan kartu jaringan biasa. Hypervisor yang mengatur di balik layar: kapan VM boleh memakai CPU, bagian RAM mana miliknya, dan ke mana paket jaringannya dikirim.\n\n## Manfaat konsolidasi server\n\nMenggabungkan banyak server fisik ke sedikit host disebut **konsolidasi**. Manfaatnya terasa langsung:\n\n1. **Hemat biaya perangkat dan energi.** Lima server tua yang masing-masing menarik sekitar 250 watt bisa diganti satu host yang menarik sekitar 400 watt. Pendingin ruangan ikut bekerja lebih ringan.\n2. **Hemat ruang rak.** Satu host 2U menggantikan beberapa unit.\n3. **Penyediaan cepat.** Butuh server uji untuk praktik siswa? Clone dari template, beberapa menit kemudian siap. Tidak perlu menunggu pengadaan barang.\n4. **Mudah dipindah dan dicadangkan.** VM pada dasarnya adalah berkas konfigurasi ditambah disk virtual. Ia bisa di-snapshot, di-backup utuh, atau dipindah ke host lain.\n5. **Isolasi layanan.** Daripada menumpuk lima aplikasi di satu OS, tiap aplikasi dapat VM sendiri. Update aplikasi rapor tidak akan merusak DNS.\n\nMari hitung contoh sederhana. Lima server lama, masing-masing 250 watt, menyala 24 jam selama 30 hari:\n\n```text\n5 × 250 W = 1.250 W\n1.250 W × 24 jam × 30 hari = 900.000 Wh = 900 kWh per bulan\n\n1 host baru 400 W × 24 × 30 = 288.000 Wh = 288 kWh per bulan\nSelisih = 612 kWh per bulan\n```\n\nAngka ini belum menghitung pendingin, yang biasanya ikut turun.\n\n### Risiko yang harus kamu sadari\n\nKonsolidasi berarti menaruh banyak telur di satu keranjang. Kalau host itu mati karena catu daya rusak atau disk gagal, kelima layanan ikut mati bersamaan. Karena itu desain virtualisasi yang baik selalu memikirkan:\n\n- disk dengan redundansi (mirror atau RAID),\n- backup yang tersimpan di luar host,\n- dan, bila anggaran ada, lebih dari satu host dalam cluster agar VM bisa pindah.\n\nSemua itu akan dibahas di bab-bab berikutnya.\n\n## Dukungan CPU: Intel VT-x dan AMD-V\n\nDulu hypervisor harus menipu sistem operasi guest dengan teknik perangkat lunak yang rumit, karena instruksi tertentu pada CPU x86 tidak bisa dicegat dengan bersih. Sejak sekitar 2005 sampai 2006, Intel dan AMD menambahkan ekstensi khusus ke CPU:\n\n| Produsen | Nama fitur | Flag di /proc/cpuinfo |\n|---|---|---|\n| Intel | VT-x (Intel Virtualization Technology) | `vmx` |\n| AMD | AMD-V (AMD Virtualization) | `svm` |\n\nDengan ekstensi ini, guest bisa menjalankan sebagian besar instruksinya langsung di CPU, sementara instruksi sensitif otomatis diserahkan ke hypervisor. Hasilnya VM berjalan mendekati kecepatan asli. KVM, hypervisor yang dipakai Proxmox VE, mewajibkan fitur ini.\n\nPada banyak motherboard, fitur ini **mati secara bawaan**. Kamu harus masuk BIOS/UEFI dan mengaktifkan opsi bernama misalnya *Intel Virtualization Technology*, *VT-x*, *SVM Mode*, atau *AMD-V*. Letak dan namanya berbeda tiap pabrikan.\n\nDari Linux, kamu bisa memeriksa flag-nya:\n\n```text\n$ grep -E -c '(vmx|svm)' /proc/cpuinfo\n8\n```\n\nPerintah itu menghitung berapa baris yang memuat `vmx` atau `svm`. Satu baris flag muncul untuk setiap CPU logis, jadi pada prosesor 4 core dengan Hyper-Threading hasilnya 8. Kalau hasilnya `0`, CPU tidak mendukung atau fitur itu belum diaktifkan di BIOS. Catatan: pada beberapa sistem, flag tetap tersembunyi sampai fitur diaktifkan di BIOS, jadi cek BIOS dulu sebelum menyimpulkan CPU-nya tidak mendukung.\n\n## IOMMU dan PCI passthrough\n\nFitur kedua yang sering diminta adalah **IOMMU** (Input-Output Memory Management Unit). Namanya di Intel adalah **VT-d**, di AMD disebut **AMD-Vi**.\n\nPerangkat seperti kartu jaringan, GPU, dan kontroler disk bisa membaca dan menulis RAM secara langsung lewat DMA (Direct Memory Access). Tanpa pengaman, perangkat yang diberikan ke VM bisa saja menulis ke memori milik host atau VM lain. IOMMU memetakan dan membatasi akses DMA itu, mirip seperti MMU membatasi akses memori program.\n\nIOMMU dibutuhkan untuk **PCI passthrough**: menyerahkan satu perangkat fisik langsung ke satu VM. Contoh pemakaian:\n\n- GPU diberikan ke VM untuk render atau komputasi AI.\n- Kontroler HBA diberikan ke VM yang menjalankan NAS seperti TrueNAS.\n- Kartu jaringan 10 GbE diberikan ke VM router untuk performa maksimal.\n\nKonsekuensinya, perangkat yang sudah di-passthrough **hanya dipakai VM itu**. Host dan VM lain tidak bisa ikut memakainya, dan VM yang memegang perangkat fisik juga lebih sulit dipindah ke host lain.\n\nSeperti VT-x, IOMMU juga perlu diaktifkan di BIOS. Untuk memeriksa apakah kernel mendeteksinya:\n\n```text\n$ dmesg | grep -e DMAR -e IOMMU\n```\n\nBila muncul baris yang menyebut IOMMU aktif, kamu siap melanjutkan konfigurasi passthrough. Bila tidak, cek pengaturan BIOS dan dokumentasi Proxmox tentang parameter kernel untuk platformmu.\n\n![Dukungan CPU untuk virtualisasi](slide:4)\n\n## Kesalahan yang sering terjadi\n\n- **Lupa mengaktifkan VT-x di BIOS.** Gejalanya: Proxmox menolak menyalakan VM dengan pesan bahwa KVM virtualisasi tidak tersedia.\n- **Menganggap virtualisasi otomatis membuat layanan lebih andal.** Tanpa redundansi dan backup, satu host justru jadi titik gagal tunggal untuk banyak layanan.\n- **Memakai passthrough tanpa alasan.** Untuk kebanyakan VM, NIC dan disk virtual (virtio) sudah cukup cepat dan jauh lebih fleksibel.\n\n## Rangkuman\n\n- Virtualisasi menjalankan banyak VM di satu host; hypervisor membagi CPU, RAM, disk, dan jaringan.\n- Konsolidasi menghemat perangkat, listrik, ruang, dan waktu penyediaan, tapi menjadikan host titik gagal tunggal.\n- Intel VT-x (flag `vmx`) dan AMD-V (flag `svm`) wajib untuk KVM dan harus aktif di BIOS.\n- IOMMU (Intel VT-d, AMD-Vi) membatasi akses DMA perangkat dan menjadi syarat PCI passthrough.\n- Perangkat yang di-passthrough hanya bisa dipakai satu VM.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada istilah virtualisasi, guest adalah",
+     "code": "",
+     "options": [
+      "Mesin fisik tempat VM berjalan",
+      "Perangkat lunak yang membagi sumber daya host",
+      "Sistem operasi yang berjalan di dalam VM",
+      "Pengguna yang login ke antarmuka web"
+     ],
+     "answer": 2,
+     "explanation": "Host adalah mesin fisik, hypervisor pembagi sumber daya, guest adalah OS di dalam VM."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Flag CPU di /proc/cpuinfo yang menandakan dukungan AMD-V adalah",
+     "code": "",
+     "options": [
+      "svm",
+      "vmx",
+      "vtd",
+      "amdv"
+     ],
+     "answer": 0,
+     "explanation": "Intel VT-x memakai flag vmx, AMD-V memakai flag svm."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Perangkat yang sudah di-passthrough ke satu VM tetap bisa dipakai host dan VM lain secara bersamaan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Passthrough menyerahkan perangkat ke satu VM saja."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Risiko utama konsolidasi banyak server ke satu host adalah",
+     "code": "",
+     "options": [
+      "Listrik yang dipakai justru selalu naik",
+      "VM tidak bisa memakai jaringan sama sekali",
+      "Setiap VM wajib memakai OS yang sama",
+      "Host menjadi titik gagal tunggal bagi banyak layanan"
+     ],
+     "answer": 3,
+     "explanation": "Satu host mati berarti semua VM di atasnya ikut mati."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Cek dukungan virtualisasi CPU",
+     "prompt": "Tulis fungsi `cekVirtualisasi(flags)` yang menerima isi baris `flags` dari `/proc/cpuinfo` (string berisi kata-kata dipisah spasi).\n\n- Kembalikan `\"intel\"` bila ada kata `vmx`.\n- Kembalikan `\"amd\"` bila ada kata `svm`.\n- Selain itu kembalikan `\"tidak\"`.\n\nCocokkan **kata utuh**: `vmx` di dalam `nvmx2` tidak dihitung. Contoh: `cekVirtualisasi(\"fpu vme vmx sse2\")` menghasilkan `\"intel\"`.",
+     "starter": {
+      "code": "function cekVirtualisasi(flags) {\n  // pecah flags menjadi kata, lalu cari vmx atau svm\n  return \"tidak\";\n}\n"
+     },
+     "solution": {
+      "code": "function cekVirtualisasi(flags) {\n  const kata = flags.trim().split(/\\s+/);\n  if (kata.includes(\"vmx\")) return \"intel\";\n  if (kata.includes(\"svm\")) return \"amd\";\n  return \"tidak\";\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "flag vmx berarti intel",
+       "check": "cekVirtualisasi(\"fpu vme de pse tsc msr vmx sse2\") === \"intel\""
+      },
+      {
+       "name": "flag svm berarti amd",
+       "check": "cekVirtualisasi(\"fpu vme svm sse4a\") === \"amd\""
+      },
+      {
+       "name": "tanpa flag berarti tidak",
+       "check": "cekVirtualisasi(\"fpu vme de pse\") === \"tidak\""
+      },
+      {
+       "name": "bagian kata tidak dihitung",
+       "check": "cekVirtualisasi(\"nvmx2 svmx fpu\") === \"tidak\""
+      },
+      {
+       "name": "spasi ganda tetap terbaca",
+       "check": "cekVirtualisasi(\"  fpu   vmx  \") === \"intel\""
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Hitung penghematan konsolidasi",
+     "prompt": "Tulis fungsi `hematKwhPerBulan(wattLama, wattHost, hari)`.\n\n- `wattLama`: array daya tiap server lama dalam watt.\n- `wattHost`: daya host baru dalam watt.\n- `hari`: jumlah hari menyala 24 jam.\n\nKembalikan selisih energi dalam kWh (lama dikurangi baru), dibulatkan 1 angka desimal dengan `Math.round(x * 10) / 10`. Contoh: lima server 250 W diganti host 400 W selama 30 hari menghasilkan `612`.",
+     "starter": {
+      "code": "function hematKwhPerBulan(wattLama, wattHost, hari) {\n  // energi (kWh) = watt × 24 × hari / 1000\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "function hematKwhPerBulan(wattLama, wattHost, hari) {\n  const totalLama = wattLama.reduce((a, w) => a + w, 0);\n  const kwh = ((totalLama - wattHost) * 24 * hari) / 1000;\n  return Math.round(kwh * 10) / 10;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "lima server 250 W ke host 400 W",
+       "check": "hematKwhPerBulan([250, 250, 250, 250, 250], 400, 30) === 612"
+      },
+      {
+       "name": "campuran daya",
+       "check": "hematKwhPerBulan([300, 180, 220], 350, 30) === 252"
+      },
+      {
+       "name": "satu hari",
+       "check": "hematKwhPerBulan([200, 200], 300, 1) === 2.4"
+      },
+      {
+       "name": "pembulatan 1 desimal",
+       "check": "hematKwhPerBulan([123], 100, 1) === 0.6"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "hypervisor-dan-container",
+   "title": "Hypervisor Tipe 1, Tipe 2, dan Container",
+   "est_minutes": 30,
+   "slide_from": 6,
+   "slide_to": 8,
+   "body": "## Tujuan\n\n- Membedakan hypervisor tipe 1 dan tipe 2 beserta contohnya.\n- Menempatkan KVM, Proxmox VE, VMware ESXi, Hyper-V, XCP-ng, dan VirtualBox di kelompok yang tepat.\n- Membandingkan VM dengan container (LXC dan Docker) dari sisi kernel, isolasi, dan sumber daya.\n- Memilih VM atau container untuk sebuah layanan.\n\n## Dua cara menaruh hypervisor\n\nSemua hypervisor punya tugas yang sama: membagi perangkat keras ke beberapa VM. Bedanya ada pada **di mana hypervisor itu duduk**.\n\n### Tipe 1: bare-metal\n\nHypervisor tipe 1 dipasang langsung di atas perangkat keras. Tidak ada Windows atau Linux desktop di bawahnya. Ia sendiri yang mengatur CPU, memori, dan perangkat, lalu VM berjalan di atasnya.\n\n```text\n+-------+ +-------+ +-------+\n| VM 1  | | VM 2  | | VM 3  |\n+-------+ +-------+ +-------+\n|   Hypervisor tipe 1      |\n+--------------------------+\n|   Perangkat keras server |\n+--------------------------+\n```\n\nKarena lapisannya tipis, overhead kecil dan stabilitas tinggi. Inilah yang dipakai di ruang server dan data center. Contohnya:\n\n- **VMware ESXi**: produk komersial yang lama menjadi standar di perusahaan besar.\n- **Microsoft Hyper-V**: bawaan Windows Server. Saat peran Hyper-V aktif, hypervisor berjalan langsung di perangkat keras, dan Windows yang kamu lihat sebenarnya berjalan sebagai partisi induk di atasnya.\n- **XCP-ng**: platform open source berbasis hypervisor **Xen**.\n- **KVM** (Kernel-based Virtual Machine): modul di dalam kernel Linux yang mengubah Linux itu sendiri menjadi hypervisor. Karena kernel Linux langsung mengendalikan perangkat keras, KVM umumnya digolongkan tipe 1. **Proxmox VE** memakai KVM untuk VM-nya.\n\n### Tipe 2: hosted\n\nHypervisor tipe 2 adalah aplikasi biasa yang dipasang di atas sistem operasi yang sudah ada, misalnya Windows 11 atau Ubuntu Desktop di laptopmu.\n\n```text\n+-------+ +-------+\n| VM 1  | | VM 2  |\n+-------+ +-------+\n| Hypervisor tipe 2 (aplikasi) |\n+------------------------------+\n| OS host: Windows/Linux/macOS |\n+------------------------------+\n| Perangkat keras laptop       |\n+------------------------------+\n```\n\nContohnya **Oracle VirtualBox** dan **VMware Workstation**. Kelebihannya mudah dipasang dan cocok untuk belajar: kamu bisa mencoba Debian Server atau bahkan menginstal Proxmox VE di dalam VirtualBox untuk latihan, selama nested virtualization diaktifkan. Kekurangannya, ada lapisan OS tambahan yang ikut memakan sumber daya, dan kalau OS host restart karena update, semua VM ikut mati. Itu tidak cocok untuk server produksi.\n\n| Aspek | Tipe 1 | Tipe 2 |\n|---|---|---|\n| Letak | Langsung di perangkat keras | Di atas OS biasa |\n| Overhead | Kecil | Lebih besar |\n| Pemakaian | Server, data center | Laptop, belajar, uji coba |\n| Contoh | ESXi, Hyper-V, XCP-ng, KVM/Proxmox VE | VirtualBox, VMware Workstation |\n\n## VM vs container\n\nVirtualisasi bukan satu-satunya cara memisahkan layanan. Cara lain adalah **container**. Kamu mungkin sudah mengenal Docker dari kelas lain, jadi di sini kita fokus pada perbedaan mendasarnya.\n\n### Perbedaan kunci: kernel\n\n- **VM** mengemulasikan satu komputer utuh. Guest membawa kernel sendiri. VM Linux dan VM Windows bisa berjalan berdampingan di host yang sama.\n- **Container** tidak membawa kernel. Semua container di satu host **berbagi kernel host**. Kernel memisahkan mereka memakai fitur seperti namespace (setiap container punya daftar proses, jaringan, dan filesystem sendiri) dan cgroup (batas CPU dan RAM).\n\nAkibatnya:\n\n| Aspek | VM | Container |\n|---|---|---|\n| Kernel | Sendiri | Berbagi dengan host |\n| Waktu menyala | Puluhan detik (boot OS) | Sekitar satu sampai beberapa detik |\n| Overhead RAM | Lebih besar, ada OS lengkap | Kecil |\n| Isolasi | Kuat, dibatasi hypervisor | Lebih tipis, berbagi kernel |\n| OS guest | Bebas (Linux, Windows, BSD) | Hanya Linux di host Linux |\n\n![Mesin virtual dan container](gambar:docker-vm-vs-container)\n\n### LXC dan Docker\n\nAda dua gaya container yang perlu kamu bedakan:\n\n- **LXC (Linux Containers)** adalah *container sistem*. Di dalamnya ada init, layanan, pengguna, dan manajer paket seperti `apt`. Rasanya seperti mini server Linux yang bisa kamu SSH. Proxmox VE menyebutnya **CT** dan mengelolanya dengan perintah `pct`.\n- **Docker** adalah *container aplikasi*. Satu container biasanya menjalankan satu proses utama, misalnya satu server web, dan dibangun dari image yang tidak diubah-ubah. Cara membuat image dan menyusun layanan dengan Docker dibahas di kelas tersendiri.\n\nDi Proxmox, Docker biasanya dijalankan **di dalam sebuah VM** (cara paling aman dan dianjurkan), bukan langsung di host.\n\n## Memilih VM atau container\n\nPanduan praktis:\n\n- Pakai **VM** bila butuh OS selain Linux (Windows Server, pfSense/OPNsense berbasis FreeBSD), kernel atau modul kernel khusus, isolasi kuat karena layanan menghadap internet atau dikelola pihak lain, atau PCI passthrough.\n- Pakai **container LXC** untuk layanan Linux ringan di jaringan internal: DNS, server file kecil, aplikasi web sederhana, Pi-hole, atau server monitoring. Hemat RAM dan menyala hampir instan.\n\nContoh di laboratorium sekolah dengan host 32 GB RAM:\n\n```text\nVM  100 win-ad        Windows Server, 8 GB    -> VM, butuh kernel Windows\nVM  101 router-opn    OPNsense, 2 GB          -> VM, berbasis FreeBSD\nCT  200 dns           Debian, 512 MB          -> container ringan\nCT  201 moodle        Debian, 4 GB            -> container\nVM  102 docker-host   Debian + Docker, 4 GB   -> VM agar Docker terisolasi\n```\n\n## Kesalahan yang sering terjadi\n\n- **Menyebut VirtualBox cocok untuk server produksi.** Bisa jalan, tapi bergantung pada OS desktop di bawahnya.\n- **Mengira container bisa menjalankan Windows di host Linux.** Container berbagi kernel, jadi OS-nya harus cocok dengan kernel host.\n- **Menganggap container sama amannya dengan VM.** Celah di kernel host berdampak ke semua container. Untuk beban yang tidak dipercaya, VM lebih aman.\n\n## Rangkuman\n\n- Hypervisor tipe 1 berjalan langsung di perangkat keras: ESXi, Hyper-V, XCP-ng, dan KVM yang dipakai Proxmox VE.\n- Hypervisor tipe 2 berjalan sebagai aplikasi di atas OS: VirtualBox dan VMware Workstation, cocok untuk belajar.\n- VM membawa kernel sendiri, container berbagi kernel host.\n- LXC adalah container sistem (CT di Proxmox), Docker adalah container aplikasi.\n- Pilih VM untuk OS non-Linux dan isolasi kuat, container untuk layanan Linux ringan.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Manakah yang termasuk hypervisor tipe 2?",
+     "code": "",
+     "options": [
+      "VMware ESXi",
+      "Oracle VirtualBox",
+      "XCP-ng",
+      "Microsoft Hyper-V Server"
+     ],
+     "answer": 1,
+     "explanation": "VirtualBox berjalan sebagai aplikasi di atas OS biasa."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perbedaan paling mendasar antara VM dan container adalah",
+     "code": "",
+     "options": [
+      "VM tidak bisa memakai jaringan",
+      "Container berbagi kernel host, VM membawa kernel sendiri",
+      "Container selalu lebih aman dari VM",
+      "VM hanya bisa menjalankan Linux"
+     ],
+     "answer": 1,
+     "explanation": "Container memakai kernel host bersama, VM punya kernel sendiri."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di host Linux, container LXC bisa menjalankan Windows Server karena container ringan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Container berbagi kernel Linux host, jadi hanya OS Linux."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Proxmox VE memakai teknologi apa untuk VM-nya?",
+     "code": "",
+     "options": [
+      "Xen",
+      "Hyper-V",
+      "VirtualBox",
+      "KVM/QEMU"
+     ],
+     "answer": 3,
+     "explanation": "Proxmox VE memakai KVM/QEMU untuk VM dan LXC untuk container."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "instalasi-proxmox-ve",
+   "title": "Instalasi Proxmox VE dan Antarmuka Web",
+   "est_minutes": 35,
+   "slide_from": 9,
+   "slide_to": 12,
+   "body": "## Tujuan\n\n- Mengenal komponen Proxmox VE dan model lisensinya.\n- Menyiapkan dan menjalankan instalasi Proxmox VE di server.\n- Mengakses antarmuka web di port 8006 dan memahami tampilannya.\n- Mengatur repositori paket dan memperbarui host dengan benar.\n\n## Mengenal Proxmox VE\n\n**Proxmox Virtual Environment (Proxmox VE)** adalah platform virtualisasi open source buatan Proxmox Server Solutions dari Austria. Ia dibangun di atas **Debian GNU/Linux**, jadi semua yang kamu pelajari di kelas Linux dan Terminal langsung berguna di sini: `apt`, `systemctl`, `journalctl`, `ip a`, dan teman-temannya.\n\nProxmox VE menggabungkan dua teknologi dalam satu antarmuka:\n\n- **KVM/QEMU** untuk mesin virtual (VM).\n- **LXC** untuk container sistem (CT).\n\nDi atasnya sudah tersedia fitur yang di produk lain sering berbayar terpisah: antarmuka web, cluster beberapa node, high availability, firewall, backup terjadwal, dukungan ZFS dan Ceph, serta REST API.\n\nSoal biaya: perangkat lunaknya gratis dan berlisensi AGPLv3. Yang dijual adalah **langganan** (subscription) yang memberi akses ke repositori *enterprise* yang lebih teruji dan dukungan teknis. Untuk lab sekolah atau belajar, kamu bisa memakai repositori *no-subscription* yang gratis.\n\n## Menyiapkan instalasi\n\nSebelum instalasi, cek hal berikut:\n\n1. **CPU 64-bit dengan VT-x atau AMD-V** yang sudah diaktifkan di BIOS/UEFI.\n2. **RAM cukup.** Hitung RAM untuk host ditambah semua VM. Bila memakai ZFS, sisihkan RAM tambahan untuk cache ZFS.\n3. **Disk.** Untuk produksi, siapkan minimal dua disk agar bisa dibuat mirror.\n4. **Rencana jaringan.** Tentukan hostname lengkap (FQDN, misalnya `pve1.lab.sekolah.id`), IP statis, gateway, dan DNS.\n\nLangkah instalasi:\n\n1. Unduh ISO resmi dari situs Proxmox dan tulis ke flashdisk memakai balenaEtcher, Rufus (mode DD), atau `dd` di Linux.\n2. Boot server dari flashdisk, pilih **Install Proxmox VE (Graphical)**.\n3. Setujui lisensi, lalu pilih **disk target**. Lewat tombol *Options* kamu bisa memilih filesystem: `ext4` atau `xfs` (memakai LVM), atau `ZFS` dengan pilihan RAID0, RAID1, RAID10, RAIDZ-1, RAIDZ-2, dan RAIDZ-3.\n4. Isi negara, zona waktu (`Asia/Jakarta` untuk WIB), dan tata letak keyboard.\n5. Buat kata sandi `root` yang kuat dan isi email untuk notifikasi.\n6. Isi konfigurasi jaringan: NIC manajemen, hostname FQDN, IP/CIDR, gateway, dan DNS.\n7. Periksa ringkasan, lalu klik *Install*. Setelah selesai, cabut flashdisk dan reboot.\n\nBila memilih ext4 atau xfs, installer membuat dua storage bawaan: **local** (direktori `/var/lib/vz` untuk ISO, template, dan backup) dan **local-lvm** (LVM-thin untuk disk VM dan CT). Kedua nama ini akan sering muncul di perintah.\n\nKenapa IP harus statis? Antarmuka web, SSH, dan anggota cluster mengenali host dari alamatnya. Kalau alamat berubah karena DHCP, kamu bisa kehilangan akses, dan cluster bisa kacau.\n\n## Antarmuka web di port 8006\n\nSetelah reboot, layar konsol menampilkan alamat seperti:\n\n```text\nWelcome to the Proxmox Virtual Environment. Please use your web browser to\nconfigure this server - connect to:\n\n  https://192.168.1.10:8006/\n```\n\nBuka alamat itu dari komputer lain di jaringan yang sama. Perhatikan dua hal:\n\n- Protokolnya **https**, bukan http.\n- Port-nya **8006**.\n\nBrowser akan menampilkan peringatan sertifikat karena Proxmox memakai sertifikat **self-signed** yang dibuat saat instalasi. Untuk lab, kamu boleh melanjutkan. Untuk produksi, pasang sertifikat yang sah, misalnya lewat fitur ACME (Let's Encrypt) bawaan Proxmox.\n\nLogin dengan pengguna `root` dan realm **Linux PAM standard authentication**, karena root adalah akun Linux di host. Setelah masuk, kamu melihat:\n\n- **Pohon sumber daya** di kiri: *Datacenter*, lalu node (misalnya `pve1`), lalu VM, CT, dan storage di bawahnya.\n- **Panel isi** di tengah dengan tab seperti *Summary*, *Console*, *Hardware*, *Options*, *Backup*, *Snapshots*, dan *Firewall*.\n- **Log tugas** di bawah, berisi setiap aksi yang berjalan beserta status OK atau error.\n- Tombol **Create VM** dan **Create CT** di kanan atas.\n\nTingkat *Datacenter* menyimpan pengaturan yang berlaku untuk seluruh cluster (storage, backup, pengguna, firewall), sedangkan tingkat node menyimpan pengaturan satu mesin (jaringan, disk, update, shell).\n\n![Antarmuka web Proxmox VE](slide:11)\n\n### Bila halaman web tidak terbuka\n\nMasuk ke konsol host (layar dan keyboard langsung, atau SSH) lalu periksa langkah demi langkah:\n\n```text\n# ip -br a                       # apakah vmbr0 punya IP yang benar?\n# ping -c 3 192.168.1.1          # apakah gateway terjangkau?\n# systemctl status pveproxy      # layanan web berjalan?\n# ss -tlnp | grep 8006           # port 8006 sedang didengarkan?\n```\n\nLayanan yang melayani antarmuka web bernama `pveproxy`. Bila statusnya gagal, lihat log dengan `journalctl -u pveproxy`. Masalah paling umum di lab adalah IP host bentrok dengan perangkat lain atau komputer klien berada di subnet berbeda tanpa rute.\n\n## Repositori dan update\n\nInstalasi baru mengaktifkan repositori **enterprise**. Tanpa langganan, `apt update` akan gagal mengakses repositori itu (error 401). Solusinya:\n\n1. Buka node, lalu *Updates* > *Repositories*.\n2. Nonaktifkan repositori *enterprise* (untuk Proxmox VE dan Ceph).\n3. Tambahkan repositori **No-Subscription** lewat tombol *Add*.\n\nSetelah itu perbarui host:\n\n```text\n# apt update\n# apt full-upgrade\n# pveversion\npve-manager/x.y.z/...\n```\n\nKenapa `full-upgrade`? Update Proxmox kadang perlu menambah atau menghapus paket untuk menyelesaikan dependensi. `apt upgrade` biasa tidak berani menghapus paket, sehingga bisa meninggalkan sistem setengah terbarui. Dokumentasi Proxmox menganjurkan `apt full-upgrade` (sama dengan `apt-get dist-upgrade`).\n\nKebiasaan baik lainnya:\n\n- Update di jam sepi, dan matikan atau pindahkan VM penting bila perlu reboot karena kernel baru.\n- Untuk naik versi mayor (misalnya dari seri 8 ke seri 9), ikuti panduan upgrade resmi dan jalankan skrip pemeriksa yang disediakan sebelum mulai.\n- Repositori no-subscription menerima paket lebih cepat dari enterprise, jadi uji dulu di host lab sebelum memperbarui host produksi.\n\n## Kesalahan yang sering terjadi\n\n- **Membuka `http://IP:8006`.** Halaman tidak muncul karena antarmuka hanya melayani HTTPS.\n- **Lupa port.** `https://IP` tanpa `:8006` membuka port 443, yang tidak dipakai Proxmox secara bawaan.\n- **Memakai `apt upgrade`.** Gunakan `apt full-upgrade`.\n- **Memberi host IP dari DHCP.** Akses web dan cluster jadi rapuh.\n\n## Rangkuman\n\n- Proxmox VE berbasis Debian, memakai KVM untuk VM dan LXC untuk CT, gratis dengan langganan opsional.\n- Aktifkan VT-x/AMD-V, siapkan IP statis dan FQDN sebelum instalasi.\n- Installer ext4/xfs membuat storage `local` dan `local-lvm`.\n- Antarmuka web ada di `https://IP:8006` dengan sertifikat self-signed; root login lewat realm Linux PAM.\n- Tanpa langganan, pakai repositori no-subscription dan update dengan `apt full-upgrade`.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Alamat yang benar untuk membuka antarmuka web Proxmox VE adalah",
+     "code": "",
+     "options": [
+      "https://192.168.1.10:8006",
+      "http://192.168.1.10:8006",
+      "https://192.168.1.10:8080/admin",
+      "http://192.168.1.10"
+     ],
+     "answer": 0,
+     "explanation": "Antarmuka web hanya melayani HTTPS di port 8006."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perintah update host Proxmox yang dianjurkan dokumentasi adalah",
+     "code": "",
+     "options": [
+      "apt upgrade",
+      "apt install proxmox",
+      "apt full-upgrade",
+      "pveupdate --all"
+     ],
+     "answer": 2,
+     "explanation": "full-upgrade bisa menambah atau menghapus paket untuk menyelesaikan dependensi."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Instalasi ext4 bawaan membuat storage local untuk ISO dan backup serta local-lvm untuk disk VM.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "local adalah direktori /var/lib/vz, local-lvm adalah LVM-thin."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Peringatan sertifikat muncul saat pertama membuka antarmuka web karena",
+     "code": "",
+     "options": [
+      "Port 8006 diblokir oleh browser",
+      "Host belum punya alamat IP",
+      "Repositori enterprise belum aktif",
+      "Proxmox memakai sertifikat self-signed buatan installer"
+     ],
+     "answer": 3,
+     "explanation": "Sertifikat dibuat sendiri saat instalasi, tidak ditandatangani CA yang dikenal browser."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "membuat-vm-dan-container",
+   "title": "Membuat VM, Container, Template, dan Clone",
+   "est_minutes": 40,
+   "slide_from": 13,
+   "slide_to": 16,
+   "body": "## Tujuan\n\n- Membuat VM dengan `qm create` dan memahami tiap opsinya.\n- Membuat container LXC dengan `pveam` dan `pct create`.\n- Mengubah VM menjadi template lalu membuat full clone dan linked clone.\n- Memakai perintah harian `qm` dan `pct` untuk mengendalikan VM dan CT.\n\n## VMID: nomor identitas setiap tamu\n\nDi Proxmox, setiap VM dan CT punya **VMID**, bilangan bulat unik di seluruh cluster. Nomor terkecil yang dianjurkan antarmuka web adalah **100**. VMID dipakai di semua perintah dan juga di nama disk, misalnya `vm-100-disk-0`. VM dan CT memakai ruang nomor yang sama, jadi tidak boleh ada VM 100 dan CT 100 sekaligus.\n\nBanyak admin membuat aturan penomoran sendiri agar mudah dibaca, misalnya:\n\n| Rentang | Isi |\n|---|---|\n| 100-199 | VM layanan |\n| 200-299 | Container LXC |\n| 9000-9099 | Template |\n\n## Membuat VM dengan qm\n\nLewat antarmuka web, tombol *Create VM* membuka wizard: General, OS, System, Disks, CPU, Memory, Network. Semua langkah itu bisa ditulis sebagai satu perintah `qm`:\n\n```text\n# qm create 100 --name web01 --memory 2048 \\\n    --cores 2 --net0 virtio,bridge=vmbr0 \\\n    --scsi0 local-lvm:32 --scsihw virtio-scsi-pci \\\n    --ide2 local:iso/debian-12.iso,media=cdrom \\\n    --ostype l26\n# qm start 100\n```\n\nArti opsinya:\n\n- `100`: VMID.\n- `--name web01`: nama yang tampil di antarmuka.\n- `--memory 2048`: RAM dalam MiB.\n- `--cores 2`: jumlah core vCPU.\n- `--net0 virtio,bridge=vmbr0`: NIC pertama, model virtio, dicolokkan ke bridge `vmbr0`.\n- `--scsi0 local-lvm:32`: disk pertama, dibuat baru sebesar **32 GiB** di storage `local-lvm`. Format `STORAGE:UKURAN` berarti alokasikan volume baru.\n- `--scsihw virtio-scsi-pci`: kontroler SCSI virtio yang cepat.\n- `--ide2 ...,media=cdrom`: pasang ISO sebagai CD-ROM.\n- `--ostype l26`: memberi tahu Proxmox bahwa guest adalah Linux kernel 2.6 ke atas, sehingga pengaturan bawaannya cocok.\n\nBerkas ISO harus sudah ada di storage yang mengizinkan konten ISO, biasanya `local`. Unggah lewat *local* > *ISO Images* > *Upload*, atau unduh langsung dengan *Download from URL*.\n\nKenapa **virtio**? Perangkat virtio adalah perangkat paravirtual: guest tahu ia berjalan di VM dan berbicara langsung dengan hypervisor tanpa meniru perangkat keras tua. Linux modern sudah punya driver virtio. Windows butuh ISO driver virtio-win yang dipasang saat instalasi.\n\nSetelah VM menyala, buka *Console* untuk menjalankan installer OS seperti biasa.\n\n## Membuat container LXC dengan pct\n\nContainer tidak diinstal dari ISO. Ia dibuat dari **template**, yaitu arsip filesystem distro yang sudah jadi. Proxmox menyediakan katalog template yang diunduh dengan `pveam`:\n\n```text\n# pveam update\n# pveam available --section system\n# pveam download local debian-12-standard_<versi>_amd64.tar.zst\n# pct create 200 local:vztmpl/debian-12-standard_<versi>_amd64.tar.zst \\\n    --hostname ct01 --memory 512 --unprivileged 1 \\\n    --rootfs local-lvm:8 \\\n    --net0 name=eth0,bridge=vmbr0,ip=dhcp\n# pct start 200\n# pct enter 200\n```\n\nGanti `<versi>` dengan nama berkas persis dari keluaran `pveam available`. Beberapa hal penting:\n\n- `--rootfs local-lvm:8` membuat filesystem root 8 GiB.\n- `--net0 name=eth0,bridge=vmbr0,ip=dhcp` membuat antarmuka `eth0` di dalam container yang mengambil IP dari DHCP. Untuk IP statis tulis `ip=192.168.1.50/24,gw=192.168.1.1`.\n- `--unprivileged 1` membuat **container unprivileged**: pengguna root (UID 0) di dalam container dipetakan ke UID biasa di host. Kalau ada celah yang membuat proses lolos dari container, ia tidak menjadi root di host. Pilih ini kecuali ada alasan kuat.\n- `pct enter 200` membuka shell root di dalam container tanpa SSH.\n\n## Template dan clone\n\nMenginstal Debian dari ISO untuk setiap VM itu membosankan. Cara yang rapi:\n\n1. Buat satu VM, instal OS, pasang paket dasar dan agen QEMU (`qemu-guest-agent`), lalu bersihkan data unik seperti kunci host SSH dan machine-id.\n2. Ubah VM itu menjadi **template**. Template tidak bisa dinyalakan, hanya dijadikan cetakan.\n3. Buat VM baru dengan **clone**.\n\n```text\n# qm template 9000\n# qm clone 9000 101 --name web02\n# qm clone 9000 102 --name web03 --full\n```\n\n![Template dan clone](slide:15)\n\nAda dua jenis clone:\n\n| | Linked clone | Full clone |\n|---|---|---|\n| Disk | Berbagi disk template, hanya menyimpan perubahan | Salinan utuh |\n| Kecepatan buat | Hampir instan | Butuh waktu menyalin |\n| Ruang disk | Hemat | Sebesar disk asli |\n| Ketergantungan | Butuh template tetap ada | Berdiri sendiri |\n\nUntuk template, clone bawaan adalah linked clone; tambahkan `--full` untuk full clone. Clone dari VM biasa (bukan template) selalu full clone. Linked clone hanya bisa dibuat pada storage yang mendukungnya, misalnya LVM-thin, ZFS, atau Ceph. Karena linked clone membaca disk template, Proxmox tidak akan membiarkanmu menghapus template yang masih dipakai.\n\nTemplate container juga ada: `pct template 200` dan `pct clone`.\n\n## Perintah harian\n\n```text\n# qm list                    # daftar VM di node ini\n# qm start 100\n# qm shutdown 100            # minta OS mati dengan sopan\n# qm stop 100                # matikan paksa, seperti cabut kabel\n# qm reboot 100\n# qm config 100              # tampilkan konfigurasi\n# qm set 100 --memory 4096   # ubah konfigurasi\n# pct list\n# pct stop 200\n```\n\nBedakan **shutdown** dan **stop**. Shutdown mengirim sinyal ACPI atau lewat guest agent agar OS menutup layanan dan menulis data yang tertunda. Stop langsung memutus VM, sehingga data yang belum tertulis bisa hilang. Pakai stop hanya bila VM benar-benar macet.\n\nKonfigurasi setiap VM tersimpan sebagai berkas teks di `/etc/pve/qemu-server/<VMID>.conf`, dan CT di `/etc/pve/lxc/<VMID>.conf`. Folder `/etc/pve` adalah filesystem khusus yang otomatis disinkronkan ke semua node cluster.\n\n## Kesalahan yang sering terjadi\n\n- **Memakai VMID yang sudah terpakai.** Perintah gagal. Cek dulu dengan `qm list` dan `pct list`.\n- **Salah membaca ukuran disk.** Pada `local-lvm:32`, angka 32 berarti 32 GiB, bukan MiB seperti opsi `--memory`.\n- **Membuat container privileged tanpa alasan.** Unprivileged lebih aman.\n- **Menghapus template yang masih punya linked clone.** Proxmox menolak, dan memang seharusnya begitu.\n\n## Rangkuman\n\n- Setiap VM dan CT punya VMID unik, mulai dari 100.\n- `qm create` membuat VM; `STORAGE:UKURAN` membuat disk baru dalam GiB; pakai virtio untuk disk dan NIC.\n- Container dibuat dari template yang diunduh dengan `pveam`, lalu `pct create`; pilih unprivileged.\n- `qm template` membuat cetakan; clone dari template secara bawaan linked, `--full` untuk salinan utuh.\n- `shutdown` itu sopan, `stop` itu paksa.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada opsi --scsi0 local-lvm:32, angka 32 berarti",
+     "code": "",
+     "options": [
+      "Disk berisi 32 partisi",
+      "Disk baru 32 GiB di storage local-lvm",
+      "Disk 32 MiB di storage local-lvm",
+      "Disk ke-32 yang dipasang ke VM"
+     ],
+     "answer": 1,
+     "explanation": "Format STORAGE:UKURAN mengalokasikan volume baru dalam GiB."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Clone dari template tanpa opsi --full menghasilkan",
+     "code": "",
+     "options": [
+      "Full clone yang berdiri sendiri tanpa template",
+      "Snapshot dari template",
+      "Linked clone yang berbagi disk template",
+      "Backup vzdump"
+     ],
+     "answer": 2,
+     "explanation": "Clone dari template secara bawaan adalah linked clone."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Container unprivileged memetakan root di dalam container ke UID biasa di host.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Itu sebabnya unprivileged lebih aman."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perintah yang mematikan VM dengan sopan lewat ACPI atau guest agent adalah",
+     "code": "",
+     "options": [
+      "qm shutdown 100",
+      "qm stop 100",
+      "qm destroy 100",
+      "qm suspend 100 --todisk"
+     ],
+     "answer": 0,
+     "explanation": "stop memutus VM paksa, shutdown meminta OS mati dengan rapi."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Penyusun perintah qm create",
+     "prompt": "Tulis fungsi `perintahQm(vm)` yang menyusun perintah pembuatan VM dari objek seperti `{ id: 100, name: \"web01\", memory: 2048, cores: 2, bridge: \"vmbr0\", storage: \"local-lvm\", disk: 32 }`.\n\nHasil untuk contoh itu harus persis:\n\n```text\nqm create 100 --name web01 --memory 2048 --cores 2 --net0 virtio,bridge=vmbr0 --scsi0 local-lvm:32\n```\n\nAturan validasi: kembalikan `null` bila `id` bukan bilangan bulat atau kurang dari 100, atau bila `disk` tidak lebih dari 0.",
+     "starter": {
+      "code": "function perintahQm(vm) {\n  // susun string perintah qm create\n  return \"\";\n}\n"
+     },
+     "solution": {
+      "code": "function perintahQm(vm) {\n  if (!Number.isInteger(vm.id) || vm.id < 100 || !(vm.disk > 0)) return null;\n  return `qm create ${vm.id} --name ${vm.name} --memory ${vm.memory} --cores ${vm.cores} --net0 virtio,bridge=${vm.bridge} --scsi0 ${vm.storage}:${vm.disk}`;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "contoh web01",
+       "check": "perintahQm({ id: 100, name: \"web01\", memory: 2048, cores: 2, bridge: \"vmbr0\", storage: \"local-lvm\", disk: 32 }) === \"qm create 100 --name web01 --memory 2048 --cores 2 --net0 virtio,bridge=vmbr0 --scsi0 local-lvm:32\""
+      },
+      {
+       "name": "storage dan bridge lain",
+       "check": "perintahQm({ id: 205, name: \"db01\", memory: 8192, cores: 4, bridge: \"vmbr1\", storage: \"tank\", disk: 100 }) === \"qm create 205 --name db01 --memory 8192 --cores 4 --net0 virtio,bridge=vmbr1 --scsi0 tank:100\""
+      },
+      {
+       "name": "VMID di bawah 100 ditolak",
+       "check": "perintahQm({ id: 99, name: \"x\", memory: 512, cores: 1, bridge: \"vmbr0\", storage: \"local-lvm\", disk: 8 }) === null"
+      },
+      {
+       "name": "VMID pecahan ditolak",
+       "check": "perintahQm({ id: 100.5, name: \"x\", memory: 512, cores: 1, bridge: \"vmbr0\", storage: \"local-lvm\", disk: 8 }) === null"
+      },
+      {
+       "name": "disk 0 ditolak",
+       "check": "perintahQm({ id: 150, name: \"x\", memory: 512, cores: 1, bridge: \"vmbr0\", storage: \"local-lvm\", disk: 0 }) === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "sumber-daya-vm",
+   "title": "vCPU, Overcommit, Ballooning, dan Thin Provisioning",
+   "est_minutes": 40,
+   "slide_from": 17,
+   "slide_to": 20,
+   "body": "## Tujuan\n\n- Menjelaskan hubungan vCPU dengan core dan thread fisik.\n- Menghitung rasio overcommit CPU dan menilai apakah masih wajar.\n- Memahami ballooning RAM: RAM maksimum, RAM minimum, dan risikonya.\n- Membedakan thin dan thick provisioning serta bahaya pool thin yang penuh.\n\n## vCPU dan CPU fisik\n\nSaat kamu memberi VM 2 core, VM itu melihat dua prosesor. Di host, keduanya hanyalah dua **thread** yang dijadwalkan oleh scheduler kernel Linux ke CPU fisik yang sedang kosong. Itulah **vCPU**: satu CPU virtual yang dijalankan sebagai thread di host.\n\nKapasitas CPU host diukur dari jumlah **thread fisik** (CPU logis):\n\n```text\nthread fisik = soket × core per soket × thread per core\n```\n\nContoh: server dengan 1 soket, 8 core, dan Hyper-Threading (2 thread per core) punya 1 × 8 × 2 = 16 thread. Perintah `nproc` atau `lscpu` di host menampilkan angka ini.\n\nAda dua aturan praktis:\n\n1. **Satu VM tidak boleh punya vCPU lebih banyak dari CPU fisik host.** Proxmox menolak menyalakan VM seperti itu.\n2. **Lebih banyak vCPU tidak selalu lebih cepat.** VM dengan 8 vCPU yang hanya menjalankan satu proses berat tetap memakai satu core. Sementara itu, scheduler harus mencari waktu kosong untuk lebih banyak thread, yang bisa menambah antrean. Mulailah dari 1 atau 2 vCPU, lalu naikkan bila grafik pemakaian menunjukkan CPU VM sering penuh.\n\nDi antarmuka web, kamu juga melihat pilihan **CPU type**. Tipe `host` meneruskan semua fitur CPU fisik ke guest sehingga performanya maksimal, tetapi VM bisa bermasalah saat dipindah ke host dengan CPU berbeda. Dalam cluster campuran, pilih tipe yang lebih umum agar live migration aman.\n\n## Rasio overcommit\n\nTotal vCPU semua VM boleh melebihi thread fisik. Ini disebut **overcommit**. Alasannya, kebanyakan VM menganggur hampir sepanjang waktu: server DNS memakai CPU sekejap per permintaan, server rapor ramai hanya di akhir semester.\n\n**Rasio overcommit** dihitung:\n\n```text\nrasio = total vCPU semua VM / thread fisik host\n```\n\nContoh host 16 thread dengan VM berikut:\n\n| VM | vCPU |\n|---|---|\n| web01 | 4 |\n| web02 | 4 |\n| db01 | 8 |\n| dns | 2 |\n| moodle | 6 |\n| file | 4 |\n| monitoring | 4 |\n| docker | 8 |\n| uji-1 | 4 |\n| uji-2 | 4 |\n\nTotal vCPU = 48, jadi rasio = 48 / 16 = **3 : 1**.\n\nBerapa rasio yang aman? Tidak ada angka standar yang berlaku untuk semua orang. Panduan praktis yang sering dipakai: beban ringan seperti web statis, DNS, dan lab siswa masih nyaman di sekitar 3:1 sampai 4:1, sedangkan beban berat seperti database atau kompilasi sebaiknya mendekati 1:1. Yang menentukan adalah **pengamatan**: bila grafik CPU host sering di atas 80% atau VM terasa lambat, rasiomu terlalu tinggi.\n\n### Overcommit RAM lebih berbahaya\n\nCPU bisa dibagi-bagi dengan bergiliran: VM yang menunggu hanya jadi lambat. RAM berbeda. Data di RAM tidak bisa menunggu giliran. Bila semua VM benar-benar meminta RAM melebihi RAM fisik, host terpaksa memakai swap yang sangat lambat, atau kernel menjalankan **OOM killer** yang mematikan proses, dan di host Proxmox korbannya biasanya proses VM itu sendiri. Itu sama dengan VM mati mendadak.\n\nAturan aman: total RAM yang dijanjikan ke VM ditambah kebutuhan host (sistem Proxmox dan cache ZFS bila ada) sebaiknya tidak melebihi RAM fisik.\n\n## Ballooning RAM\n\n**Ballooning** membuat pembagian RAM lebih lentur. Di VM kamu mengisi dua angka:\n\n- `memory`: RAM **maksimum** yang bisa dipakai VM.\n- `balloon`: RAM **minimum** yang selalu dijamin untuk VM.\n\n```text\n# qm set 100 --memory 8192 --balloon 4096\n```\n\nDi dalam guest berjalan **driver balloon** (bawaan di Linux, perlu driver virtio di Windows). Bayangkan balon di dalam RAM guest. Saat host butuh RAM, balon dipompa: driver meminta guest menyerahkan sebagian RAM yang tidak terpakai, dan RAM itu dikembalikan ke host. Saat host longgar, balon dikempiskan dan RAM kembali ke VM. Proxmox mengatur pembagian ini mengikuti target pemakaian RAM host, bawaannya **80%**, dan VM tidak akan turun di bawah nilai `balloon`.\n\nBeberapa hal penting:\n\n- Bila `memory` sama dengan `balloon`, VM mendapat RAM tetap, tapi driver tetap aktif sehingga host bisa melihat pemakaian RAM sebenarnya di dalam guest.\n- `--balloon 0` **mematikan** driver balloon sepenuhnya.\n- VM yang memakai PCI passthrough tidak bisa memakai ballooning, karena seluruh RAM-nya harus terkunci untuk DMA perangkat.\n- Ballooning bukan sihir. Bila semua VM benar-benar memakai RAM sampai batas minimumnya, tidak ada yang bisa diambil.\n\n## Thin vs thick provisioning\n\nSaat kamu membuat disk 32 GiB, ada dua cara storage menyediakannya.\n\n**Thick provisioning** langsung memesan seluruh 32 GiB di storage, walaupun guest baru menulis 3 GiB. Aman, karena ruang sudah pasti tersedia, tapi boros.\n\n**Thin provisioning** hanya memakai ruang yang benar-benar ditulis. Disk 32 GiB yang baru berisi 3 GiB hanya memakan sekitar 3 GiB di pool. LVM-thin (`local-lvm`), ZFS, Ceph, dan berkas qcow2 mendukung thin provisioning.\n\nKonsekuensinya, total ukuran disk virtual bisa melebihi kapasitas fisik pool. Ini juga overcommit:\n\n```text\npool LVM-thin    : 500 GiB\ndisk VM dibuat   : 10 × 80 GiB = 800 GiB  (rasio 1,6 : 1)\nterpakai nyata   : 310 GiB (62%)\n```\n\nSelama data nyata jauh di bawah 500 GiB, semuanya baik. Masalah muncul bila VM terus menulis sampai pool **penuh**. Pada titik itu VM yang mencoba menulis mendapat error I/O, filesystem guest bisa rusak, dan beberapa VM bisa berhenti bersamaan.\n\nCara mencegahnya:\n\n- Pantau pemakaian pool di antarmuka web atau dengan `pvesm status` dan `lvs`.\n- Pasang alarm jauh sebelum penuh, misalnya di 80%.\n- Aktifkan **discard** pada disk VM dan jalankan `fstrim` di guest agar blok yang dihapus guest dikembalikan ke pool.\n\n## Rangkuman\n\n- vCPU adalah thread di host; kapasitas host = soket × core × thread per core.\n- Rasio overcommit CPU = total vCPU / thread fisik; batas wajarnya tergantung beban dan dibuktikan dengan pemantauan.\n- RAM jauh lebih berbahaya di-overcommit daripada CPU karena berujung swap atau OOM killer.\n- Ballooning: `memory` adalah maksimum, `balloon` adalah minimum terjamin; `balloon 0` mematikan driver.\n- Thin provisioning hemat tapi pool yang penuh membuat VM error; pantau dan aktifkan discard.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Host 1 soket, 8 core, Hyper-Threading menjalankan VM dengan total 40 vCPU. Rasio overcommit-nya",
+     "code": "",
+     "options": [
+      "5 : 1",
+      "4 : 1",
+      "2,5 : 1",
+      "1,25 : 1"
+     ],
+     "answer": 2,
+     "explanation": "Thread = 8 × 2 = 16, rasio = 40 / 16 = 2,5."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada qm set 100 --memory 8192 --balloon 4096, nilai 4096 adalah",
+     "code": "",
+     "options": [
+      "RAM minimum yang selalu dijamin untuk VM",
+      "RAM maksimum yang boleh dipakai VM itu",
+      "Ukuran swap di host",
+      "RAM yang dipakai host Proxmox"
+     ],
+     "answer": 0,
+     "explanation": "memory adalah maksimum, balloon adalah minimum."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Overcommit RAM lebih berbahaya daripada overcommit CPU.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "RAM yang kurang berujung swap atau OOM killer, CPU hanya membuat antrean."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa yang terjadi bila thin pool penuh?",
+     "code": "",
+     "options": [
+      "Pool otomatis membesar memakai RAM",
+      "Proxmox mengubahnya menjadi thick",
+      "Data lama dihapus otomatis",
+      "VM yang menulis mendapat error I/O dan filesystem bisa rusak"
+     ],
+     "answer": 3,
+     "explanation": "Thin provisioning tidak bisa menulis bila ruang fisik habis."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Rasio overcommit dan RAM aman",
+     "prompt": "Lengkapi tiga fungsi Python:\n\n- `thread_fisik(soket, core, thread_per_core)`: jumlah CPU logis host.\n- `rasio_overcommit(daftar_vcpu, thread)`: total vCPU dibagi thread, dibulatkan 2 desimal dengan `round(..., 2)`.\n- `ram_aman(ram_host, daftar_ram_vm, cadangan_host)`: `True` bila jumlah RAM VM ditambah cadangan host **tidak melebihi** RAM host.\n\nContoh: `rasio_overcommit([4, 4, 8, 2], 16)` menghasilkan `1.12`.",
+     "starter": {
+      "code": "def thread_fisik(soket, core, thread_per_core):\n    # TODO\n    return 0\n\n\ndef rasio_overcommit(daftar_vcpu, thread):\n    # TODO: total vCPU / thread, round 2 desimal\n    return 0\n\n\ndef ram_aman(ram_host, daftar_ram_vm, cadangan_host):\n    # TODO\n    return False\n"
+     },
+     "solution": {
+      "code": "def thread_fisik(soket, core, thread_per_core):\n    return soket * core * thread_per_core\n\n\ndef rasio_overcommit(daftar_vcpu, thread):\n    return round(sum(daftar_vcpu) / thread, 2)\n\n\ndef ram_aman(ram_host, daftar_ram_vm, cadangan_host):\n    return sum(daftar_ram_vm) + cadangan_host <= ram_host\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "1 soket 8 core HT = 16",
+       "check": "thread_fisik(1, 8, 2) == 16"
+      },
+      {
+       "name": "2 soket 12 core tanpa HT = 24",
+       "check": "thread_fisik(2, 12, 1) == 24"
+      },
+      {
+       "name": "48 vCPU di 16 thread = 3.0",
+       "check": "rasio_overcommit([4, 4, 8, 2, 6, 4, 4, 8, 4, 4], 16) == 3.0"
+      },
+      {
+       "name": "pembulatan 2 desimal",
+       "check": "rasio_overcommit([4, 4, 8, 2], 16) == 1.12"
+      },
+      {
+       "name": "RAM pas batas masih aman",
+       "check": "ram_aman(64, [16, 16, 8, 8, 8], 8) is True"
+      },
+      {
+       "name": "RAM lebih 1 GB tidak aman",
+       "check": "ram_aman(64, [16, 16, 8, 8, 8, 1], 8) is False"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "storage-proxmox",
+   "title": "Storage: LVM-thin, ZFS, NFS, iSCSI, dan Ceph",
+   "est_minutes": 40,
+   "slide_from": 21,
+   "slide_to": 24,
+   "body": "## Tujuan\n\n- Mengenali jenis storage di Proxmox VE dan konten yang boleh disimpan di masing-masing.\n- Membandingkan LVM-thin dengan ZFS.\n- Menghitung kapasitas usable ZFS mirror, RAIDZ1, dan RAIDZ2.\n- Memahami kapan memakai NFS, iSCSI, atau Ceph.\n\n## Storage di Proxmox: tempat dan jenis konten\n\nProxmox membedakan **storage** berdasarkan jenis dan konten yang diizinkan. Daftar storage disimpan di `/etc/pve/storage.cfg` dan bisa dilihat dengan:\n\n```text\n# pvesm status\nName       Type     Status   Total      Used       Available\nlocal      dir      active   ...\nlocal-lvm  lvmthin  active   ...\n```\n\nJenis konten yang umum:\n\n| Konten | Isi |\n|---|---|\n| `images` | Disk VM |\n| `rootdir` | Filesystem container |\n| `iso` | Berkas ISO installer |\n| `vztmpl` | Template container |\n| `backup` | Hasil vzdump |\n| `snippets` | Skrip dan berkas konfigurasi tambahan |\n\nStorage bawaan setelah instalasi ext4/xfs:\n\n- **local** (jenis `dir`): direktori `/var/lib/vz`, untuk ISO, template, dan backup.\n- **local-lvm** (jenis `lvmthin`): untuk disk VM dan CT.\n\nStorage juga dibagi menjadi **lokal** (hanya terlihat oleh satu node) dan **bersama** (shared, terlihat oleh semua node cluster). Perbedaan ini penting untuk migrasi dan HA di bab cluster.\n\n## LVM-thin dan ZFS\n\n### LVM-thin\n\nLVM (Logical Volume Manager) membagi disk menjadi volume logis. Versi **thin pool** menambahkan thin provisioning dan snapshot yang efisien. Kelebihannya ringan, sederhana, dan hampir tidak memakan RAM. Kekurangannya, LVM tidak memeriksa apakah data di disk masih utuh, dan ia tidak membuat RAID sendiri. Bila disk rusak, data di dalamnya ikut hilang kecuali di bawahnya ada RAID.\n\n### ZFS\n\n**ZFS** menggabungkan filesystem dan volume manager. Fitur pentingnya:\n\n- **Checksum di setiap blok.** ZFS tahu bila data rusak diam-diam (bit rot), dan pada pool yang punya redundansi ia memperbaikinya dari salinan yang sehat.\n- **RAID software** bawaan: mirror dan RAIDZ.\n- **Snapshot, kompresi, dan replikasi** ke node lain.\n\nHarganya: ZFS memakai RAM untuk cache bernama **ARC**. Dokumentasi Proxmox memberi patokan **2 GiB dasar + 1 GiB per TiB storage**. Sejak Proxmox VE 8.1, instalasi baru membatasi ARC ke 10% RAM host dengan batas atas 16 GiB. Patokan ini perlu masuk ke perencanaan RAM host.\n\nSatu aturan keras: **jangan pasang ZFS di atas kontroler RAID hardware** yang punya cache sendiri. ZFS perlu melihat setiap disk secara langsung agar bisa mendeteksi dan memperbaiki kerusakan. Pakai HBA biasa atau kontroler yang di-flash ke mode IT.\n\n## Menghitung kapasitas ZFS\n\nPool ZFS tersusun dari **vdev**. Untuk awal, cukup bayangkan satu vdev dengan *n* disk berukuran sama *S*.\n\n| Tata letak | Disk minimum | Kapasitas usable | Tahan rusak |\n|---|---|---|---|\n| Mirror (2 disk) | 2 | 1 × S | 1 disk |\n| RAIDZ1 | 3 | (n − 1) × S | 1 disk |\n| RAIDZ2 | 4 | (n − 2) × S | 2 disk |\n| RAIDZ3 | 5 | (n − 3) × S | 3 disk |\n\nMirror dua arah menyimpan data yang sama di kedua disk, jadi kapasitasnya satu disk. Bila disknya lebih banyak, misalnya 4 disk, susunan yang umum adalah **striped mirror** (RAID10): dua pasang mirror digabung, kapasitasnya n/2 × S.\n\nContoh dengan 4 disk 4 TB:\n\n```text\nstriped mirror (2 × mirror 2 disk) = 4/2 × 4 = 8 TB, tahan 1 disk per pasang\nRAIDZ1                             = (4 − 1) × 4 = 12 TB, tahan 1 disk\nRAIDZ2                             = (4 − 2) × 4 = 8 TB, tahan 2 disk sembarang\n```\n\nContoh 6 disk 2 TB dengan RAIDZ2: (6 − 2) × 2 = 8 TB.\n\n![Mirror, RAIDZ1, dan RAIDZ2](slide:23)\n\nIngat tiga catatan:\n\n1. **Angka di atas teoritis.** Metadata, padding RAIDZ, dan perbedaan TB (produsen disk, 10^12 byte) dengan TiB (sistem operasi, 2^40 byte) membuat angka nyata lebih kecil. Disk 4 TB tampil sekitar 3,64 TiB.\n2. **Jangan isi sampai penuh.** Performa ZFS turun saat pool hampir penuh. Banyak admin menjadikan sekitar 80% sebagai batas atas, jadi sisakan sekitar 20% kosong.\n3. **Untuk disk VM, mirror sering lebih cepat.** RAIDZ unggul di kapasitas, tapi untuk beban acak kecil seperti banyak VM, striped mirror biasanya memberi IOPS lebih tinggi.\n\n## NFS, iSCSI, dan Ceph\n\nStorage lokal tidak terlihat dari node lain. Untuk cluster, kamu butuh storage yang bisa diakses bersama.\n\n- **NFS** berbagi *file* lewat jaringan dari NAS atau server Linux. Mudah disiapkan, cocok untuk ISO, template, dan backup, dan bisa juga menyimpan disk VM dalam format qcow2.\n- **iSCSI** membawa *disk blok* lewat jaringan dari SAN. Proxmox melihatnya seperti disk lokal, lalu biasanya di atasnya dibuat LVM bersama.\n- **Ceph** adalah storage terdistribusi yang berjalan di node-node cluster Proxmox sendiri. Data disebar dan direplikasi ke beberapa node, jadi tidak ada satu NAS yang menjadi titik gagal tunggal. Ceph butuh minimal 3 node, jaringan cepat yang terpisah (10 Gbit/s atau lebih dianjurkan), dan pemahaman yang cukup dalam, sehingga biasanya dipelajari setelah dasar-dasar ini.\n\nMenambahkan NFS dari baris perintah:\n\n```text\n# pvesm add nfs nas01 --server 192.168.1.50 \\\n    --export /srv/proxmox --content backup,iso\n```\n\nSetelah ditambahkan di tingkat Datacenter, storage itu muncul di semua node.\n\n## Kesalahan yang sering terjadi\n\n- **Menyimpan backup di disk yang sama dengan VM.** Bila disk itu rusak, VM dan backupnya hilang bersama.\n- **Menghitung RAIDZ1 4 × 4 TB sebagai 16 TB.** Satu disk dipakai untuk paritas, jadi 12 TB.\n- **ZFS di atas RAID hardware.** ZFS kehilangan kemampuan memperbaiki diri.\n- **Lupa RAM untuk ARC** saat menghitung kapasitas host.\n\n## Rangkuman\n\n- Storage Proxmox punya jenis dan konten; `local` untuk ISO, template, backup, `local-lvm` untuk disk VM dan CT.\n- LVM-thin ringan dan hemat RAM; ZFS punya checksum, RAID software, kompresi, dan replikasi tapi butuh RAM.\n- Kapasitas usable: mirror = 1 disk, RAIDZ1 = n − 1, RAIDZ2 = n − 2, RAIDZ3 = n − 3.\n- Sisakan sekitar 20% ruang kosong di pool ZFS.\n- NFS dan iSCSI memberi storage bersama dari perangkat lain, Ceph membangun storage bersama dari node cluster sendiri.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kapasitas usable RAIDZ1 dengan 5 disk 2 TB adalah",
+     "code": "",
+     "options": [
+      "10 TB",
+      "8 TB",
+      "6 TB",
+      "4 TB"
+     ],
+     "answer": 1,
+     "explanation": "(5 − 1) × 2 = 8 TB."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Patokan RAM untuk ARC ZFS menurut dokumentasi Proxmox adalah",
+     "code": "",
+     "options": [
+      "1 GiB per disk",
+      "2 GiB dasar + 1 GiB per TiB storage",
+      "Setengah dari seluruh RAM fisik yang ada di host",
+      "8 GiB per TiB storage"
+     ],
+     "answer": 1,
+     "explanation": "Dokumentasi Proxmox: 2 GiB base + 1 GiB/TiB storage."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "ZFS sebaiknya dipasang di atas kontroler RAID hardware agar lebih cepat.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "ZFS harus melihat disk langsung; pakai HBA atau mode IT."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Storage terdistribusi yang berjalan di node cluster Proxmox sendiri adalah",
+     "code": "",
+     "options": [
+      "NFS",
+      "iSCSI",
+      "LVM-thin",
+      "Ceph"
+     ],
+     "answer": 3,
+     "explanation": "Ceph menyebar dan mereplikasi data di beberapa node."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Kalkulator kapasitas ZFS",
+     "prompt": "Tulis fungsi `kapasitasZfs(tataLetak, jumlahDisk, ukuranTB)` untuk satu vdev dengan disk berukuran sama.\n\n| tataLetak | minimum disk | kapasitas |\n|---|---|---|\n| `\"mirror\"` | 2 | 1 disk |\n| `\"raidz1\"` | 3 | n − 1 disk |\n| `\"raidz2\"` | 4 | n − 2 disk |\n| `\"raidz3\"` | 5 | n − 3 disk |\n\nKembalikan `null` bila jumlah disk di bawah minimum atau tata letak tidak dikenal.\n\nLalu tulis `kapasitasAman(tb)` yang mengembalikan 80% kapasitas, dibulatkan 2 desimal dengan `Math.round(x * 100) / 100`.",
+     "starter": {
+      "code": "function kapasitasZfs(tataLetak, jumlahDisk, ukuranTB) {\n  // TODO\n  return 0;\n}\n\nfunction kapasitasAman(tb) {\n  // TODO: 80%\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "const ATURAN = { mirror: [2, null], raidz1: [3, 1], raidz2: [4, 2], raidz3: [5, 3] };\n\nfunction kapasitasZfs(tataLetak, jumlahDisk, ukuranTB) {\n  const a = ATURAN[tataLetak];\n  if (!a || jumlahDisk < a[0]) return null;\n  const [, paritas] = a;\n  return paritas === null ? ukuranTB : (jumlahDisk - paritas) * ukuranTB;\n}\n\nfunction kapasitasAman(tb) {\n  return Math.round(tb * 0.8 * 100) / 100;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "mirror 2 × 4 TB = 4 TB",
+       "check": "kapasitasZfs(\"mirror\", 2, 4) === 4"
+      },
+      {
+       "name": "RAIDZ1 4 × 4 TB = 12 TB",
+       "check": "kapasitasZfs(\"raidz1\", 4, 4) === 12"
+      },
+      {
+       "name": "RAIDZ2 6 × 2 TB = 8 TB",
+       "check": "kapasitasZfs(\"raidz2\", 6, 2) === 8"
+      },
+      {
+       "name": "RAIDZ2 3 disk ditolak",
+       "check": "kapasitasZfs(\"raidz2\", 3, 4) === null && kapasitasZfs(\"raid5\", 4, 4) === null"
+      },
+      {
+       "name": "RAIDZ3 minimal 5 disk",
+       "check": "kapasitasZfs(\"raidz3\", 5, 10) === 20 && kapasitasZfs(\"raidz3\", 4, 10) === null"
+      },
+      {
+       "name": "80% dari 12 TB = 9.6",
+       "check": "kapasitasAman(12) === 9.6 && kapasitasAman(3.64) === 2.91"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "jaringan-virtual",
+   "title": "Jaringan Virtual: Bridge, VLAN, dan NAT",
+   "est_minutes": 35,
+   "slide_from": 25,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Menjelaskan Linux bridge `vmbr0` sebagai switch virtual di host.\n- Membaca dan menulis konfigurasi bridge di `/etc/network/interfaces`.\n- Menyiapkan VLAN-aware bridge dan memberi tag VLAN ke NIC VM.\n- Membedakan jaringan bridged dan NAT serta kapan memakainya.\n\n## Bridge: switch di dalam host\n\nDi kelas jaringan kamu sudah mengenal switch: perangkat lapis 2 yang meneruskan frame berdasarkan MAC address. Proxmox membuat switch yang sama, tapi dalam bentuk perangkat lunak, bernama **Linux bridge**. Bridge pertama yang dibuat installer bernama **vmbr0**.\n\nBayangkan vmbr0 sebagai switch dengan port-port berikut:\n\n- Satu port terhubung ke **NIC fisik** host (misalnya `eno1`), yang kabelnya menuju switch fisik di rak.\n- Satu port untuk **host itu sendiri**, karena IP manajemen Proxmox ditempel di vmbr0.\n- Satu port untuk **setiap NIC virtual** VM atau CT yang dicolokkan ke vmbr0. Di host, port itu tampil sebagai antarmuka seperti `tap100i0` (VM 100, NIC 0) atau `veth200i0` (CT 200).\n\nKarena semuanya berada di bridge yang sama, VM bisa berbicara dengan komputer lain di LAN seolah-olah ia dicolok langsung ke switch fisik.\n\n## Konfigurasi bridge\n\nJaringan host diatur di `/etc/network/interfaces`, yang dibaca oleh **ifupdown2**. Konfigurasi bawaan setelah instalasi kira-kira seperti ini:\n\n```text\nauto lo\niface lo inet loopback\n\niface eno1 inet manual\n\nauto vmbr0\niface vmbr0 inet static\n    address 192.168.1.10/24\n    gateway 192.168.1.1\n    bridge-ports eno1\n    bridge-stp off\n    bridge-fd 0\n```\n\nPenjelasan:\n\n- `iface eno1 inet manual`: NIC fisik tidak diberi IP sendiri. Ia hanya menjadi port bridge.\n- `address` dan `gateway` ditaruh di **vmbr0**, bukan di eno1.\n- `bridge-ports eno1`: NIC fisik yang menjadi uplink bridge.\n- `bridge-stp off`: Spanning Tree dimatikan karena bridge ini hanya punya satu uplink.\n- `bridge-fd 0`: tanpa jeda forwarding saat port aktif.\n\nKamu bisa mengubahnya lewat antarmuka web di node > *System* > *Network*. Perubahan disimpan sebagai rencana dan baru berlaku setelah kamu klik **Apply Configuration**. Dari terminal, setelah mengedit berkas, terapkan dengan `ifreload -a`.\n\nSatu peringatan yang berlaku di semua server: **jangan salah ubah jaringan manajemen dari jarak jauh**. Satu salah ketik pada `address` atau `bridge-ports` bisa memutus aksesmu. Siapkan akses konsol langsung atau IPMI sebelum mengubah vmbr0.\n\n## VLAN-aware bridge\n\nDi sekolah atau kantor, jaringan biasanya dipisah dengan VLAN: VLAN 10 untuk staf, VLAN 20 untuk server, VLAN 30 untuk lab siswa. Cara paling rapi membawa banyak VLAN ke host Proxmox adalah **VLAN-aware bridge**.\n\nTambahkan dua baris pada vmbr0:\n\n```text\nauto vmbr0\niface vmbr0 inet static\n    address 192.168.1.10/24\n    gateway 192.168.1.1\n    bridge-ports eno1\n    bridge-stp off\n    bridge-fd 0\n    bridge-vlan-aware yes\n    bridge-vids 2-4094\n```\n\nLalu beri tiap NIC VM **tag VLAN**:\n\n```text\n# qm set 100 --net0 virtio,bridge=vmbr0,tag=20\n# qm set 101 --net0 virtio,bridge=vmbr0,tag=30\n```\n\n![VLAN-aware bridge](slide:26)\n\nCara kerjanya:\n\n- Frame yang keluar dari VM 100 diberi tag VLAN 20 saat meninggalkan host melalui eno1.\n- Frame bertag 20 yang masuk dari switch hanya diteruskan ke NIC VM bertag 20.\n- NIC tanpa tag berada di VLAN bawaan (untagged) bridge.\n\nAgar ini bekerja, **port switch fisik** yang tersambung ke eno1 harus dikonfigurasi sebagai **trunk** yang membawa VLAN 10, 20, dan 30. Kalau switch mengatur port itu sebagai access di satu VLAN, frame bertag akan dibuang.\n\nDua VM di VLAN berbeda tidak bisa saling berkomunikasi langsung walaupun berada di host dan bridge yang sama. Mereka butuh **router** (atau firewall) yang menghubungkan kedua VLAN, persis seperti di jaringan fisik.\n\nRingkasnya, aturan komunikasi lapis 2 di dalam host adalah: dua NIC bisa saling menjangkau langsung bila berada di **bridge yang sama** dan memakai **tag VLAN yang sama** (atau sama-sama tanpa tag).\n\n## NAT vs bridged\n\nAda dua cara umum membawa VM ke jaringan:\n\n**Bridged.** VM dicolokkan ke bridge yang terhubung ke NIC fisik. VM mendapat IP dari jaringan LAN (dari DHCP router atau diatur statis) dan tampil seperti komputer lain. Ini pilihan bawaan Proxmox dan paling umum di ruang server.\n\n**NAT.** VM ditaruh di bridge internal tanpa NIC fisik, misalnya `vmbr1` dengan alamat `10.10.10.1/24`. Host bertindak sebagai router: lalu lintas VM keluar memakai IP host (masquerade). Contoh konfigurasi dari dokumentasi Proxmox:\n\n```text\nauto vmbr1\niface vmbr1 inet static\n    address 10.10.10.1/24\n    bridge-ports none\n    bridge-stp off\n    bridge-fd 0\n    post-up   echo 1 > /proc/sys/net/ipv4/ip_forward\n    post-up   iptables -t nat -A POSTROUTING -s '10.10.10.0/24' -o vmbr0 -j MASQUERADE\n    post-down iptables -t nat -D POSTROUTING -s '10.10.10.0/24' -o vmbr0 -j MASQUERADE\n```\n\n| | Bridged | NAT |\n|---|---|---|\n| IP VM | Dari LAN | Privat di belakang host |\n| Terlihat dari LAN | Ya | Tidak, kecuali port forwarding |\n| Kebutuhan IP | Satu IP LAN per VM | Hanya IP host |\n| Cocok untuk | Server kantor, lab | Server sewaan dengan satu IP publik |\n\nNAT berguna bila penyedia hosting hanya memberi satu IP publik atau menolak MAC address yang tidak dikenal. Untuk akses masuk ke VM di belakang NAT, kamu perlu aturan port forwarding (DNAT) di host.\n\n## Kesalahan yang sering terjadi\n\n- **Memberi IP ke eno1 dan vmbr0 sekaligus.** IP host cukup di vmbr0; NIC fisik hanya menjadi port bridge.\n- **Lupa mengatur port switch sebagai trunk.** VM bertag VLAN tidak bisa keluar walau konfigurasi Proxmox sudah benar.\n- **Mengira VM beda VLAN di host yang sama otomatis terhubung.** Tetap butuh router.\n- **Lupa menyalakan `ip_forward` untuk NAT.** VM bisa ping host, tetapi tidak bisa ke internet.\n\n## Rangkuman\n\n- Linux bridge vmbr0 adalah switch virtual: uplink NIC fisik, IP manajemen host, dan NIC VM.\n- IP host ditaruh di vmbr0; NIC fisik diset `manual` dan menjadi `bridge-ports`.\n- VLAN-aware bridge membawa banyak VLAN lewat satu trunk; tiap NIC VM diberi `tag`.\n- Dua NIC saling terhubung langsung bila bridge dan VLAN-nya sama; beda VLAN butuh router.\n- Bridged memberi VM IP dari LAN, NAT menyembunyikan VM di belakang IP host.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Di konfigurasi bawaan, alamat IP manajemen host Proxmox ditaruh pada",
+     "code": "",
+     "options": [
+      "vmbr0",
+      "eno1",
+      "lo",
+      "tap100i0"
+     ],
+     "answer": 0,
+     "explanation": "NIC fisik diset manual, IP berada di bridge vmbr0."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Opsi yang membuat NIC VM masuk VLAN 30 di VLAN-aware bridge adalah",
+     "code": "",
+     "options": [
+      "vlan-id=30",
+      "bridge=vmbr30",
+      "tag=30",
+      "trunk=30"
+     ],
+     "answer": 2,
+     "explanation": "Contoh: --net0 virtio,bridge=vmbr0,tag=30."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Dua VM di bridge yang sama tetapi VLAN berbeda bisa saling ping tanpa router.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Beda VLAN berarti beda broadcast domain, butuh router."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kapan NAT lebih cocok dibanding bridged?",
+     "code": "",
+     "options": [
+      "Lab sekolah dengan DHCP di LAN",
+      "VM harus terlihat langsung oleh PC lain",
+      "Ada banyak IP LAN yang kosong",
+      "Server sewaan yang hanya punya satu IP publik"
+     ],
+     "answer": 3,
+     "explanation": "NAT menyembunyikan VM di belakang IP host."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Bisakah dua NIC saling sapa?",
+     "prompt": "Setiap NIC virtual ditulis sebagai objek `{ bridge: \"vmbr0\", tag: 20 }`. NIC tanpa VLAN tidak punya `tag` (atau `tag` bernilai `null`).\n\nTulis fungsi `bisaLangsung(a, b)` yang mengembalikan `true` bila dua NIC bisa berkomunikasi langsung di lapis 2: **bridge sama** dan **tag VLAN sama** (dua NIC tanpa tag dianggap sama). Selain itu `false`.\n\nLalu tulis `kelompokVlan(daftar)` yang menerima array `{ vm, bridge, tag }` dan mengembalikan objek dengan kunci `\"bridge/tag\"` (tanpa tag ditulis `untagged`) berisi array nama VM, misalnya `{ \"vmbr0/20\": [\"web\", \"db\"], \"vmbr0/untagged\": [\"dns\"] }`.",
+     "starter": {
+      "code": "function bisaLangsung(a, b) {\n  // TODO\n  return false;\n}\n\nfunction kelompokVlan(daftar) {\n  // TODO\n  return {};\n}\n"
+     },
+     "solution": {
+      "code": "const tagOf = (n) => (n.tag === undefined || n.tag === null ? \"untagged\" : String(n.tag));\n\nfunction bisaLangsung(a, b) {\n  return a.bridge === b.bridge && tagOf(a) === tagOf(b);\n}\n\nfunction kelompokVlan(daftar) {\n  const hasil = {};\n  for (const n of daftar) {\n    const k = `${n.bridge}/${tagOf(n)}`;\n    (hasil[k] ??= []).push(n.vm);\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "bridge dan tag sama",
+       "check": "bisaLangsung({ bridge: \"vmbr0\", tag: 20 }, { bridge: \"vmbr0\", tag: 20 }) === true"
+      },
+      {
+       "name": "tag berbeda butuh router",
+       "check": "bisaLangsung({ bridge: \"vmbr0\", tag: 20 }, { bridge: \"vmbr0\", tag: 30 }) === false"
+      },
+      {
+       "name": "bridge berbeda",
+       "check": "bisaLangsung({ bridge: \"vmbr0\" }, { bridge: \"vmbr1\" }) === false"
+      },
+      {
+       "name": "tanpa tag dan tag null dianggap sama",
+       "check": "bisaLangsung({ bridge: \"vmbr0\" }, { bridge: \"vmbr0\", tag: null }) === true"
+      },
+      {
+       "name": "kelompok VLAN",
+       "check": "JSON.stringify(kelompokVlan([{ vm: \"web\", bridge: \"vmbr0\", tag: 20 }, { vm: \"dns\", bridge: \"vmbr0\" }, { vm: \"db\", bridge: \"vmbr0\", tag: 20 }])) === JSON.stringify({ \"vmbr0/20\": [\"web\", \"db\"], \"vmbr0/untagged\": [\"dns\"] })"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "snapshot-dan-backup",
+   "title": "Snapshot, Backup, dan Aturan 3-2-1",
+   "est_minutes": 40,
+   "slide_from": 28,
+   "slide_to": 31,
+   "body": "## Tujuan\n\n- Membedakan snapshot dan backup serta kapan memakai masing-masing.\n- Menjalankan backup dengan `vzdump` dan memilih mode stop, suspend, atau snapshot.\n- Menerapkan aturan 3-2-1 dan menyusun aturan retensi backup.\n- Mengenal Proxmox Backup Server dan kelebihannya.\n\n## Snapshot bukan backup\n\n**Snapshot** merekam keadaan disk VM (dan bila diminta, isi RAM-nya) pada satu titik waktu. Setelah snapshot dibuat, perubahan berikutnya dicatat terpisah, sehingga kamu bisa kembali ke titik itu kapan saja.\n\n```text\n# qm snapshot 100 sebelum-update\n# qm listsnapshot 100\n# qm rollback 100 sebelum-update\n# qm delsnapshot 100 sebelum-update\n```\n\nSnapshot sangat cepat dan cocok untuk momen berisiko pendek: sebelum `apt full-upgrade`, sebelum mengubah konfigurasi web server, atau sebelum siswa mencoba praktik yang bisa merusak sistem.\n\nTapi snapshot **bukan backup**, karena:\n\n- Snapshot tersimpan **di storage yang sama** dengan disk VM. Bila disk itu rusak atau pool hilang, snapshot ikut hilang.\n- Snapshot bergantung pada disk aslinya. Ia bukan salinan utuh yang bisa dibawa ke tempat lain.\n- Snapshot yang dibiarkan berminggu-minggu memakan ruang dan dapat memperlambat I/O.\n\nJadi aturannya: snapshot untuk **undo cepat**, backup untuk **memulihkan dari bencana**. Hapus snapshot setelah kamu yakin perubahan berjalan baik.\n\nSupaya snapshot bisa dibuat, storage-nya harus mendukung, misalnya LVM-thin, ZFS, Ceph, atau berkas qcow2. Cek kolom snapshot di tabel storage pada dokumentasi Proxmox sebelum memilih storage.\n\n## Backup dengan vzdump\n\nAlat backup bawaan Proxmox bernama **vzdump**. Ia membuat arsip utuh berisi konfigurasi dan seluruh disk VM atau CT, lalu menyimpannya ke storage yang mengizinkan konten `backup`.\n\n```text\n# vzdump 100 --storage nas01 --mode snapshot --compress zstd\n```\n\nOpsi `--compress zstd` memakai Zstandard, yang menurut dokumentasi Proxmox paling cepat di antara pilihan kompresinya (gzip, lzo, zstd).\n\n### Tiga mode backup\n\n| Mode | Cara kerja untuk VM | Henti layanan | Konsistensi |\n|---|---|---|---|\n| `stop` | VM dimatikan sebentar, backup dimulai, VM dinyalakan lagi | Singkat | Paling tinggi |\n| `suspend` | VM dijeda lalu memakai mekanisme snapshot | Ada jeda | Disediakan demi kompatibilitas |\n| `snapshot` | VM tetap berjalan selama backup | Paling kecil | Ada risiko kecil tidak konsisten |\n\nUntuk kebanyakan VM, mode **snapshot** dipakai sehari-hari karena layanan tetap berjalan. Agar data lebih konsisten, pasang **qemu-guest-agent** di guest: Proxmox akan meminta guest membekukan filesystem sejenak (fs-freeze) saat backup dimulai. Untuk database yang sangat kritis, tambahkan juga dump database dari dalam aplikasi.\n\nUntuk container, artinya sedikit berbeda: mode `stop` mematikan container selama backup berjalan (bisa lama), mode `suspend` memakai rsync ke lokasi sementara, dan mode `snapshot` memakai fitur snapshot storage di bawahnya.\n\n### Backup terjadwal\n\nKamu jarang menjalankan vzdump dengan tangan. Di *Datacenter* > *Backup*, buat **backup job**: pilih node, VM yang dicadangkan, storage tujuan, jadwal (misalnya setiap hari pukul 01.00), mode, dan alamat email untuk notifikasi. Proxmox akan menjalankan vzdump sesuai jadwal.\n\n### Memulihkan\n\nRestore dilakukan dari storage backup: pilih arsip, klik *Restore*, lalu tentukan VMID dan storage tujuan. Dari terminal, VM dipulihkan dengan `qmrestore` dan container dengan `pct restore`.\n\n## Aturan 3-2-1\n\nSatu backup belum cukup. Pegangan klasik para admin adalah aturan **3-2-1**:\n\n- **3** salinan data: data asli ditambah dua backup.\n- **2** media atau perangkat penyimpanan berbeda, misalnya disk host dan NAS.\n- **1** salinan disimpan di **luar lokasi** (offsite): gedung lain, kantor cabang, atau cloud.\n\nContoh penerapan di sekolah: VM berjalan di disk host (salinan 1), backup harian ke NAS di ruang server (salinan 2, media berbeda), dan backup mingguan disinkronkan ke server di gedung lain atau ke cloud (salinan 3, offsite). Kebakaran di ruang server tidak menghapus semuanya.\n\nSatu hal lagi yang sering dilupakan: **uji restore secara rutin**. Backup yang belum pernah diuji belum terbukti bisa dipakai.\n\n## Retensi: berapa lama backup disimpan\n\nBackup harian terus menumpuk. Proxmox memakai opsi **prune** untuk menentukan backup mana yang disimpan:\n\n```text\n# vzdump 100 --prune-backups keep-last=3,keep-daily=7,keep-weekly=4\n```\n\nOpsi yang tersedia: `keep-last`, `keep-hourly`, `keep-daily`, `keep-weekly`, `keep-monthly`, dan `keep-yearly`. Opsi diproses berurutan dari `keep-last` ke `keep-yearly`. Cara berpikirnya:\n\n1. `keep-last=3` menyimpan 3 backup terbaru, apa pun tanggalnya.\n2. `keep-daily=7` lalu melihat backup yang lebih lama. Untuk setiap hari, hanya backup **terakhir** di hari itu yang dipertahankan, sampai terkumpul 7 hari. Hari yang sudah terwakili oleh backup yang disimpan sebelumnya tidak dihitung lagi.\n3. Begitu seterusnya untuk mingguan, bulanan, dan tahunan.\n\nBackup yang tidak terpilih oleh opsi mana pun dihapus. Antarmuka Proxmox Backup Server bahkan menyediakan simulator prune untuk mencoba aturan ini.\n\n![Aturan 3-2-1 dan retensi](slide:30)\n\n## Proxmox Backup Server\n\n**Proxmox Backup Server (PBS)** adalah produk terpisah yang khusus untuk menyimpan backup Proxmox VE. Ia dipasang di mesin sendiri (sebaiknya bukan di host yang dicadangkan) dan diakses lewat antarmuka web di port **8007**. Kelebihannya dibanding menyimpan berkas vzdump di NAS:\n\n- **Deduplikasi**: data dipecah menjadi potongan (chunk), dan potongan yang sama hanya disimpan sekali, walaupun muncul di banyak backup atau banyak VM.\n- **Inkremental**: setelah backup pertama, hanya potongan yang berubah yang dikirim, sehingga backup harian jauh lebih cepat.\n- **Verifikasi** berkala untuk memastikan potongan tidak rusak.\n- **Enkripsi di sisi klien** dan **sinkronisasi** ke PBS lain di lokasi berbeda, yang memudahkan memenuhi aturan 3-2-1.\n\n## Kesalahan yang sering terjadi\n\n- **Menganggap snapshot sudah cukup.** Disk rusak, snapshot ikut hilang.\n- **Menyimpan backup di host yang sama.** Host terbakar atau dicuri, backup hilang bersamanya.\n- **Tidak pernah mencoba restore.** Arsip rusak atau kunci enkripsi hilang baru ketahuan saat darurat.\n- **Retensi tanpa batas.** Storage backup penuh dan backup malam berikutnya gagal.\n\n## Rangkuman\n\n- Snapshot adalah titik undo di storage yang sama, bukan backup.\n- vzdump membuat backup utuh; mode `snapshot` paling sering dipakai, `stop` paling konsisten.\n- Aturan 3-2-1: tiga salinan, dua media berbeda, satu di luar lokasi; uji restore secara rutin.\n- Retensi diatur dengan `keep-last`, `keep-daily`, dan seterusnya, diproses berurutan.\n- Proxmox Backup Server menambah deduplikasi, backup inkremental, verifikasi, dan sinkronisasi offsite.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Alasan snapshot bukan backup adalah",
+     "code": "",
+     "options": [
+      "Snapshot selalu dikompres",
+      "Snapshot tersimpan di storage yang sama dengan disk VM",
+      "Snapshot hanya bisa dibuat saat VM mati",
+      "Snapshot tidak bisa di-rollback"
+     ],
+     "answer": 1,
+     "explanation": "Disk atau pool rusak, snapshot ikut hilang."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mode vzdump yang memberi konsistensi paling tinggi dengan jeda singkat adalah",
+     "code": "",
+     "options": [
+      "snapshot",
+      "suspend",
+      "stop",
+      "inkremental"
+     ],
+     "answer": 2,
+     "explanation": "Mode stop mematikan VM sebentar demi konsistensi."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Aturan 3-2-1 mewajibkan satu salinan backup berada di luar lokasi.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Angka 1 berarti satu salinan offsite."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fitur Proxmox Backup Server yang menyimpan potongan data identik hanya sekali adalah",
+     "code": "",
+     "options": [
+      "Deduplikasi",
+      "Ballooning",
+      "Thin provisioning",
+      "Live migration"
+     ],
+     "answer": 0,
+     "explanation": "PBS memecah data menjadi chunk dan menyimpan chunk yang sama sekali saja."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Simulasi retensi keep-last dan keep-daily",
+     "prompt": "Backup ditulis sebagai string `\"YYYY-MM-DD HH:MM\"` dan daftar sudah terurut **dari yang terbaru**. Tulis `pangkas(backups, keep_last, keep_daily)` yang mengembalikan list backup yang **disimpan**, urutannya sama dengan masukan:\n\n1. `keep_last`: simpan `keep_last` backup teratas (terbaru).\n2. `keep_daily`: periksa sisa backup dari yang terbaru. Hari diambil dari 10 karakter pertama. Lewati backup bila harinya sudah terwakili oleh backup yang disimpan. Bila belum, simpan backup itu dan tandai harinya, sampai `keep_daily` hari baru terkumpul.\n\nIni penyederhanaan cara kerja prune di Proxmox.",
+     "starter": {
+      "code": "def pangkas(backups, keep_last, keep_daily):\n    # TODO\n    return []\n"
+     },
+     "solution": {
+      "code": "def pangkas(backups, keep_last, keep_daily):\n    simpan = set(backups[:keep_last])\n    hari_terwakili = {b[:10] for b in simpan}\n    harian = 0\n    for b in backups[keep_last:]:\n        if harian >= keep_daily:\n            break\n        hari = b[:10]\n        if hari in hari_terwakili:\n            continue\n        simpan.add(b)\n        hari_terwakili.add(hari)\n        harian += 1\n    return [b for b in backups if b in simpan]\n"
+     },
+     "setup": "DATA = [\n    '2026-11-10 21:00',\n    '2026-11-10 09:00',\n    '2026-11-09 21:00',\n    '2026-11-09 09:00',\n    '2026-11-08 21:00',\n    '2026-11-07 21:00',\n]\n",
+     "tests": [
+      {
+       "name": "keep_last saja",
+       "check": "pangkas(DATA, 2, 0) == ['2026-11-10 21:00', '2026-11-10 09:00']"
+      },
+      {
+       "name": "keep_daily saja ambil yang terakhir tiap hari",
+       "check": "pangkas(DATA, 0, 3) == ['2026-11-10 21:00', '2026-11-09 21:00', '2026-11-08 21:00']"
+      },
+      {
+       "name": "hari yang sudah terwakili dilewati",
+       "check": "pangkas(DATA, 2, 2) == ['2026-11-10 21:00', '2026-11-10 09:00', '2026-11-09 21:00', '2026-11-08 21:00']"
+      },
+      {
+       "name": "semua bila kuota besar",
+       "check": "len(pangkas(DATA, 1, 10)) == 4"
+      },
+      {
+       "name": "nol berarti tidak ada yang disimpan",
+       "check": "pangkas(DATA, 0, 0) == []"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "cluster-dan-ha",
+   "title": "Cluster, Quorum, Live Migration, dan HA",
+   "est_minutes": 40,
+   "slide_from": 32,
+   "slide_to": 34,
+   "body": "## Tujuan\n\n- Membangun cluster Proxmox VE dengan `pvecm` dan memahami peran corosync.\n- Menghitung quorum dan menjelaskan kenapa jumlah node ganjil lebih efisien.\n- Mengetahui kapan QDevice dipakai.\n- Memahami live migration dan high availability (HA) serta syarat kapasitasnya.\n\n## Cluster: banyak node, satu Datacenter\n\nSatu host adalah titik gagal tunggal. Bila kamu punya dua atau lebih server Proxmox, gabungkan mereka menjadi **cluster**. Hasilnya:\n\n- Semua node dikelola dari satu antarmuka web. Login ke node mana pun, kamu melihat seluruh Datacenter.\n- Konfigurasi di `/etc/pve` (VM, storage, pengguna, firewall) otomatis tersinkron ke semua node lewat **pmxcfs**, filesystem cluster Proxmox.\n- VM bisa dipindah antar node, dan dengan HA bisa dinyalakan ulang otomatis di node lain.\n\nKomunikasi antar node diurus oleh **corosync**. Corosync tidak butuh bandwidth besar, tetapi butuh **latensi rendah dan stabil**. Bila jaringan corosync tersendat karena berbagi kabel dengan lalu lintas backup yang berat, node bisa dianggap hilang. Karena itu dianjurkan memakai jaringan (atau minimal NIC) terpisah untuk corosync, dan sebaiknya ada jalur cadangan (redundant link).\n\nMembuat cluster:\n\n```text\n# pvecm create kampus        # di node pertama (pve1)\n# pvecm add 192.168.1.10     # di node baru (pve2), IP milik node yang sudah tergabung\n# pvecm status\n```\n\nBeberapa syarat sebelum bergabung: hostname dan IP semua node sudah final, jam tersinkron (NTP), dan node baru **belum berisi VM**, karena konfigurasinya akan digantikan konfigurasi cluster. Setelah tergabung, mengganti nama atau IP node menjadi pekerjaan yang rumit, jadi rencanakan dari awal.\n\n## Quorum\n\nBayangkan cluster 4 node terbelah dua karena kabel switch putus: pve1 dan pve2 di satu sisi, pve3 dan pve4 di sisi lain. Kedua sisi masih menyala dan masing-masing mengira sisi lain mati. Bila keduanya boleh mengubah konfigurasi atau menyalakan VM yang sama, VM bisa berjalan dua kali dan menulis disk bersama secara bersamaan. Data rusak. Kondisi ini disebut **split-brain**.\n\nPencegahnya adalah **quorum**: hanya kelompok yang memegang **mayoritas suara**, yaitu **lebih dari separuh** total suara, yang boleh bekerja penuh. Tiap node punya 1 suara secara bawaan.\n\n```text\nmayoritas = floor(total suara / 2) + 1\n```\n\nNode yang kehilangan quorum tidak mati. VM yang sudah berjalan tetap berjalan, tetapi `/etc/pve` menjadi **read-only**: kamu tidak bisa menyalakan, membuat, atau mengubah VM dari node itu.\n\n## Kenapa jumlah node ganjil?\n\nMari hitung berapa node yang boleh mati sambil tetap memegang quorum:\n\n| Node | Mayoritas | Boleh mati |\n|---|---|---|\n| 2 | 2 | 0 |\n| 3 | 2 | 1 |\n| 4 | 3 | 1 |\n| 5 | 3 | 2 |\n| 6 | 4 | 2 |\n\n![Quorum dan jumlah node](slide:33)\n\nPerhatikan: 4 node tidak lebih tahan gagal daripada 3 node, dan 6 node tidak lebih tahan daripada 5. Node keempat menambah kapasitas, tetapi tidak menambah toleransi gagal. Itulah alasan cluster sering dibangun dengan jumlah node **ganjil**.\n\nKasus paling rawan adalah **2 node**: mayoritas dari 2 suara adalah 2, jadi satu node mati membuat node yang tersisa kehilangan quorum. Dua node tanpa tambahan apa pun tidak memberi ketersediaan tinggi.\n\n## QDevice: suara tambahan\n\n**QDevice** (Corosync Quorum Device) adalah layanan kecil di mesin luar cluster, misalnya mini PC, Raspberry Pi, atau VM di host lain, yang memberi **suara tambahan**. Dengan 2 node + QDevice, total suara menjadi 3, mayoritasnya 2, sehingga satu node boleh mati.\n\n```text\n# pvecm qdevice setup 192.168.1.5\n```\n\nDokumentasi Proxmox mendukung QDevice untuk cluster dengan jumlah node **genap** dan menganjurkannya untuk cluster 2 node. Untuk jumlah node **ganjil**, QDevice **tidak dianjurkan**, karena di sana QDevice memegang banyak suara sekaligus sehingga justru menjadi titik gagal tunggal yang baru.\n\n## Live migration\n\n**Migrasi** memindahkan VM dari satu node ke node lain. **Live migration** (migrasi online) melakukannya saat VM menyala: isi RAM disalin bertahap ke node tujuan, lalu VM dialihkan dengan jeda yang sangat singkat. Pengguna biasanya tidak merasakan apa-apa.\n\n```text\n# qm migrate 100 pve2 --online\n```\n\nMigrasi paling mulus bila disk VM berada di **storage bersama** (NFS, iSCSI, Ceph), karena hanya RAM yang perlu disalin. Bila disk ada di storage lokal, seluruh isi disk juga harus disalin lewat jaringan, sehingga jauh lebih lama. Replikasi ZFS antar node bisa memangkas waktu itu. Kegunaan sehari-hari live migration: mengosongkan node sebelum update kernel atau ganti komponen, lalu memindahkan VM kembali.\n\nContainer tidak bisa dipindah secara live. Container dipindah dengan mode restart: dimatikan, dipindah, lalu dinyalakan di node tujuan.\n\n## High availability (HA)\n\nLive migration butuh node asal yang masih hidup. Bila node **mati mendadak**, yang bekerja adalah **HA**. VM yang didaftarkan ke HA manager akan dinyalakan ulang di node lain:\n\n```text\n# ha-manager add vm:100\n```\n\nIni bukan migrasi tanpa jeda: VM mengalami restart, mirip komputer yang dinyalakan ulang. Proxmox juga memastikan node yang bermasalah benar-benar berhenti (self-fencing lewat watchdog) sebelum VM-nya dinyalakan di tempat lain, untuk mencegah VM berjalan dua kali.\n\nSyarat HA:\n\n- **Minimal 3 node** (atau 2 node + QDevice) agar quorum andal.\n- **Storage bersama atau replikasi**, supaya node lain punya disk VM tersebut.\n- **Kapasitas cadangan**: bila satu node mati, node yang tersisa harus muat menampung semua VM HA. Perencanaan ini sering disebut **N+1**.\n\nContoh N+1: tiga node masing-masing 64 GB RAM, total 192 GB. Bila satu node mati tersisa 128 GB. Jadi total RAM VM yang dilindungi HA sebaiknya tidak lebih dari sekitar 128 GB dikurangi kebutuhan host.\n\n## Rangkuman\n\n- Cluster menyatukan node dalam satu Datacenter; corosync butuh latensi rendah dan sebaiknya jaringan terpisah.\n- Quorum = lebih dari separuh suara; tanpa quorum, konfigurasi cluster menjadi read-only.\n- Jumlah node ganjil efisien: 3 dan 4 node sama-sama hanya tahan 1 node mati.\n- QDevice memberi suara tambahan untuk cluster genap, terutama 2 node; tidak dianjurkan untuk cluster ganjil.\n- Live migration memindahkan VM yang menyala; HA menyalakan ulang VM saat node mati dan butuh kapasitas N+1.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cluster 5 node. Berapa node boleh mati sambil tetap quorum?",
+     "code": "",
+     "options": [
+      "1",
+      "3",
+      "2",
+      "4 node"
+     ],
+     "answer": 2,
+     "explanation": "Mayoritas 3, jadi 2 boleh mati."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tanpa quorum, node Proxmox akan",
+     "code": "",
+     "options": [
+      "Membuat /etc/pve read-only",
+      "Mematikan semua VM seketika",
+      "Menghapus konfigurasi cluster",
+      "Membuat cluster baru sendiri"
+     ],
+     "answer": 0,
+     "explanation": "VM tetap berjalan, tetapi konfigurasi tidak bisa diubah."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Dokumentasi Proxmox menganjurkan QDevice untuk cluster dengan jumlah node ganjil.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "QDevice dianjurkan untuk node genap, tidak dianjurkan untuk ganjil."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perintah live migration VM 100 ke node pve2 adalah",
+     "code": "",
+     "options": [
+      "qm move 100 pve2",
+      "pvecm migrate 100 pve2 --live",
+      "vzdump 100 --target pve2",
+      "qm migrate 100 pve2 --online"
+     ],
+     "answer": 3,
+     "explanation": "qm migrate dengan --online untuk VM yang menyala."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Kalkulator quorum cluster",
+     "prompt": "Tulis tiga fungsi:\n\n- `mayoritas(totalSuara)`: suara minimum untuk quorum, yaitu `floor(total / 2) + 1`.\n- `punyaQuorum(totalSuara, suaraHidup)`: `true` bila suara yang hidup mencapai mayoritas.\n- `bolehMati(jumlahNode, qdevice)`: berapa node yang boleh mati sambil tetap quorum. Tiap node 1 suara. Bila `qdevice` bernilai `true`, tambahkan **1 suara** (anggap QDevice tetap hidup dan hanya dipakai di cluster genap).\n\nContoh: `bolehMati(4, false)` menghasilkan `1`, `bolehMati(2, true)` menghasilkan `1`.",
+     "starter": {
+      "code": "function mayoritas(totalSuara) {\n  return 0;\n}\n\nfunction punyaQuorum(totalSuara, suaraHidup) {\n  return false;\n}\n\nfunction bolehMati(jumlahNode, qdevice) {\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "function mayoritas(totalSuara) {\n  return Math.floor(totalSuara / 2) + 1;\n}\n\nfunction punyaQuorum(totalSuara, suaraHidup) {\n  return suaraHidup >= mayoritas(totalSuara);\n}\n\nfunction bolehMati(jumlahNode, qdevice) {\n  const total = jumlahNode + (qdevice ? 1 : 0);\n  return Math.max(0, total - mayoritas(total));\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "mayoritas 2, 3, 4, 5",
+       "check": "[2, 3, 4, 5].map(mayoritas).join() === \"2,2,3,3\""
+      },
+      {
+       "name": "3 dari 5 suara masih quorum",
+       "check": "punyaQuorum(5, 3) === true && punyaQuorum(4, 2) === false"
+      },
+      {
+       "name": "2 node tanpa QDevice tidak tahan gagal",
+       "check": "bolehMati(2, false) === 0"
+      },
+      {
+       "name": "3 dan 4 node sama-sama tahan 1",
+       "check": "bolehMati(3, false) === 1 && bolehMati(4, false) === 1"
+      },
+      {
+       "name": "2 node + QDevice tahan 1 node mati",
+       "check": "bolehMati(2, true) === 1"
+      },
+      {
+       "name": "5 node tahan 2",
+       "check": "bolehMati(5, false) === 2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "keamanan-dan-pemantauan",
+   "title": "Keamanan dan Pemantauan Host",
+   "est_minutes": 30,
+   "slide_from": 35,
+   "slide_to": 36,
+   "body": "## Tujuan\n\n- Mengamankan akses ke host Proxmox: jaringan manajemen, akun, 2FA, dan hak akses.\n- Mengaktifkan firewall Proxmox di tingkat Datacenter, node, dan VM.\n- Memantau kesehatan host: CPU, RAM, I/O delay, disk, dan storage.\n- Menyiapkan notifikasi dan kebiasaan rutin pemeliharaan.\n\n## Kenapa host virtualisasi harus dijaga ekstra\n\nSiapa pun yang menguasai host Proxmox menguasai **semua** VM di atasnya. Ia bisa mematikan server, menyalin disk, membuka konsol, bahkan menghapus backup. Satu kata sandi root yang bocor setara dengan kehilangan seluruh ruang server. Karena itu keamanan host diprioritaskan di atas keamanan VM satu per satu.\n\n## Batasi siapa yang bisa menjangkau host\n\n**Antarmuka web 8006 dan SSH jangan dibuka ke internet.** Taruh IP manajemen host di jaringan atau VLAN manajemen yang hanya bisa dijangkau admin. Bila perlu mengelola dari luar, masuk dulu lewat VPN (misalnya WireGuard), baru membuka antarmuka web.\n\nAturan sederhana untuk lab sekolah:\n\n```text\nVLAN 99  manajemen   : IP host Proxmox, switch, AP     -> hanya PC admin\nVLAN 20  server      : VM layanan                      -> bisa diakses staf\nVLAN 30  lab siswa   : VM praktik                      -> terpisah dari server\n```\n\n## Akun, 2FA, dan hak akses\n\nJangan semua orang login sebagai `root`. Proxmox punya sistem pengguna sendiri:\n\n- **Realm**: `pam` (akun Linux di host) dan `pve` (akun yang hanya ada di Proxmox). Untuk guru atau asisten lab, buat akun realm `pve`.\n- **Grup dan role**: berikan hak lewat role bawaan seperti `PVEVMUser` (memakai VM: konsol, nyala, matikan) atau `PVEAuditor` (hanya melihat), bukan `Administrator`.\n- **Path**: hak bisa dibatasi ke objek tertentu, misalnya hanya `/vms/300` untuk satu VM, atau ke sebuah **pool** berisi VM satu kelas.\n- **2FA**: aktifkan TOTP (aplikasi authenticator) atau kunci keamanan WebAuthn untuk akun admin.\n- **API token**: untuk skrip otomasi, buat token dengan hak terbatas daripada menyimpan kata sandi root di skrip.\n\nPrinsipnya adalah **least privilege**: setiap orang dan skrip hanya mendapat hak minimum yang dibutuhkannya.\n\nUntuk SSH ke host, pakai **kunci SSH** dan simpan kata sandi root di tempat aman. Ingat, di cluster Proxmox node-node saling memakai SSH, jadi jangan asal mematikan login root lewat kunci di `/root/.ssh` tanpa memahami dampaknya.\n\n## Firewall Proxmox\n\nProxmox punya firewall bawaan berbasis aturan yang bisa dipasang di tiga tingkat:\n\n1. **Datacenter**: aturan yang berlaku untuk seluruh cluster, termasuk tombol utama untuk mengaktifkan firewall.\n2. **Node**: aturan untuk lalu lintas yang menuju host itu sendiri.\n3. **VM/CT**: aturan per NIC VM, berlaku walaupun VM-nya ada di bridge yang sama dengan VM lain.\n\nFirewall Datacenter **mati secara bawaan**. Sebelum mengaktifkannya, pastikan ada aturan yang mengizinkan akses manajemenmu. Proxmox menyertakan aturan bawaan agar port 8006 dan 22 tetap bisa dijangkau dari jaringan lokal host, tapi jauh lebih aman bila kamu menulis aturan eksplisit, misalnya izinkan TCP 8006 dan 22 hanya dari subnet admin. Proxmox juga menyediakan **IPSet** dan **alias** agar daftar alamat mudah dikelola.\n\nTambahan untuk tiap VM: aktifkan opsi *firewall* pada NIC-nya, lalu buat aturan seperti di router. Server web cukup membuka 80 dan 443, server database hanya menerima koneksi dari server aplikasi.\n\n## Update rutin\n\nHost yang tidak pernah diupdate mengumpulkan celah keamanan. Jadwalkan pemeliharaan:\n\n```text\n# apt update\n# apt full-upgrade\n```\n\nGunakan live migration untuk mengosongkan node sebelum reboot karena kernel baru, lalu ulangi node berikutnya. Dengan cara bergilir, layanan tetap berjalan.\n\n## Memantau host\n\nPemantauan yang baik memberi tanda bahaya sebelum pengguna mengeluh.\n\n![Pemantauan host](slide:36)\n\n### Grafik bawaan\n\nDi *Summary* setiap node dan VM ada grafik **CPU**, **RAM**, **jaringan**, dan **I/O delay**. Perhatikan I/O delay: persentase waktu CPU menunggu disk. Bila angkanya tinggi terus-menerus, storage-mu kewalahan, dan menambah vCPU tidak akan membantu.\n\n### Kesehatan disk dan storage\n\n```text\n# pvesm status                 # pemakaian setiap storage\n# zpool status -x              # \"all pools are healthy\" bila ZFS sehat\n# smartctl -H /dev/sda         # hasil tes kesehatan SMART\n# lvs                          # pemakaian thin pool (kolom Data%)\n```\n\nProxmox juga menjalankan `smartd` dan menampilkan status SMART di node > *Disks*. Disk dengan sektor rusak yang terus bertambah harus segera diganti, sebelum pool kehilangan redundansinya.\n\n### Log\n\n```text\n# journalctl -u pve-cluster --since today\n# journalctl -u pveproxy -n 50\n```\n\nLog tugas di bagian bawah antarmuka web juga mencatat setiap aksi, termasuk siapa yang menjalankannya.\n\n### Notifikasi dan metrik jangka panjang\n\n- Atur **notifikasi email** (Datacenter > *Notifications*) agar kamu tahu bila backup gagal, disk bermasalah, atau ada update.\n- Untuk dasbor jangka panjang, kirim metrik lewat **Metric Server** ke **InfluxDB** atau **Graphite**, lalu tampilkan di Grafana.\n\n### Daftar periksa mingguan\n\n| Hal | Tanda bahaya |\n|---|---|\n| Backup job | Ada yang gagal |\n| Pemakaian storage | Di atas 80% |\n| RAM host | Swap terpakai terus |\n| I/O delay | Tinggi berjam-jam |\n| SMART / zpool | Error atau DEGRADED |\n| Update | Paket keamanan belum dipasang |\n\n## Kesalahan yang sering terjadi\n\n- **Meneruskan port 8006 dari router ke internet** agar bisa mengelola dari rumah. Pakai VPN.\n- **Berbagi satu akun root** untuk semua guru. Tidak ada jejak siapa melakukan apa.\n- **Mengaktifkan firewall tanpa aturan akses manajemen** dari subnet admin, lalu terkunci di luar.\n- **Hanya melihat grafik saat ada keluhan.** Pantauan berguna bila dicek rutin.\n\n## Rangkuman\n\n- Menguasai host berarti menguasai semua VM; jaga host lebih ketat dari VM.\n- Jangan buka 8006 dan SSH ke internet; pakai VLAN manajemen dan VPN.\n- Buat akun per orang, berikan role minimum, aktifkan 2FA, pakai API token untuk skrip.\n- Aktifkan firewall Proxmox dengan aturan akses manajemen yang eksplisit.\n- Pantau CPU, RAM, I/O delay, storage, SMART, dan backup; pasang notifikasi email.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara paling aman mengelola Proxmox dari luar sekolah adalah",
+     "code": "",
+     "options": [
+      "Meneruskan port 8006 di router",
+      "Masuk lewat VPN lalu membuka antarmuka web",
+      "Mengganti port 8006 ke 443",
+      "Mematikan firewall saat akses"
+     ],
+     "answer": 1,
+     "explanation": "Antarmuka manajemen tidak boleh terbuka ke internet."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Role bawaan Proxmox yang hanya bisa melihat tanpa mengubah adalah",
+     "code": "",
+     "options": [
+      "PVEVMUser",
+      "PVEAuditor",
+      "Administrator",
+      "PVEAdmin"
+     ],
+     "answer": 1,
+     "explanation": "PVEAuditor memberi hak baca saja."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Firewall Proxmox di tingkat Datacenter aktif secara bawaan setelah instalasi.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Firewall Datacenter mati secara bawaan dan harus diaktifkan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Grafik I/O delay yang tinggi terus-menerus menandakan",
+     "code": "",
+     "options": [
+      "CPU kekurangan vCPU",
+      "Jaringan corosync putus berulang kali",
+      "RAM terlalu banyak",
+      "Storage kewalahan melayani baca tulis"
+     ],
+     "answer": 3,
+     "explanation": "I/O delay adalah waktu CPU menunggu disk."
+    }
+   ],
+   "exercises": []
+  }
+ ]
+}
