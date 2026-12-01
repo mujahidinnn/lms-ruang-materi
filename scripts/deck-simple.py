@@ -2011,9 +2011,489 @@ class Tarball(St):
         text(s, x + 1.65, y, w - 1.9, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
+def arc(s, cx, cy, r, a0, a1, color, w=3, n=24):  # degrees, 90 = straight up
+    pts = [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)), cy - r * math.sin(math.radians(a0 + (a1 - a0) * k / n))) for k in range(n + 1)]
+    return pline(s, pts, color, w)
+
+
+def pline(s, pts, color, w=3):  # poly without the theme drop shadow
+    r = poly(s, pts, color, w); r.shadow.inherit = False
+    return r
+
+
+def fit(t, big, small): return big if len(t) <= 32 else small  # cover title: long ones drop a size
+
+
+def wave(s, x, y, w, amp, cycles, color, lw=2, n=80, env=False):  # sine; env=True swells like a voice
+    pts = []
+    for k in range(n + 1):
+        t = k / n
+        a = amp * (math.sin(math.pi * t) * (0.4 + 0.6 * abs(math.sin(7 * t))) if env else 1)
+        pts.append((x + w * t, y + a * math.sin(2 * math.pi * cycles * t)))
+    return pline(s, pts, color, lw)
+
+
+def kick(sl): return sl.get("kicker", spec.get("kicker", "KELAS"))
+
+
+# ---------- 41. Perakitan komputer: PCB, solder pads, RAM slots, screws ----------
+class Pcb(St):
+    head = "Nimbus Sans Narrow"; body = "Carlito"; tsize = 32; size = 20
+    pad, gap = 0.05, 0.6
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+
+    def solder(self, s, cx, cy, r=0.12):
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, T.accent)
+        oval(s, cx - r * 0.4, cy - r * 0.4, r * 0.8, r * 0.8, T.ink)
+
+    def screw(self, s, cx, cy, r=0.2):
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, C("C7CDD3"), line=C("8B949E"), lw=1)
+        pline(s, [(cx - r * 0.55, cy), (cx + r * 0.55, cy)], C("4B5563"), 2)
+        pline(s, [(cx, cy - r * 0.55), (cx, cy + r * 0.55)], C("4B5563"), 2)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for y0, y1, x1 in ((1.3, 0.7, 6.9), (6.0, 6.6, 6.2), (6.3, 7.0, 4.6)):  # traces running off the board
+            pline(s, [(8.0, y0), (7.6, y0), (7.6 - abs(y1 - y0), y1), (x1, y1)], T.mid, 2.5)
+            self.solder(s, x1, y1, 0.1)
+        rrect(s, 8.0, 0.8, 4.7, 5.9, T.deep, line=T.mid, lw=2, adj=0.03)
+        rect(s, 8.6, 1.5, 1.9, 1.9, T.ink, line=T.accent, lw=2)            # CPU socket
+        for i in range(5):
+            for j in range(5): oval(s, 8.83 + j * 0.31, 1.73 + i * 0.31, 0.12, 0.12, T.mid)
+        text(s, 8.6, 3.45, 1.9, 0.3, "CPU1", 11, True, T.amber, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        for k in range(4):                                               # RAM slots, two populated
+            x = 11.0 + k * 0.36
+            rect(s, x, 1.3, 0.2, 3.3, T.ink, line=T.accent, lw=1.25)
+            if k < 2:
+                rect(s, x + 0.03, 1.45, 0.14, 3.0, C("1F7A4D"))
+                for m in range(5): rect(s, x + 0.05, 1.6 + m * 0.55, 0.1, 0.35, C("111111"))
+        text(s, 10.85, 4.65, 1.6, 0.3, "DIMM A1-B2", 10, True, T.amber, gap=0, font=MONO)
+        for k in range(3): rect(s, 8.6 + k * 0.75, 4.3, 0.55, 1.3, T.ink, line=T.mid, lw=1)  # SATA/PCIe headers
+        pline(s, [(9.55, 3.4), (9.55, 3.9), (11.1, 3.9), (11.1, 4.6)], T.accent, 1.5)
+        for cx, cy in ((8.3, 1.1), (12.4, 1.1), (8.3, 6.4), (12.4, 6.4)): self.screw(s, cx, cy)
+        text(s, 0.9, 0.9, 6.6, 0.4, "POST ... OK  ·  BEEP x1", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.6, 2.9, sl["title"], fit(sl["title"], 54, 44), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.4, 1.3, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+        text(s, 9.6, 5.85, 3, 0.3, "RM-TKJ  REV 1.0", 11, True, T.amber, gap=0, font=MONO)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"J{n}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.72, 11.2, sl["title"])
+        self.screw(s, 12.55, 0.55, 0.17)
+        pline(s, [(0.6, 1.84), (11.6, 1.84), (11.9, 1.58), (12.7, 1.58)], T.mid, 2)
+        self.solder(s, 12.7, 1.58, 0.08)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"REV {n}/{N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): self.solder(s, x + 0.12, cy, 0.12)
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.015, T.deep)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.44
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):  # IC package: black body, gold pins top and bottom
+        x, y, w, h = box
+        k = int((w - 0.4) / 0.32)
+        for m in range(k):
+            px = x + 0.25 + m * 0.32
+            rect(s, px, y, 0.14, 0.12, T.accent); rect(s, px, y + h - 0.12, 0.14, 0.12, T.accent)
+        rect(s, x, y + 0.12, w, h - 0.24, C("121815"), line=T.mid, lw=1)
+        oval(s, x + 0.15, y + 0.27, 0.14, 0.14, T.deep)
+        text(s, x + w - 1.3, y + 0.2, 1.1, 0.3, "U1", 10, True, T.amber, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+        lines = code.splitlines()
+        sz = 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+        text(s, x + 0.35, y + 0.5, w - 0.7, h - 0.7, lines, sz, color=C("E6F4EA"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.deep, line=T.accent, lw=1.25)
+        text(s, x + 0.25, y, 0.9, h, "NOTE", 12, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, x + 1.15, y, w - 1.4, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 42. Routing & switching: switch front panel, VLAN-coloured ports ----------
+class Switchport(St):
+    head = "Nimbus Sans"; body = "Nimbus Sans"; tsize = 29; size = 18
+    pad, gap = 0.22, 0.75
+    VLAN = tuple(C(h) for h in ("DC2626", "2563EB", "16A34A", "D97706", "9333EA"))
+
+    @property
+    def bg(self): return mix(WHITE, T.ink, 0.035)
+
+    def port(self, s, x, y, led, w=0.34, dark=True):
+        rect(s, x, y + 0.08, w, w * 0.8, BLACK if dark else WHITE, line=C("6B7280"), lw=1)
+        rect(s, x + w * 0.3, y + 0.08 + w * 0.8, w * 0.4, 0.07, BLACK if dark else WHITE, line=C("6B7280"), lw=1)
+        rect(s, x, y, w * 0.35, 0.05, led)
+
+    def router(self, s, cx, cy, label, r=0.42):
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, T.accent, line=WHITE, lw=2)
+        text(s, cx - r, cy - r, 2 * r, 2 * r, label, 13 if r > 0.3 else 9, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.bg)
+        pts = ((8.9, 1.3, "R1"), (11.9, 1.3, "R2"), (10.4, 3.3, "R3"))
+        for (ax, ay, _), (bx, by, _) in ((pts[0], pts[1]), (pts[1], pts[2]), (pts[2], pts[0])):
+            pline(s, [(ax, ay), (bx, by)], T.mid, 3)
+        pline(s, [(8.9, 1.3), (10.4, 3.3)], self.VLAN[3], 5)                 # the chosen route
+        for cx, cy, lb in pts: self.router(s, cx, cy, lb)
+        text(s, 9.5, 0.75, 2.4, 0.3, "OSPF cost 10", 11, color=T.grey, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        rect(s, 0, 4.95, W, 1.55, T.ink)                                        # 1U switch panel
+        text(s, 0.6, 5.1, 3, 0.3, "SW-CORE-01", 12, True, SLATE, gap=0, font=MONO)
+        for k in range(24):
+            row, col = divmod(k, 12)
+            self.port(s, 3.0 + col * 0.62 + (col // 6) * 0.3, 5.18 + row * 0.62, self.VLAN[(col // 3) % 5])
+        for k in range(4): self.port(s, 11.6 + (k % 2) * 0.6, 5.18 + (k // 2) * 0.62, T.accent)
+        text(s, 0.6, 5.5, 2.2, 0.9, ["VLAN 10  20", "VLAN 30  40"], 10, color=SLATE, gap=2, font=MONO)
+        text(s, 0.9, 0.7, 7, 0.4, "Switch(config)# vlan 10", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.25, 7.2, 2.3, sl["title"], fit(sl["title"], 46, 40), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 3.65, 6.8, 1.2, spec.get("subtitle", ""), 16, color=T.grey, gap=0, font=self.body)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 0.22, T.ink)
+        for k in range(5): rect(s, 0.6 + k * 0.5, 0.07, 0.3, 0.08, self.VLAN[k])
+        text(s, 0.6, 0.38, 9, 0.35, f"Gi0/{n}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        pline(s, [(11.55, 0.75), (12.45, 0.75)], T.mid, 2.5)
+        self.router(s, 11.55, 0.75, "R1", 0.24); self.router(s, 12.45, 0.75, "R2", 0.24)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"port {n}/{N}  up", 10, True, self.VLAN[2], gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def rowbg(self, s, x, y, w, h, i):
+        rect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, lw=1)
+        rect(s, x, y + 0.06, 0.07, h - 0.12, self.VLAN[i % 5])
+
+    def mark(self, s, x, cy, i): self.port(s, x, cy - 0.2, self.VLAN[i % 5], 0.36, dark=False)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.48
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        rect(s, x, y, w, 0.42, T.deep)
+        text(s, x + 0.3, y, w - 0.6, 0.42, "SW-CORE-01#  show running-config", 11, color=SLATE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        lines = code.splitlines()
+        sz = 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=C("E5E7EB"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light)
+        for k in range(5): rect(s, x, y + k * h / 5, 0.1, h / 5, self.VLAN[k])
+        text(s, x + 0.35, y, w - 0.6, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 43. Jaringan nirkabel: radio arcs, signal bars ----------
+class Radio(St):
+    head = "Linux Biolinum O"; body = "Carlito"; tsize = 32; size = 20
+    pad, gap = 0.0, 0.7
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+
+    def bars(self, s, x, y, k, bw=0.16, hmax=0.6):  # 4 bars on baseline y, k lit
+        for m in range(4):
+            bh = hmax * (m + 1) / 4
+            rect(s, x + m * (bw + 0.07), y - bh, bw, bh, T.accent if m < k else T.deep)
+
+    def wifi(self, s, cx, cy, r, w):
+        for m, rr in enumerate((r, r * 0.66, r * 0.33)):
+            arc(s, cx, cy, rr, 45, 135, T.accent if m != 1 else T.amber, w)
+        d = r * 0.14
+        oval(s, cx - d, cy - d, 2 * d, 2 * d, T.accent)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for r in (4.6, 3.9):
+            arc(s, 10.6, 5.6, r, 35, 145, T.deep, 2)
+        self.wifi(s, 10.6, 5.2, 2.8, 14)
+        text(s, 8.6, 5.75, 4, 0.3, "-42 dBm  ·  ch 36  ·  80 MHz", 12, color=SLATE, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        self.bars(s, 0.9, 1.25, 3)
+        text(s, 2.0, 0.75, 6, 0.5, "SSID: RuangMateri-5G  ·  WPA3", 15, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 6.9, 2.9, sl["title"], fit(sl["title"], 54, 42), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.6, 6.6, 1.3, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"{kick(sl).upper()}  ·  ch {n}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.8, sl["title"], color=WHITE)
+        self.wifi(s, 12.25, 1.2, 0.75, 4)
+        rect(s, 0.6, 1.87, 12.1, 0.015, T.deep)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0)
+        self.bars(s, 11.6, 7.25, 1 + (n - 1) % 4, 0.08, 0.22)
+        text(s, 12.0, 7.03, 0.7, 0.25, f"{n}/{N}", 10, color=SLATE, gap=0, align=PP_ALIGN.RIGHT)
+
+    def mark(self, s, x, cy, i):
+        arc(s, x + 0.2, cy + 0.12, 0.3, 50, 130, T.accent, 3); arc(s, x + 0.2, cy + 0.12, 0.17, 50, 130, T.amber, 3)
+        oval(s, x + 0.155, cy + 0.075, 0.09, 0.09, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.deep)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.44
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, mix(T.ink, BLACK, 0.4), line=T.deep, adj=0.04)
+        text(s, x + w - 2.3, y + 0.12, 2.0, 0.3, "wlan0", 10, color=SLATE, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+        lines = code.splitlines()
+        sz = 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+        text(s, x + 0.3, y + 0.4, w - 0.6, h - 0.5, lines, sz, color=C("FFE4DC"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.accent, adj=0.5)
+        text(s, x + 0.4, y, w - 0.8, h, note, 14, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 44. Fiber optik: glowing strands, splitter, SC connectors ----------
+class Fiber(St):
+    head = "Liberation Sans Narrow"; body = "Liberation Sans"; tsize = 32; size = 19
+    pad, gap = 0.0, 0.6
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+
+    def glow(self, s, pts, w=2.5):
+        pline(s, pts, T.deep, w * 4); pline(s, pts, T.mid, w * 2); pline(s, pts, T.accent, w)
+
+    def sc(self, s, x, y, d=0.3):
+        rect(s, x, y, d, d, T.ink, line=T.accent, lw=2)
+        rect(s, x + d * 0.3, y + d * 0.3, d * 0.4, d * 0.4, T.accent)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.glow(s, [(7.7, 3.6), (9.0, 3.6)], 3)
+        rrect(s, 9.0, 3.05, 1.1, 1.1, T.deep, line=T.accent, lw=2, adj=0.15)
+        text(s, 9.0, 3.05, 1.1, 1.1, "1:8", 16, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        for k in range(8):
+            ty = 0.9 + k * 0.78
+            self.glow(s, [(10.1, 3.6), (10.7, 3.6 + (ty - 3.6) * 0.35), (11.6, ty + 0.15), (12.2, ty + 0.15)], 1.5)
+            self.sc(s, 12.2, ty, 0.3)
+        text(s, 7.7, 3.85, 1.3, 0.3, "OLT", 11, True, T.amber, gap=0, font=MONO)
+        wave(s, 0, 6.75, W, 0.08, 9, T.deep, 6); wave(s, 0, 6.75, W, 0.08, 9, T.accent, 1.5)
+        text(s, 0.9, 0.9, 6.6, 0.4, "λ 1310 nm  /  1490 nm", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.6, 2.9, sl["title"], fit(sl["title"], 56, 48), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.4, 1.3, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        text(s, 0.9, 6.0, 7, 0.35, "OLT → ODC → ODP → ONT", 14, True, T.amber, gap=0, font=MONO)
+
+    def chrome(self, s, n, sl):
+        self.glow(s, [(0, 0.16), (W, 0.16)], 1.2)
+        text(s, 0.6, 0.42, 9, 0.35, f"core {n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.8, 10.8, sl["title"], color=WHITE)
+        self.glow(s, [(11.4, 1.1), (11.8, 1.1)], 1.2)
+        rect(s, 11.8, 0.92, 0.36, 0.36, T.deep, line=T.accent, lw=1.5)
+        for dy in (-0.32, 0, 0.32):
+            self.glow(s, [(12.16, 1.1), (12.55, 1.1 + dy)], 1)
+        return (0.6, 1.97, 12.1, 4.83)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=SLATE, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"-{18 + n % 7}.{n % 10} dBm  ·  {n}/{N}", 10, color=T.amber, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i): self.sc(s, x + 0.02, cy - 0.14, 0.28)
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.deep)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.47
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, mix(T.ink, BLACK, 0.4), line=T.mid, lw=1.25, adj=0.04)
+        lines = code.splitlines()
+        sz = 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+        text(s, x + 0.3, y + 0.25, w - 0.6, h - 0.4, lines, sz, color=C("CFFAFE"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.deep, line=T.accent, lw=1.25, adj=0.12)
+        text(s, x + 0.3, y, w - 0.6, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 45. Virtualisasi: host -> hypervisor -> VM stack, rack strip ----------
+class Hypervisor(St):
+    head = "Carlito"; body = "Carlito"; tsize = 32; size = 20
+    pad, gap = 0.25, 0.65
+
+    @property
+    def bg(self): return mix(WHITE, T.ink, 0.03)
+
+    def vm(self, s, x, y, w, h, label, app, size=12):
+        rrect(s, x, y, w, h, WHITE, line=T.accent, lw=1.5, adj=0.08)
+        rect(s, x + 0.08, y + 0.08, w - 0.16, h * 0.42, T.light)
+        text(s, x + 0.08, y + 0.08, w - 0.16, h * 0.42, app, size, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.body)
+        text(s, x, y + h * 0.5, w, h * 0.45, label, size - 1, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def rack(self, s, x, y, h):
+        rect(s, x, y, 0.3, h, T.ink)
+        k = 0
+        while 0.25 + k * 0.45 < h - 0.2:
+            rect(s, x + 0.05, y + 0.15 + k * 0.45, 0.2, 0.36, T.deep)
+            oval(s, x + 0.1, y + 0.21 + k * 0.45, 0.07, 0.07, T.amber if k % 3 else C("22C55E"))
+            k += 1
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.bg)
+        self.rack(s, 0, 0, H)
+        rrect(s, 8.1, 0.9, 4.7, 5.6, WHITE, line=T.ink, lw=2.5, adj=0.04)
+        text(s, 8.3, 1.0, 4.3, 0.35, "host-01  ·  64 GB  ·  16 vCPU", 11, color=T.grey, gap=0, font=MONO)
+        for k, (lb, app) in enumerate((("VM-01", "web"), ("VM-02", "db"), ("VM-03", "dns"))):
+            self.vm(s, 8.35 + k * 1.45, 1.5, 1.3, 2.4, lb, app, 13)
+        rect(s, 8.35, 4.15, 4.2, 0.85, T.accent)
+        text(s, 8.35, 4.15, 4.2, 0.85, "HYPERVISOR", 16, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.head, spc=300)
+        rect(s, 8.35, 5.15, 4.2, 0.85, T.ink)
+        text(s, 8.35, 5.15, 4.2, 0.85, "HARDWARE", 16, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=self.head, spc=300)
+        text(s, 0.9, 0.9, 6.6, 0.4, "$ virsh list --all", 15, True, T.accent, font=MONO, gap=0)
+        text(s, 0.9, 1.5, 6.8, 2.9, sl["title"], fit(sl["title"], 54, 46), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.5, 1.3, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, st_ in enumerate(("running", "running", "paused")):
+            rrect(s, 0.9 + k * 2.05, 6.05, 1.9, 0.42, T.light if st_ == "running" else WHITE, line=T.line, adj=0.5)
+            text(s, 0.9 + k * 2.05, 6.05, 1.9, 0.42, f"VM-0{k + 1} {st_}", 11, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        self.rack(s, 0, 0, H)
+        text(s, 0.6, 0.4, 9, 0.35, f"VM-{n:02d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        for k in range(3): rrect(s, 11.45 + k * 0.42, 0.45, 0.34, 0.6, WHITE, line=T.accent, lw=1.25, adj=0.15)
+        rect(s, 11.45, 1.12, 1.18, 0.18, T.accent)
+        rect(s, 11.45, 1.34, 1.18, 0.18, T.ink)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def mark(self, s, x, cy, i):
+        rrect(s, x, cy - 0.15, 0.3, 0.3, WHITE, line=T.accent, lw=1.5, adj=0.15)
+        rect(s, x + 0.06, cy - 0.09, 0.18, 0.08, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i):
+        rrect(s, x, y + 0.06, w, h - 0.12, T.card if i % 2 == 0 else WHITE, line=T.line, lw=1, adj=0.12)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.45
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.ink, adj=0.03)
+        rect(s, x, y + 0.42, w, 0.012, T.deep)
+        text(s, x + 0.3, y, w - 0.6, 0.42, "console · vm-01", 11, color=SLATE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        lines = code.splitlines()
+        sz = 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+        text(s, x + 0.3, y + 0.6, w - 0.6, h - 0.75, lines, sz, color=C("F5E6DC"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light)
+        rect(s, x, y, 1.1, h, T.accent)
+        text(s, x, y, 1.1, h, "HOST", 12, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, x + 1.35, y, w - 1.6, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 46. VoIP: voice waveform, handset, SIP ladder ----------
+class Sip(St):
+    head = "DejaVu Serif"; body = "DejaVu Sans"; tsize = 27; size = 17
+    pad, gap = 0.0, 0.6
+    PHONE = "☎"
+
+    @property
+    def bg(self): return mix(WHITE, T.accent, 0.04)
+
+    def handset(self, s, x, y, d, fill, fg):
+        oval(s, x, y, d, d, fill)
+        text(s, x, y, d, d, self.PHONE, d * 34, color=fg, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font="DejaVu Sans")
+
+    def msg(self, s, x1, x2, y, label, color):
+        pline(s, [(x1, y), (x2, y)], color, 2)
+        rot = 90 if x2 > x1 else 270
+        shape(s, M.ISOSCELES_TRIANGLE, x2 - (0.16 if x2 > x1 else 0), y - 0.08, 0.16, 0.16, color, rot=rot)
+        text(s, min(x1, x2), y - 0.32, abs(x2 - x1), 0.28, label, 11, True, color, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.bg)
+        a, b = 9.0, 12.1
+        for x, lb in ((a, "ext 101"), (b, "ext 102")):
+            rrect(s, x - 0.6, 0.7, 1.2, 0.42, T.ink, adj=0.3)
+            text(s, x - 0.6, 0.7, 1.2, 0.42, lb, 11, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+            rect(s, x - 0.01, 1.12, 0.02, 3.9, T.line)
+        for k, (lb, fwd) in enumerate((("INVITE", 1), ("180 Ringing", 0), ("200 OK", 0), ("ACK", 1))):
+            y = 1.75 + k * 0.7
+            self.msg(s, a, b, y, lb, T.ink) if fwd else self.msg(s, b, a, y, lb, T.accent)
+        pline(s, [(a, 4.75), (b, 4.75)], T.accent, 5)
+        text(s, a, 4.38, b - a, 0.3, "RTP  ·  G.711", 11, True, T.accent, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        wave(s, 0, 6.2, W, 0.5, 26, T.line, 2, n=400, env=True)
+        wave(s, 0, 6.2, W, 0.35, 26, T.accent, 2.5, n=400, env=True)
+        self.handset(s, 0.9, 0.7, 0.75, T.accent, WHITE)
+        text(s, 1.85, 0.7, 6, 0.75, "sip:kelas@ruang-materi", 15, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 1.6, 7.0, 2.7, sl["title"], fit(sl["title"], 46, 34), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.4, 6.8, 1.2, spec.get("subtitle", ""), 16, color=T.grey, gap=0, font=self.body)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.4, 9, 0.35, f"ext {100 + n}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 10.6, sl["title"])
+        wave(s, 11.3, 0.6, 0.85, 0.22, 4, T.accent, 1.5, n=60, env=True)
+        self.handset(s, 12.2, 0.32, 0.55, T.accent, WHITE)
+        rect(s, 0.6, 1.86, 12.1, 0.015, T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 0.6, 7.03, 8, 0.25, spec["deck"], 10, color=T.grey, gap=0, font=self.body)
+        text(s, 10.2, 7.03, 2.5, 0.25, f"CSeq {n} / {N}", 10, True, T.accent, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+    def mark(self, s, x, cy, i):
+        for m, hh in enumerate((0.16, 0.34, 0.24)): rect(s, x + 0.02 + m * 0.11, cy - hh / 2, 0.07, hh, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.line)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * 0.5
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.ink, adj=0.04)
+        wave(s, x + w - 1.4, y + 0.24, 1.1, 0.1, 5, T.accent, 1.25, n=60, env=True)
+        lines = code.splitlines()
+        sz = 14 if len(lines) <= 9 and max(map(len, lines)) <= 46 else 12
+        text(s, x + 0.3, y + 0.5, w - 0.6, h - 0.6, lines, sz, color=C("FAE8FF"), gap=2, font=MONO)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.light, adj=0.5)
+        self.handset(s, x + 0.12, y + (h - 0.56) / 2, 0.56, T.accent, WHITE)
+        text(s, x + 0.9, y, w - 1.2, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
 STYLES = {"npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
-          "tailwind": Chips, "testing": Test, "cloud": Sky}
+          "tailwind": Chips, "testing": Test, "cloud": Sky,
+          "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip}
 st = STYLES[spec["theme"]]()
 
 
