@@ -17,7 +17,10 @@ export default defineConfig({
   adapter: vercel(),
   // CSS inside each page: a cached page can never point at a stylesheet the
   // next deploy removed (pages showed up unstyled right after a deploy).
-  build: { inlineStylesheets: "always" },
+  // `_astro/v2`: while skew protection was on, the CDN and browsers cached
+  // /_astro/<name> with imports carrying `?dpl=`. A new folder keeps every
+  // chunk off those poisoned (immutable) entries. Stable across deploys.
+  build: { inlineStylesheets: "always", assets: "_astro/v2" },
   integrations: [react()],
   // Hover prefetch, like next/link did.
   prefetch: { defaultStrategy: "hover", prefetchAll: true },
