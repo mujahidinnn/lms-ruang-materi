@@ -1,5 +1,5 @@
 begin;
-select plan(130);
+select plan(131);
 
 -- Setup as postgres. Murid asks for admin in its metadata.
 insert into auth.users (id, email, raw_user_meta_data)
@@ -884,6 +884,11 @@ update public.error_log set resolved_at = now();
 select is((select count(*)::int from public.error_log), 0, 'a learner cannot read error_log');
 reset role;
 select is((select count from public.error_log where path = '/uji' and resolved_at is null), 2, 'repeats share one row and a learner cannot resolve it');
+
+select ok(
+  not has_function_privilege('authenticated', 'public.reminder_candidates(int)', 'execute'),
+  'learners cannot list reminder recipients'
+);
 
 select * from finish();
 rollback;

@@ -135,7 +135,9 @@ Do not build these, even partly, unless this section changes first:
 - Native mobile apps (the site is a PWA instead, see PWA)
 - Mentor or teacher roles, classes, cohorts, assignments
 - Forums, comments, chat between learners
-- Email or push notifications, reminders
+- Push notifications; email beyond admin announcements and the one study
+  reminder per quiet spell (`scripts/reminders.mjs`, daily workflow
+  `reminders`, needs the `RESEND_API_KEY` Actions secret)
 - Free-text or manually graded questions
 - Certificates reviewed by people (the final project is checked by its
   tests only)
