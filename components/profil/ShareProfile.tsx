@@ -3,6 +3,7 @@
 import { AtSign, Briefcase, Camera, Copy, Download, Gamepad2, Image as ImageIcon, Mail, MessageCircle, MessageSquare, MessagesSquare, Music2, Send, Share2, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
+import { EFFECTS, splitFx } from "@/lib/avatar-fx";
 import { OPEN_AVATAR, peepSrc, PRICES, TIER_NAMES, tierOf } from "@/lib/avatar";
 import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
@@ -13,7 +14,7 @@ type Lesson = { chapter: string; topic: string; done: number; total: number };
 type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
 
 // A taste of each effect tier, cheapest first.
-const TEASERS = ["peep-6", "peep-32", "peep-9", "peep-37", "peep-39", "peep-11", "peep-40", "peep-41"];
+const TEASERS = ["e-0", "e-5", "e-6", "e-8", "e-10", "e-11", "peep-11", "peep-41"];
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
 function load(src: string) {
@@ -28,7 +29,8 @@ function load(src: string) {
 }
 
 // A 1080x1920 story card drawn in the browser; nothing is uploaded or stored.
-async function drawCard({ name, avatar, url, stats = [], awards = [], lesson }: Props, svg: SVGSVGElement) {
+async function drawCard({ name, avatar: worn, url, stats = [], awards = [], lesson }: Props, svg: SVGSVGElement) {
+  const [avatar, effect] = splitFx(worn);
   const c = document.createElement("canvas");
   c.width = 1080;
   c.height = 1920;
@@ -99,6 +101,15 @@ async function drawCard({ name, avatar, url, stats = [], awards = [], lesson }: 
     g.stroke();
     if (tier === 3) for (const [x, y, r] of [[290, 390, 46], [800, 470, 36], [330, 800, 30]]) spark(x, y, r, "#f5c945");
   }
+  // A bought effect: its ring and glyphs, still.
+  if (effect !== null) {
+    const { ring } = EFFECTS[effect];
+    g.beginPath();
+    g.arc(540, 575, 262, 0, Math.PI * 2);
+    g.lineWidth = 26;
+    g.strokeStyle = ring;
+    g.stroke();
+  }
   spark(150, 330, 60);
   spark(950, 560, 45);
   spark(110, 780, 30);
@@ -119,6 +130,12 @@ async function drawCard({ name, avatar, url, stats = [], awards = [], lesson }: 
     el.setAttribute("width", "500");
     el.setAttribute("height", "500");
     g.drawImage(await load(`data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(el))}`), 290, 325, 500, 500);
+  }
+
+  if (effect !== null) {
+    g.font = "80px sans-serif";
+    g.textAlign = "center";
+    for (const [x, y] of [[300, 400], [790, 390], [250, 640], [835, 650], [540, 300]]) g.fillText(EFFECTS[effect].glyph, x, y);
   }
 
   box(110, 850, 860, 150, PAPER, -2);
@@ -282,7 +299,7 @@ export default function ShareProfile(props: Props) {
       </div>
       <div className="grid w-full content-center gap-3">
         <span ref={holder} hidden>
-          <Avatar value={props.avatar?.startsWith("https://") || peepSrc(props.avatar) ? "" : props.avatar} />
+          <Avatar fx={false} value={props.avatar?.startsWith("https://") || peepSrc(splitFx(props.avatar)[0]) ? "" : props.avatar} />
         </span>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} onClick={share} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
@@ -293,15 +310,18 @@ export default function ShareProfile(props: Props) {
           <p className="font-bold">Bikin kartumu lebih mencolok</p>
           <p className="text-sm text-on-noir/70">Ketuk untuk mencoba. Poinmu {props.balance}, tambah lagi dengan menyelesaikan bab.</p>
           <ul className="grid grid-cols-4 justify-items-center gap-x-2 gap-y-4">
-            {TEASERS.map((part) => (
-              <li key={part}>
-                <button type="button" onClick={() => tryOn(part)} className="grid cursor-pointer justify-items-center gap-2 rounded-xl p-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-matcha-300">
-                  <Avatar value={part} className="size-14" />
-                  <span>{TIER_NAMES[tierOf(part)]}</span>
-                  <span className="tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
-                </button>
-              </li>
-            ))}
+            {TEASERS.map((part) => {
+              const value = part.startsWith("e-") ? `peep-0~${part}` : part;
+              return (
+                <li key={part}>
+                  <button type="button" onClick={() => tryOn(part)} className="grid cursor-pointer justify-items-center gap-3 rounded-xl p-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-matcha-300">
+                    <Avatar value={value} className="size-12" />
+                    <span>{part.startsWith("e-") ? EFFECTS[Number(part.slice(2))].name : TIER_NAMES[tierOf(part)]}</span>
+                    <span className="tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
           <button type="button" onClick={() => tryOn()} className="min-h-11 cursor-pointer justify-self-start rounded-full bg-matcha-300 px-5 text-sm font-bold text-noir">Atur avatar</button>
         </div>}

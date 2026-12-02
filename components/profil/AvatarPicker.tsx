@@ -6,6 +6,7 @@ import ActionForm from "@/components/admin/ActionForm";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
 import { blocker, isOpen, OPEN_AVATAR, PEEPS, POINTS, PRICES, randomRakit, TIER_NAMES, tierOfPrice } from "@/lib/avatar";
 import { rpc } from "@/lib/rpc";
+import { EFFECTS, shownAvatar, splitFx, withFx } from "@/lib/avatar-fx";
 import { BACKGROUNDS, parseRakit, SLOTS, toRakit } from "@/lib/avatar-parts";
 import Avatar from "./Avatar";
 
@@ -20,30 +21,34 @@ type Props = { saved: string; photo: string | null; balance: number; badges: num
 export default function AvatarPicker({ saved, photo, badges, ...start }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   // value: what Simpan stores. Starts at what is saved.
-  const [value, setValue] = useState(saved || "peep-0");
+  const [savedBase, savedFx] = splitFx(saved);
+  const [value, setValue] = useState(savedBase || "peep-0");
+  const [fx, setFx] = useState(savedFx);
   const [touched, setTouched] = useState(false);
   // The builder keeps its own parts while the learner looks at characters.
-  const [built, setBuilt] = useState(parseRakit(saved) ?? [0, 0, 0, 0, 0, 0]);
+  const [built, setBuilt] = useState(parseRakit(savedBase) ?? [0, 0, 0, 0, 0, 0]);
   // Kept here after a purchase, so the dialog stays open.
   const [wallet, setWallet] = useState({ balance: start.balance, owned: start.owned });
   const [trying, setTrying] = useState<string | null>(null); // a locked part
-  const [tab, setTab] = useState<"karakter" | "rakit">(parseRakit(saved) ? "rakit" : "karakter");
+  const [tab, setTab] = useState<"karakter" | "rakit" | "efek">(parseRakit(savedBase) ? "rakit" : "karakter");
   const [slot, setSlot] = useState(0); // builder row; SLOTS.length is the background
   const [error, setError] = useState("");
   const [buying, setBuying] = useState(false);
   // Never chosen: the learner sees their Google photo; others see the default
   // face until the photo is picked and saved.
-  const shown = saved === "google" || (!saved && photo) ? photo : saved;
+  const shown = shownAvatar(saved, photo);
   const withPart = (part: string) => {
     const [key, i] = part.split("-");
     return built.map((v, s) => (SLOTS[s]?.key === key || (key === "w" && s === SLOTS.length) ? Number(i) : v));
   };
   const asValue = (part: string) => (part.startsWith("peep-") ? part : toRakit(withPart(part)));
-  const current = trying ? asValue(trying) : touched || saved ? value : (shown ?? value);
-  const preview = current === "google" ? photo : current;
+  const tryingFx = trying?.startsWith("e-") ? Number(trying.slice(2)) : null;
+  const current = trying && tryingFx === null ? asValue(trying) : touched || saved ? value : photo ? "google" : value;
+  const preview = shownAvatar(withFx(current, tryingFx ?? fx), photo);
   const why = trying ? blocker(trying, wallet.balance, badges) : "";
   const nameOf = (part: string) => {
     const [key, i] = part.split("-");
+    if (key === "e") return `Efek ${EFFECTS[Number(i)].name}`;
     const label = key === "peep" ? "Karakter" : key === "w" ? "Warna" : SLOTS.find((s) => s.key === key)!.label;
     return `${label} ${Number(i) + 1}`;
   };
@@ -55,10 +60,17 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
     const parts = parseRakit(next);
     if (parts) setBuilt(parts);
   };
-  const wear = (part: string) => choose(asValue(part));
+  const wearFx = (next: number | null) => {
+    // Picking an effect keeps whatever face is showing.
+    if (!touched && !saved && photo) setValue("google");
+    setTouched(true);
+    setTrying(null);
+    setFx(next);
+  };
+  const wear = (part: string) => (part.startsWith("e-") ? wearFx(Number(part.slice(2))) : choose(asValue(part)));
   const pick = (part: string) => {
     setError("");
-    setTab(part.startsWith("peep-") ? "karakter" : "rakit");
+    setTab(part.startsWith("e-") ? "efek" : part.startsWith("peep-") ? "karakter" : "rakit");
     if (!isOpen(part, wallet.owned)) return setTrying(part);
     wear(part);
   };
@@ -99,7 +111,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
     return (
       <button key={part} type="button" aria-pressed={trying ? trying === part : active} aria-label={locked ? `${nameOf(part)}, terkunci, ${price} poin` : nameOf(part)} data-tip={nameOf(part)} onClick={() => pick(part)} className={choice}>
         {art}
-        {!!tierOfPrice(price) && <span aria-hidden className="absolute -top-1 -left-1 grid size-4 place-items-center rounded-full bg-matcha-300 text-noir"><Sparkles className="size-2.5" /></span>}
+        {!part.startsWith("e-") && !!tierOfPrice(price) && <span aria-hidden className="absolute -top-1 -left-1 grid size-4 place-items-center rounded-full bg-matcha-300 text-noir"><Sparkles className="size-2.5" /></span>}
         {locked && <span aria-hidden className="absolute -right-1 -bottom-1 inline-flex items-center gap-0.5 rounded-full bg-noir px-1.5 text-[10px] font-bold tabular-nums text-on-noir"><Lock className="size-2.5" />{price}</span>}
       </button>
     );
@@ -119,17 +131,22 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
             <button type="button" aria-label="Tutup" onClick={() => dialog.current?.close()} className="grid size-11 cursor-pointer place-items-center rounded-full bg-zinc-800 hover:bg-zinc-700"><X aria-hidden className="size-4" /></button>
           </div>
           <Avatar value={preview} className="mx-auto my-2 size-32" />
-          <input type="hidden" name="avatar" value={value} />
+          <input type="hidden" name="avatar" value={withFx(value, fx)} />
           <div className="flex flex-wrap justify-center gap-2">
             <button type="button" onClick={() => { setTab("rakit"); choose(randomRakit(wallet.owned)); }} className={secondaryButton}><Dices aria-hidden className="size-4" />Acak</button>
             {photo && <button type="button" aria-pressed={value === "google"} onClick={() => choose("google")} className={`${secondaryButton} aria-pressed:ring-2 aria-pressed:ring-accent`}>Pakai foto Google</button>}
           </div>
-          <div role="group" aria-label="Jenis avatar" className="grid grid-cols-2 rounded-full border-2 border-noir p-1 text-sm font-bold">
-            {([["karakter", "Karakter"], ["rakit", "Rakit sendiri"]] as const).map(([id, label]) => (
+          <div role="group" aria-label="Jenis avatar" className="grid grid-cols-3 rounded-full border-2 border-noir p-1 text-sm font-bold">
+            {([["karakter", "Karakter"], ["rakit", "Rakit"], ["efek", "Efek"]] as const).map(([id, label]) => (
               <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setTrying(null); if (id === "rakit") choose(toRakit(built)); }} className="min-h-10 cursor-pointer rounded-full aria-pressed:bg-noir aria-pressed:text-on-noir">{label}</button>
             ))}
           </div>
-          {tab === "karakter" ? (
+          {tab === "efek" ? (
+            <div className={grid}>
+              <button type="button" aria-pressed={!trying && fx === null} onClick={() => wearFx(null)} className={`${choice} text-xs font-bold`}>Polos</button>
+              {EFFECTS.map((_, i) => option(`e-${i}`, fx === i, <Avatar value={`peep-0~e-${i}`} className="size-3/5" />))}
+            </div>
+          ) : tab === "karakter" ? (
             <div className={grid}>
               {PEEP_ORDER.map((id) => option(id, value === id, <Avatar value={id} fx={false} className="size-full" />))}
             </div>
@@ -151,7 +168,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
           <div aria-live="polite" className="text-sm text-zinc-400">
             {trying ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p>{nameOf(trying)} terkunci{why && `, ${why}`}.{!!tierOfPrice(PRICES[trying].price) && ` Efek: ${TIER_NAMES[tierOfPrice(PRICES[trying].price)]}.`}</p>
+                <p>{nameOf(trying)} terkunci{why && `, ${why}`}.{!trying.startsWith("e-") && !!tierOfPrice(PRICES[trying].price) && ` Efek: ${TIER_NAMES[tierOfPrice(PRICES[trying].price)]}.`}</p>
                 <button type="button" disabled={!!why || buying} onClick={() => buy(trying)} className={`${primaryButton} disabled:cursor-not-allowed disabled:opacity-50`}>Buka seharga {PRICES[trying].price} poin</button>
               </div>
             ) : (

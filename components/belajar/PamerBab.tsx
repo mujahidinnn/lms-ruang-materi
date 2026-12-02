@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AvatarPicker from "@/components/profil/AvatarPicker";
 import ShareProfile from "@/components/profil/ShareProfile";
+import { shownAvatar } from "@/lib/avatar-fx";
 import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/client";
 
@@ -62,7 +63,7 @@ export default function PamerBab({ chapterId, chapterTitle, topicTitle, topicSlu
       </div>
       <ShareProfile
         name={me.name}
-        avatar={me.saved === "google" || (!me.saved && me.photo) ? me.photo : me.saved}
+        avatar={shownAvatar(me.saved, me.photo)}
         balance={me.balance}
         url={`${SITE_URL}/belajar/${topicSlug}`}
         lesson={{ chapter: chapterTitle, topic: topicTitle, done: me.done, total: chapterIds.length }}

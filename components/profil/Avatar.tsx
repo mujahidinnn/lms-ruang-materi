@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+import { EFFECTS, splitFx } from "@/lib/avatar-fx";
 import { parseAvatar, peepSrc, tierOf } from "@/lib/avatar";
 
 const INK = "#0f100d";
@@ -31,11 +33,20 @@ type Props = { value?: string | null; className?: string; fx?: boolean };
 // Google photo), or empty for the default face. fx: false keeps it still
 // (small part tiles in the picker).
 export default function Avatar({ value, className = "size-11", fx = true }: Props) {
-  const tier = fx ? tierOf(value) : 0;
-  if (!tier) return <Face value={value} className={`${className} shrink-0`} />;
+  const [base, effect] = splitFx(value);
+  const worn = fx && effect !== null ? EFFECTS[effect] : null;
+  if (worn)
+    return (
+      <span aria-hidden="true" className={`avatar-fx avatar-p-${worn.motion} shrink-0 ${className}`} style={{ "--ring": worn.ring } as CSSProperties}>
+        <Face value={base} className="size-full" />
+        {[0, 1, 2, 3, 4].map((i) => <span key={i} className="avatar-p" style={{ "--i": i } as CSSProperties}>{worn.glyph}</span>)}
+      </span>
+    );
+  const tier = fx ? tierOf(base) : 0;
+  if (!tier) return <Face value={base} className={`${className} shrink-0`} />;
   return (
     <span aria-hidden="true" className={`avatar-fx avatar-fx-${tier} shrink-0 ${className}`}>
-      <Face value={value} className="size-full" />
+      <Face value={base} className="size-full" />
       {tier === 3 && [0, 1, 2].map((i) => <span key={i} className={`avatar-spark avatar-spark-${i}`} />)}
     </span>
   );

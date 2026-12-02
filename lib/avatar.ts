@@ -1,3 +1,4 @@
+import { EFFECTS, splitFx } from "./avatar-fx";
 import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
 
 // A learner's avatar is a short text: "bg-face-accessory" (drawn by
@@ -7,9 +8,9 @@ import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
 export const PEEPS = 42;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|r(-(0|[1-9][0-9]?)){6})$/;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|r(-(0|[1-9][0-9]?)){6})(~e-([0-9]|1[01]))?$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|[hfgbc]-(0|[1-9][0-9]?))$/;
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|[hfgbc]-(0|[1-9][0-9]?)|e-([0-9]|1[01]))$/;
 // The image of a character or a built avatar, null for anything else.
 export const peepSrc = (v?: string | null) => {
   if (v && /^peep-([0-9]|[1-3][0-9]|4[01])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
@@ -80,11 +81,15 @@ export const PRICES: Record<string, { price: number; badge?: number }> = {
 export const TIER_NAMES = ["", "Aura", "Cincin putar", "Legenda"];
 export const tierOfPrice = (price = 0) => (price >= 300 ? 3 : price >= 150 ? 2 : price >= 100 ? 1 : 0);
 export const tierOf = (v?: string | null) => {
-  if (!v || !AVATAR_RE.test(v) || v === "google") return 0;
-  return Math.max(...partsOf(v).map((p) => tierOfPrice(PRICES[p]?.price)));
+  const [base, fx] = splitFx(v);
+  // A bought effect takes the place of the automatic ring.
+  if (fx !== null || !AVATAR_RE.test(base) || base === "google") return 0;
+  return Math.max(...partsOf(base).map((p) => tierOfPrice(PRICES[p]?.price)));
 };
 
 for (const s of SLOTS) for (const [first, last, price] of s.ranges) for (let i = first; i <= last; i++) PRICES[`${s.key}-${i}`] = { price };
+
+EFFECTS.forEach((e, i) => (PRICES[`e-${i}`] = { price: e.price }));
 
 export const isOpen = (part: string, owned: string[]) => !PRICES[part] || owned.includes(part);
 

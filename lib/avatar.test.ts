@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { EFFECTS, shownAvatar, splitFx } from "./avatar-fx";
 import { parseRakit, SLOTS } from "./avatar-parts";
 import { AVATAR_RE, blocker, googlePhoto, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
-const prices = readFileSync("supabase/migrations/20261202160000_avatar_builder.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261202180000_avatar_effects.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
@@ -33,6 +34,12 @@ describe("avatar", () => {
     for (const v of ["r-40-0-0-0-0-0", "r-0-0-0-0-0-12", "r-00-0-0-0-0-0", "r-0-0-0-0-0"]) expect(peepSrc(v)).toBeNull();
     expect([tierOf("r-0-0-0-0-0-0"), tierOf("r-36-0-0-0-0-0"), tierOf("r-0-0-9-0-0-0")]).toEqual([0, 2, 1]);
   });
+  it("wears an effect on any avatar", () => {
+    expect(splitFx("peep-3~e-11")).toEqual(["peep-3", 11]);
+    expect([AVATAR_RE.test("google~e-0"), AVATAR_RE.test("peep-3~e-12"), AVATAR_RE.test("~e-1")]).toEqual([true, false, false]);
+    expect(shownAvatar("google~e-2", "https://lh3.googleusercontent.com/a")).toBe("https://lh3.googleusercontent.com/a~e-2");
+    expect([shownAvatar("google", null), shownAvatar("peep-1", null), tierOf("peep-11~e-1")]).toEqual([null, "peep-1", 0]);
+  });
   it("says why a part cannot be bought", () => {
     expect(blocker("2-3", 50, 0)).toBe("kurang 30 poin");
     expect(blocker("2-5", 999, 0)).toBe("perlu 1 badge dulu");
@@ -44,9 +51,9 @@ describe("avatar", () => {
   });
   it("matches the prices and points in the database", () => {
     const rows = [...prices.matchAll(/\('(\d-\d|peep-\d+)', (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3])]);
-    expect(rows).toEqual(Object.entries(PRICES).filter(([k]) => !/^[hfgbc]-/.test(k)).map(([k, p]) => [k, p.price, p.badge ?? 0]));
-    const ranges = [...prices.matchAll(/\('([hfgbc])', (\d+), (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3]), Number(m[4])]);
-    expect(ranges).toEqual(SLOTS.flatMap((s) => s.ranges.map((r) => [s.key, ...r])));
+    expect(rows).toEqual(Object.entries(PRICES).filter(([k]) => !/^[hfgbce]-/.test(k)).map(([k, p]) => [k, p.price, p.badge ?? 0]));
+    const ranges = [...prices.matchAll(/\('([hfgbce])', (\d+), (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3]), Number(m[4])]);
+    expect(ranges).toEqual([...SLOTS.flatMap((s) => s.ranges.map((r) => [s.key, ...r])), ...EFFECTS.map((e, i) => ["e", i, i, e.price])]);
     for (const [table, n] of [["chapter_progress", POINTS.bab], ["exam_attempts", POINTS.ujian], ["badges", POINTS.badge]]) expect(points).toMatch(new RegExp(`${n} \\* \\(select count\\([^)]*\\) from public\\.${table}`));
   });
 });

@@ -4,6 +4,7 @@ import { createElement as h, type CSSProperties, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Avatar from "@/components/profil/Avatar";
 import { googlePhoto, peepSrc } from "@/lib/avatar";
+import { splitFx } from "@/lib/avatar-fx";
 import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
@@ -18,9 +19,10 @@ export const GET: APIRoute = async ({ params, url }) => {
   const { data } = await (await createClient()).rpc("public_profile", { p_handle: params.handle ?? "" });
   const p = data as { name: string; avatar: string | null; chapters: number; best_streak: number; certificates: unknown[]; badges: string[] } | null;
   if (!p) return new Response("Tidak ditemukan", { status: 404 });
-  const photo = googlePhoto(p.avatar);
-  const peep = peepSrc(p.avatar);
-  const face = photo ?? (peep ? new URL(peep, import.meta.env.DEV ? url.origin : SITE_URL).href : `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(h(Avatar, { value: p.avatar })).replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"'))}`);
+  const [avatar] = splitFx(p.avatar); // effects move; the preview is still
+  const photo = googlePhoto(avatar);
+  const peep = peepSrc(avatar);
+  const face = photo ?? (peep ? new URL(peep, import.meta.env.DEV ? url.origin : SITE_URL).href : `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(h(Avatar, { value: avatar })).replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"'))}`);
   const stats: [number, string][] = [[p.chapters, "bab selesai"], [p.certificates.length, "sertifikat"], [p.badges.length, "badge"], [p.best_streak, "streak terbaik"]];
 
   const image = new ImageResponse(
