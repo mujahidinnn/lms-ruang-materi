@@ -3,7 +3,7 @@
 // names or addresses.
 import { emailLayout } from "../lib/email-layout.mjs";
 
-const SITE = "https://ruang-materi.mujahidin.my.id";
+const SITE = "https://ruang-materi.my.id";
 // ponytail: fixed daily cap, Resend free is 100/day shared with auth mail.
 const LIMIT = 20;
 const send = process.argv.includes("--send");

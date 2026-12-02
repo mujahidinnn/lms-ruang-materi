@@ -7,7 +7,7 @@
 **Belajar ngoding, langkah demi langkah.**
 Materi pemrograman berbahasa Indonesia yang bisa dibuka langsung di browser: bacaan, latihan kode, kuis, flashcard, dan ujian. Gratis, tanpa unduh, tanpa wajib daftar.
 
-[**Buka Ruang Materi →**](https://ruang-materi.mujahidin.my.id) · [Lihat contoh sertifikat](https://ruang-materi.mujahidin.my.id/sertifikat/contoh)
+[**Buka Ruang Materi →**](https://ruang-materi.my.id) · [Lihat contoh sertifikat](https://ruang-materi.my.id/sertifikat/contoh)
 
 ![Astro](https://img.shields.io/badge/Astro_7-0f100d?logo=astro&logoColor=c6e59a)
 ![React](https://img.shields.io/badge/React_19-0f100d?logo=react&logoColor=c6e59a)
@@ -183,6 +183,6 @@ Ilustrasi dirakit dari [Open Peeps](https://www.openpeeps.com) karya Pablo Stanl
 
 <div align="center">
 
-Dibuat oleh **Mujahidin** · [ruang-materi.mujahidin.my.id](https://ruang-materi.mujahidin.my.id)
+Dibuat oleh **Mujahidin** · [ruang-materi.my.id](https://ruang-materi.my.id)
 
 </div>

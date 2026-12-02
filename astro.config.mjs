@@ -7,7 +7,7 @@ import { defineConfig } from "astro/config";
 // Every page renders on request (auth, drafts). Public pages set their own
 // CDN Cache-Control instead of a build-time prerender.
 export default defineConfig({
-  site: "https://ruang-materi.mujahidin.my.id",
+  site: "https://ruang-materi.my.id",
   output: "server",
   // No skew protection: it writes `?dpl=<deploy>` into every chunk's imports,
   // but old deploys were never served (404) and the CDN caches /_astro by path,

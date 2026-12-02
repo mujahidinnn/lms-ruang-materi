@@ -1143,6 +1143,6 @@ Vitest.
   `astro.config.mjs`), so the Vercel variables keep their old names.
   `vercel.json` sets the security headers and `Cache-Control` for `sw.js`.
 - `NEXT_PUBLIC_SITE_URL` sets canonical and OG URLs. Without it they fall back
-  to `https://lms-ruang-materi.vercel.app`; set it on Vercel if the domain changes.
+  to `https://ruang-materi.my.id`; set it on Vercel if the domain changes.
 - Add the site URL to Supabase Auth redirect URLs for the magic link, and
   set the email templates above.

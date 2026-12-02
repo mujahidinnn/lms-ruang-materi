@@ -197,7 +197,7 @@ async function drawCard({ name, avatar: worn, url, stats = [], awards = [], less
   });
   if (awards.length > shown.length) text(`dan ${awards.length - shown.length} lainnya`, 1800, 32, INK, 700);
   }
-  text(url ? url.replace(/^https?:\/\//, "") : "ruang-materi.mujahidin.my.id", 1868, 36);
+  text(url ? url.replace(/^https?:\/\//, "") : "ruang-materi.my.id", 1868, 36);
   return new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail()), "image/png"));
 }
 

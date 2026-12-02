@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const REF = "uxvjbadahlfzslhzobpu";
-const SITE = "https://ruang-materi.mujahidin.my.id";
+const SITE = "https://ruang-materi.my.id";
 // Go template choice on user_metadata: invited by an admin, via a friend's link, or neither.
 const pick = (invited, ref, plain) => `{{ if .Data.invited }}${invited}{{ else if .Data.ref }}${ref}{{ else }}${plain}{{ end }}`;
 const link = (type) => `{{ .SiteURL }}/masuk/callback?token_hash={{ .TokenHash }}&type=${type}`;
