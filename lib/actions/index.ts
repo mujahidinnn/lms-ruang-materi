@@ -16,6 +16,7 @@ import * as laporan from "./laporan";
 import * as latihan from "./latihan";
 import * as masuk from "./masuk";
 import * as masukan from "./masukan";
+import * as pengumuman from "./pengumuman";
 import * as profil from "./profil";
 import * as ujian from "./ujian";
 
@@ -45,6 +46,7 @@ export const ACTIONS = {
   ...pick(latihan),
   ...pick(masuk),
   ...pick(masukan),
+  ...pick(pengumuman),
   ...pick(errorLog),
   ...pick(profil),
   ...pick(ujian),

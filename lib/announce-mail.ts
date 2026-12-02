@@ -1,3 +1,4 @@
+import { CTA_LINE } from "@/lib/announce-blocks";
 import { emailLayout } from "@/lib/email-layout.mjs";
 import { SITE_URL } from "@/lib/site";
 
@@ -10,7 +11,17 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function announcementHtml({ title, body, link, chip = "Pengumuman", footnote }: { title: string; body: string; link?: string | null; chip?: string; footnote?: string }) {
   const intro = body
     .split(/\n{2,}/)
-    .map((p) => esc(p).replace(/\n/g, "<br>"))
+    .map((p) =>
+      p
+        .split("\n")
+        .map((line) => {
+          const m = line.match(CTA_LINE);
+          if (!m) return esc(line);
+          const href = m[2].startsWith("/") ? SITE_URL + m[2] : m[2];
+          return `<a href="${esc(href)}" style="color:#46681c;font-weight:700;">${esc(m[1])}</a>`;
+        })
+        .join("<br>"),
+    )
     .join('</p><p style="margin:12px 0 0 0;font-size:16px;line-height:1.65;color:#3a3b35;">');
   const url = link ? (link.startsWith("/") ? SITE_URL + link : link) : null;
   return emailLayout({

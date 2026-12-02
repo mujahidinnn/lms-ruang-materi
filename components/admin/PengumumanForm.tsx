@@ -123,7 +123,7 @@ export default function PengumumanForm({ people, emailToday }: { people: Person[
       </label>
       <label className="text-sm text-zinc-400">
         <span className="flex justify-between">Isi<span className="tabular-nums text-zinc-500">{body.length}/2000</span></span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} required rows={6} placeholder="Tulis pengumuman. Baris kosong memulai paragraf baru." className={`${field} mt-1 leading-relaxed`} />
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} required rows={6} placeholder="Tulis pengumuman. Baris kosong memulai paragraf baru. Tombol di kartu: baris terakhir [Label](/tautan)." className={`${field} mt-1 leading-relaxed`} />
       </label>
       <label className="text-sm text-zinc-400">
         Tautan (opsional)
