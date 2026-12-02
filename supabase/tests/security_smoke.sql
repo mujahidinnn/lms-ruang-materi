@@ -1,5 +1,5 @@
 begin;
-select plan(133);
+select plan(136);
 
 -- Setup as postgres. Murid asks for admin in its metadata.
 insert into auth.users (id, email, raw_user_meta_data)
@@ -903,6 +903,21 @@ select throws_ok(
   'avatar_locked',
   'the crown stays locked without a badge'
 );
+
+-- Points: three chapters buy the 30 point glasses and nothing more.
+update public.profiles set guardian_consent = true where user_id = '00000000-0000-0000-0000-0000000000a7';
+insert into public.chapter_progress (user_id, chapter_id)
+select '00000000-0000-0000-0000-0000000000a7', id from public.chapters
+where id in ('60000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000004');
+set local role authenticated;
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-0000000000a7", "role": "authenticated"}';
+select throws_ok(
+  $$ insert into public.avatar_parts (user_id, part, price) values (auth.uid(), '2-5', 0) $$,
+  '42501', null, 'learners cannot give themselves a part'
+);
+select is(public.buy_avatar_part('2-2'), 0, 'buying spends the points');
+select throws_ok($$ select public.buy_avatar_part('0-3') $$, 'P0001', 'poin_kurang', 'an empty balance buys nothing');
+reset role;
 
 select * from finish();
 rollback;

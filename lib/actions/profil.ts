@@ -1,7 +1,7 @@
 import { redirect, refresh } from "@/lib/request";
 import { z } from "zod";
 import { getCurrentUser, requireUser } from "@/lib/dal";
-import { AVATAR_RE } from "@/lib/avatar";
+import { AVATAR_RE, PART_RE } from "@/lib/avatar";
 import { safeNext } from "@/lib/safe-next";
 import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
@@ -52,18 +52,30 @@ export async function simpanAvatar(_: State, form: FormData): Promise<State> {
   const user = await requireUser("/profil");
   const parsed = z.string().regex(AVATAR_RE).safeParse(form.get("avatar"));
   if (!parsed.success) return { error: "Avatar tidak valid." };
-  // The avatar_locks trigger rejects parts not earned yet.
+  // The avatar_locks trigger rejects parts not bought yet.
   const { error } = await (await createClient()).from("profiles").update({ avatar: parsed.data }).eq("user_id", user.id);
   if (error) return { error: error.message.includes("avatar_locked") ? "Bagian itu masih terkunci." : "Gagal menyimpan avatar." };
   refresh();
   return { ok: "Avatar tersimpan." };
 }
 
+// Spends points on a locked part; buy_avatar_part() checks the balance.
+export async function beliBagianAvatar(part: string): Promise<{ balance: number; error?: undefined } | { error: string }> {
+  await requireUser("/profil");
+  const parsed = z.string().regex(PART_RE).safeParse(part);
+  if (!parsed.success) return { error: "Bagian tidak valid." };
+  const { data, error } = await (await createClient()).rpc("buy_avatar_part", { p_part: parsed.data });
+  if (!error) return { balance: data as number };
+  if (error.message.includes("poin_kurang")) return { error: "Poinmu belum cukup." };
+  if (error.message.includes("badge_kurang")) return { error: "Perlu badge dulu." };
+  return { error: "Gagal membuka. Coba lagi." };
+}
+
 // Everything stored about the learner, read through their own RLS.
 export async function eksporData() {
   const user = await requireUser("/profil");
   const db = await createClient();
-  const tables = ["profiles", "progress", "practice_sessions", "flashcard_reviews", "exam_attempts", "badges", "learning_days", "certificates", "learning_streaks"] as const;
+  const tables = ["profiles", "progress", "practice_sessions", "flashcard_reviews", "exam_attempts", "badges", "learning_days", "certificates", "learning_streaks", "avatar_parts"] as const;
   const rows = await Promise.all(tables.map((t) => db.from(t).select("*").eq("user_id", user.id)));
   return {
     email: user.email,

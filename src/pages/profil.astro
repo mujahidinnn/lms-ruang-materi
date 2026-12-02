@@ -24,7 +24,7 @@ const ZONES = [...INDONESIA, ...Intl.supportedValuesOf("timeZone").filter((z) =>
 const user = await signedIn(Astro);
 if (user instanceof Response) return user;
 const db = await createClient();
-const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: certs }, { data: bdg }, { data: ids }, { data: sessions }, { data: trackRows }, { count: babDone }, { data: passed }] = await Promise.all([
+const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: certs }, { data: bdg }, { data: ids }, { data: sessions }, { data: trackRows }, { count: babDone }, { data: passed }, { data: balance }, { data: parts }] = await Promise.all([
   db.from("profiles").select("display_name, created_at, timezone, guardian_consent, age_group, announce_email, weekly_goal, leaderboard_opt_in, public_handle, avatar").eq("user_id", user.id).single(),
   db.rpc("my_referral").maybeSingle(),
   db.rpc("admin_user_recap", { target: user.id }),
@@ -36,10 +36,12 @@ const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: cer
   db.from("tracks").select("id, slug, icon, title").order("created_at"),
   db.from("chapter_progress").select("chapter_id", { count: "exact", head: true }).eq("user_id", user.id),
   db.from("exam_attempts").select("exam_id").eq("user_id", user.id).eq("passed", true),
+  db.rpc("avatar_balance"),
+  db.from("avatar_parts").select("part").eq("user_id", user.id),
 ]);
 const photo = (ids?.identities.find((i) => i.provider === "google")?.identity_data?.avatar_url as string | undefined) ?? null;
 const earned = new Set((bdg ?? []).map((b) => (b as unknown as { track_id: string }).track_id));
-const progress = { bab: babDone ?? 0, ujian: new Set((passed ?? []).map((a) => a.exam_id)).size, badge: earned.size };
+const progress = { bab: babDone ?? 0, ujian: new Set((passed ?? []).map((a) => a.exam_id)).size };
 // What the share card shows: the chosen avatar, or the Google photo when it is the choice.
 const shared = p?.avatar === "google" ? photo : (p?.avatar ?? null);
 const tracks = (trackRows ?? []) as { id: string; slug: string; icon: string | null; title: string }[];
@@ -85,7 +87,7 @@ const zone = p?.timezone ?? "Asia/Jakarta";
       <div id="panel-umum" role="tabpanel" aria-labelledby="tab-umum">
       <div class="mt-4 grid items-start gap-4 sm:mt-6 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr_auto]">
       <div class="flex items-center gap-4 rounded-2xl bg-noir p-5 text-on-noir lg:col-start-2 lg:row-start-1">
-        <AvatarPicker client:load saved={p?.avatar ?? ""} photo={photo} earned={progress} />
+        <AvatarPicker client:load saved={p?.avatar ?? ""} photo={photo} balance={balance ?? 0} badges={earned.size} owned={(parts ?? []).map((x) => x.part as string)} />
         <div class="min-w-0">
           <p class="truncate text-2xl font-extrabold">{p?.display_name || "Tanpa nama"}</p>
           <p class="truncate text-sm text-on-noir/60">{user.email}</p>
