@@ -4,11 +4,11 @@
 // Window event that opens the avatar picker; detail: a part to try on.
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
-export const PEEPS = 12;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|1[01]))$/;
+export const PEEPS = 42;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01]))$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|1[01]))$/;
-export const peepSrc = (v?: string | null) => (v && /^peep-([0-9]|1[01])$/.test(v) ? `/peeps/${v.slice(5)}.svg` : null);
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01]))$/;
+export const peepSrc = (v?: string | null) => (v && /^peep-([0-9]|[1-3][0-9]|4[01])$/.test(v) ? `/peeps/${v.slice(5)}.svg` : null);
 
 // The only remote photo ever shown or fetched: Google's image host.
 export const googlePhoto = (v?: string | null) => (v && /^https:\/\/lh[0-9]\.googleusercontent\.com\//.test(v) ? v : null);
@@ -37,6 +37,30 @@ export const PRICES: Record<string, { price: number; badge?: number }> = {
   "peep-9": { price: 150 },
   "peep-10": { price: 200 },
   "peep-11": { price: 300 },
+  "peep-18": { price: 60 },
+  "peep-19": { price: 60 },
+  "peep-20": { price: 60 },
+  "peep-21": { price: 60 },
+  "peep-22": { price: 60 },
+  "peep-23": { price: 60 },
+  "peep-24": { price: 80 },
+  "peep-25": { price: 80 },
+  "peep-26": { price: 80 },
+  "peep-27": { price: 80 },
+  "peep-28": { price: 100 },
+  "peep-29": { price: 100 },
+  "peep-30": { price: 100 },
+  "peep-31": { price: 100 },
+  "peep-32": { price: 100 },
+  "peep-33": { price: 100 },
+  "peep-34": { price: 100 },
+  "peep-35": { price: 150 },
+  "peep-36": { price: 150 },
+  "peep-37": { price: 150 },
+  "peep-38": { price: 200 },
+  "peep-39": { price: 200 },
+  "peep-40": { price: 300 },
+  "peep-41": { price: 300 },
 };
 
 // The pricier the part, the louder the effect: the avatar's tier is that of

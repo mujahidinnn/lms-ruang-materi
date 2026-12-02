@@ -13,6 +13,8 @@ const ROWS = [
   { label: "Wajah", names: FACE_NAMES },
   { label: "Aksesori", names: ACC_NAMES },
 ];
+// Cheapest first, so the free characters lead.
+const PEEP_ORDER = Array.from({ length: PEEPS }, (_, i) => `peep-${i}`).sort((a, b) => (PRICES[a]?.price ?? 0) - (PRICES[b]?.price ?? 0));
 const choice = "relative grid aspect-square min-h-11 cursor-pointer place-items-center rounded-xl border-2 border-transparent bg-zinc-800 aria-pressed:border-accent focus-visible:outline-2 focus-visible:outline-accent";
 
 type Props = { saved: string; photo: string | null; balance: number; badges: number; owned: string[] };
@@ -26,6 +28,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
   // Kept here after a purchase, so the dialog stays open.
   const [wallet, setWallet] = useState({ balance: start.balance, owned: start.owned });
   const [trying, setTrying] = useState<string | null>(null); // a locked part
+  const [tab, setTab] = useState<"karakter" | "rakit">(saved && !peepSrc(saved) && saved !== "google" ? "rakit" : "karakter");
   const [error, setError] = useState("");
   const [buying, setBuying] = useState(false);
   // Never chosen: the learner sees their Google photo; others see the default
@@ -51,6 +54,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
   };
   const pick = (part: string) => {
     setError("");
+    setTab(peepSrc(part) ? "karakter" : "rakit");
     if (!isOpen(part, wallet.owned)) return setTrying(part);
     setTrying(null);
     wear(part);
@@ -118,12 +122,17 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
             <button type="button" onClick={() => { setWhole(null); setTrying(null); setCombo(randomAvatar(wallet.owned)); }} className={secondaryButton}><Dices aria-hidden className="size-4" />Acak</button>
             {photo && <button type="button" aria-pressed={whole === "google"} onClick={() => { setTrying(null); setWhole("google"); }} className={`${secondaryButton} aria-pressed:ring-2 aria-pressed:ring-accent`}>Pakai foto Google</button>}
           </div>
-          <fieldset>
-            <legend className="mb-1 text-sm text-zinc-400">Karakter</legend>
-            <div className="grid grid-cols-6 gap-1.5">
-              {Array.from({ length: PEEPS }, (_, i) => option(`peep-${i}`, whole === `peep-${i}`, <Avatar value={`peep-${i}`} className="size-full" />))}
+          <div role="group" aria-label="Jenis avatar" className="grid grid-cols-2 rounded-full border-2 border-noir p-1 text-sm font-bold">
+            {([["karakter", "Karakter"], ["rakit", "Rakit sendiri"]] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setTrying(null); }} className="min-h-10 cursor-pointer rounded-full aria-pressed:bg-noir aria-pressed:text-on-noir">{label}</button>
+            ))}
+          </div>
+          {tab === "karakter" ? (
+            <div className="grid max-h-64 grid-cols-6 gap-1.5 overflow-y-auto p-1.5">
+              {PEEP_ORDER.map((id) => option(id, whole === id, <Avatar value={id} fx={false} className="size-full" />))}
             </div>
-          </fieldset>
+          ) : (
+            <>
           {ROWS.map((row, r) => (
             <fieldset key={row.label}>
               <legend className="mb-1 text-sm text-zinc-400">{row.label}</legend>
@@ -132,6 +141,8 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
               </div>
             </fieldset>
           ))}
+            </>
+          )}
           <div aria-live="polite" className="text-sm text-zinc-400">
             {trying ? (
               <div className="flex flex-wrap items-center justify-between gap-2">

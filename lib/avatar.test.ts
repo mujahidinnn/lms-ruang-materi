@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AVATAR_RE, blocker, googlePhoto, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomAvatar, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
-const prices = readFileSync("supabase/migrations/20261202140000_avatar_peeps.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261202150000_avatar_more_peeps.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
@@ -15,7 +15,7 @@ describe("avatar", () => {
       expect(AVATAR_RE.test(`peep-${i}`)).toBe(true);
       expect(existsSync(`public${peepSrc(`peep-${i}`)}`)).toBe(true);
     }
-    for (const v of ["peep-12", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
+    for (const v of ["peep-42", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
   });
   it("gives pricier avatars a louder effect", () => {
     expect(["0-0-0", "0-5-0", "0-0-4", "0-0-5", "peep-0", "peep-6", "peep-11", "google", null].map(tierOf)).toEqual([0, 1, 2, 3, 0, 1, 3, 0, 0]);
