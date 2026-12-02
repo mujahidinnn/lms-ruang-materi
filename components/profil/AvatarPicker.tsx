@@ -128,7 +128,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
             ))}
           </div>
           {tab === "karakter" ? (
-            <div className="grid max-h-64 grid-cols-6 gap-1.5 overflow-y-auto p-1.5">
+            <div className="grid max-h-64 auto-rows-max grid-cols-6 gap-2 overflow-y-auto p-1.5">
               {PEEP_ORDER.map((id) => option(id, whole === id, <Avatar value={id} fx={false} className="size-full" />))}
             </div>
           ) : (

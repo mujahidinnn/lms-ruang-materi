@@ -12,6 +12,8 @@ type Lesson = { chapter: string; topic: string; done: number; total: number };
 // lesson turns the profile card into a "chapter finished" card.
 type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
 
+// A taste of each effect tier, cheapest first.
+const TEASERS = ["peep-6", "peep-32", "peep-9", "peep-37", "peep-39", "peep-11", "peep-40", "peep-41"];
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
 function load(src: string) {
@@ -290,11 +292,11 @@ export default function ShareProfile(props: Props) {
         {!props.lesson && <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
           <p className="font-bold">Bikin kartumu lebih mencolok</p>
           <p className="text-sm text-on-noir/70">Ketuk untuk mencoba. Poinmu {props.balance}, tambah lagi dengan menyelesaikan bab.</p>
-          <ul className="flex flex-wrap gap-4">
-            {["peep-6", "peep-9", "peep-11"].map((part) => (
+          <ul className="grid grid-cols-4 justify-items-center gap-x-2 gap-y-4">
+            {TEASERS.map((part) => (
               <li key={part}>
                 <button type="button" onClick={() => tryOn(part)} className="grid cursor-pointer justify-items-center gap-2 rounded-xl p-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-matcha-300">
-                  <Avatar value={part} className="size-16" />
+                  <Avatar value={part} className="size-14" />
                   <span>{TIER_NAMES[tierOf(part)]}</span>
                   <span className="tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
                 </button>
