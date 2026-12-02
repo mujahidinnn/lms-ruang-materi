@@ -45,7 +45,7 @@ export type NavSet = keyof typeof SETS;
 
 // Server-rendered: the shell passes the path. Used twice, in the sidebar
 // (lg) and in the phone drawer.
-export default function SideNav({ set, path }: { set: NavSet; path: string }) {
+export default function SideNav({ set, path, counts = {} }: { set: NavSet; path: string; counts?: Record<string, number> }) {
   return (
     <nav aria-label="Admin" className="flex flex-col gap-1">
       {SETS[set].map(({ title, links }) => (
@@ -63,7 +63,12 @@ export default function SideNav({ set, path }: { set: NavSet; path: string }) {
                 }`}
               >
                 <Icon aria-hidden className="size-[18px] shrink-0" />
-                {label}
+                <span className="min-w-0 flex-1">{label}</span>
+                {counts[href] > 0 && (
+                  <span aria-label={`${counts[href]} baru`} className="rounded-full bg-accent px-1.5 text-[11px] font-bold leading-5 tabular-nums text-white">
+                    {counts[href] > 99 ? "99+" : counts[href]}
+                  </span>
+                )}
               </a>
             );
           })}

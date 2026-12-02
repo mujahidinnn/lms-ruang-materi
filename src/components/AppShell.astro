@@ -4,6 +4,7 @@ import Logo from "@/components/brand/Logo";
 import SideNav, { type NavSet } from "@/components/app/SideNav";
 import SignOutButton from "./SignOutButton.astro";
 import ThemeButton from "./ThemeButton.astro";
+import { createClient } from "@/lib/supabase/server";
 
 // Signed-in screens: a sidebar from lg; on phones a top bar with a menu
 // button that opens the same links in a drawer. The page passes the email.
@@ -12,6 +13,19 @@ const { set, email } = Astro.props;
 const brand = "flex items-center gap-2 rounded-full focus-visible:outline-2 focus-visible:outline-accent";
 const badge = "rounded-full bg-tile-lavender px-2 py-0.5 text-xs font-medium";
 const flat = "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-50";
+// Unhandled items per admin menu, shown as badges. One cheap head count each.
+let counts: Record<string, number> = {};
+if (set === "admin") {
+  const db = await createClient();
+  const n = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0, () => 0);
+  const [laporan, masukan, persetujuan, error] = await Promise.all([
+    n(db.from("chapter_reports").select("id", { count: "exact", head: true }).eq("status", "baru")),
+    n(db.from("feedback").select("id", { count: "exact", head: true }).eq("status", "baru")),
+    n(db.from("admin_approvals").select("id", { count: "exact", head: true }).eq("status", "pending")),
+    n(db.from("error_log").select("id", { count: "exact", head: true }).is("resolved_at", null)),
+  ]);
+  counts = { "/admin/laporan": laporan, "/admin/masukan": masukan, "/admin/persetujuan": persetujuan, "/admin/error": error };
+}
 const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-4 text-left text-sm text-zinc-400 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-2 focus-visible:outline-accent";
 ---
 
@@ -23,7 +37,7 @@ const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-4 text-left t
 
   <aside class="hidden bg-zinc-900 px-4 py-6 shadow-soft lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-x-hidden lg:overflow-y-auto lg:w-64 lg:shrink-0 lg:flex-col lg:gap-8">
     <a href="/" aria-label="Ruang Materi, beranda" class={brand}><Logo />{set === "admin" && <span class={badge}>admin</span>}</a>
-    <SideNav set={set} path={Astro.url.pathname} />
+    <SideNav set={set} path={Astro.url.pathname} counts={counts} />
     <div class="mt-auto grid grid-cols-[minmax(0,1fr)] gap-1">
       <div class="mb-2 flex items-center gap-3 rounded-xl bg-zinc-800/60 p-3">
         <span aria-hidden class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-sm font-bold text-on-primary">{email.charAt(0).toUpperCase()}</span>
@@ -40,7 +54,7 @@ const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-4 text-left t
         <a href="/" aria-label="Ruang Materi, beranda" class={brand}><Logo />{set === "admin" && <span class={badge}>admin</span>}</a>
         <button type="button" data-menu-close aria-label="Tutup menu" class="grid size-11 cursor-pointer place-items-center rounded-full bg-zinc-800 hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-accent"><X aria-hidden className="size-5" /></button>
       </div>
-      <SideNav set={set} path={Astro.url.pathname} />
+      <SideNav set={set} path={Astro.url.pathname} counts={counts} />
       <div class="mt-auto grid grid-cols-[minmax(0,1fr)] gap-1">
         <p class="truncate px-4 pb-2 text-xs text-zinc-500">{email}</p>
         <div class="flex items-center gap-1"><a href="/dasbor" class={row}><ExternalLink aria-hidden className="size-4" />Lihat situs</a><ThemeButton class={flat} /></div>
