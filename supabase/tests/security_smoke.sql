@@ -1,5 +1,5 @@
 begin;
-select plan(138);
+select plan(139);
 
 -- Setup as postgres. Murid asks for admin in its metadata.
 insert into auth.users (id, email, raw_user_meta_data)
@@ -904,7 +904,7 @@ select throws_ok(
   'the crown stays locked without a badge'
 );
 
--- Points: three chapters buy the 30 point glasses and nothing more.
+-- Points: three chapters buy the 30 point face and nothing more.
 update public.profiles set guardian_consent = true where user_id = '00000000-0000-0000-0000-0000000000a7';
 -- Its own chapters: earlier tests delete and move the shared ones.
 insert into public.topics (id, slug, title, status) values ('10000000-0000-0000-0000-0000000000a7', 'uji-poin', 'Poin', 'published');
@@ -919,8 +919,9 @@ select throws_ok(
   $$ insert into public.avatar_parts (user_id, part, price) values (auth.uid(), '2-5', 0) $$,
   '42501', null, 'learners cannot give themselves a part'
 );
-select is(public.buy_avatar_part('2-2'), 0, 'buying spends the points');
-select throws_ok($$ select public.buy_avatar_part('0-3') $$, 'P0001', 'poin_kurang', 'an empty balance buys nothing');
+select throws_ok($$ select public.buy_avatar_part('2-2') $$, 'P0001', 'bagian_tidak_dijual', 'retired parts are not sold');
+select is(public.buy_avatar_part('f-8'), 0, 'buying spends the points');
+select throws_ok($$ select public.buy_avatar_part('g-3') $$, 'P0001', 'poin_kurang', 'an empty balance buys nothing');
 select throws_ok(
   $$ update public.profiles set avatar = 'peep-11' where user_id = auth.uid() $$,
   '23514', 'avatar_locked', 'a priced character stays locked until bought'
