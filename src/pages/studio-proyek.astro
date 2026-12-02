@@ -6,24 +6,31 @@ import { SITE_URL } from "@/lib/site";
 import SiteHeader from "../components/SiteHeader.astro";
 import Base from "../layouts/Base.astro";
 import { getCurrentUser } from "@/lib/dal";
-import { doneItems, getDef, listDefs } from "@/lib/studio/data";
+import { myProgress, publicStudio } from "@/lib/studio/data";
 import { coverFor } from "@/lib/studio/covers";
+import { FIELDS, fieldOf } from "@/lib/studio/fields";
 import { LEVELS, STUDIO_FEATURE } from "@/lib/studio/stages";
 import { createClient } from "@/lib/supabase/server";
+import { Search } from "lucide-react";
+import EmptyState from "../components/EmptyState.astro";
 
-// Early access: accounts in feature_access see the first project here. The
-// page is per-visitor now, so it is not cached publicly.
+// Signed in: accounts with the feature see projects and their progress.
+// Signed out: a preview, only once the feature is open to everyone.
 const user = await getCurrentUser();
-const early = user ? (await (await createClient()).rpc("has_feature", { p_feature: STUDIO_FEATURE })).data === true : false;
-// Published projects with this learner's progress; empty for everyone else.
-const projects = user && early
-  ? await Promise.all((await listDefs()).filter((d) => d.status === "published").map(async (d) => {
-      const [full, done] = await Promise.all([getDef(d.slug), doneItems(user.id, d.slug)]);
-      const total = (full?.steps ?? []).reduce((n, s) => n + s.checks.length, 0);
-      const count = (full?.steps ?? []).reduce((n, s) => n + s.checks.filter((c) => done.has(c.id)).length, 0);
-      return { cover: coverFor(d.slug), slug: d.slug, title: d.title, summary: d.summary, level: d.level, hours: d.est_hours, total, done: count, pct: total ? Math.round((count / total) * 100) : 0 };
-    }))
-  : [];
+const db = user ? await createClient() : null;
+const [early, open] = db
+  ? await Promise.all([
+      db.rpc("has_feature", { p_feature: STUDIO_FEATURE }).then((r) => r.data === true),
+      db.from("feature_open").select("feature").eq("feature", STUDIO_FEATURE).maybeSingle().then((r) => r.data !== null),
+    ])
+  : [false, false];
+const rows = user ? (early ? await myProgress(user.id) : []) : (await publicStudio()).map((p) => ({ ...p, total: 0, done: 0 }));
+const isOpen = open || (!user && rows.length > 0);
+const projects = rows.map((d) => ({ cover: coverFor(d.slug), field: fieldOf(d.slug), slug: d.slug, title: d.title, summary: d.summary, level: d.level, hours: d.est_hours, total: d.total, done: d.done, pct: d.total ? Math.round((d.done / d.total) * 100) : 0 }));
+const filters = [
+  { name: "level", label: "Saring tingkat", all: "Semua tingkat", options: Object.entries(LEVELS).map(([key, label]) => ({ key, label })) },
+  { name: "bidang", label: "Saring bidang", all: "Semua bidang", options: FIELDS },
+].map((f) => ({ ...f, options: f.options.filter((o) => projects.some((p) => (f.name === "level" ? p.level : p.field) === o.key)) }));
 
 // A real sequence, so the numbers mean something.
 const STAGES = [
@@ -38,24 +45,39 @@ const STAGES = [
 ];
 ---
 
-<Base title="Studio Proyek" description="Bangun proyek nyata untuk portofolio, dipandu dari brief sampai online. Segera hadir di Ruang Materi." canonical={`${SITE_URL}/studio-proyek`}>
+<Base title="Studio Proyek" description={`Bangun proyek nyata untuk portofolio, dipandu dari brief sampai online.${isOpen ? "" : " Segera hadir di Ruang Materi."}`} canonical={`${SITE_URL}/studio-proyek`}>
   <div class="relative flex flex-1 flex-col">
     <SiteHeader />
     <main class="flex-1 px-5 pb-20 sm:px-10">
       <div class="mx-auto max-w-7xl">
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="flex items-center gap-3 text-3xl font-extrabold sm:text-5xl"><Rocket aria-hidden className="size-8 sm:size-10" />Studio Proyek</h1>
-          <span class="inline-flex items-center gap-2 rounded-full border-2 border-noir bg-matcha-300 px-4 py-2 text-sm leading-none font-extrabold tracking-wider text-noir uppercase shadow-hard-sm sm:text-base"><span aria-hidden class="size-2.5 animate-pulse rounded-full bg-noir motion-reduce:animate-none"></span>{projects.length ? "Akses awal" : "Segera"}</span>
+          {!isOpen && <span class="inline-flex items-center gap-2 rounded-full border-2 border-noir bg-matcha-300 px-4 py-2 text-sm leading-none font-extrabold tracking-wider text-noir uppercase shadow-hard-sm sm:text-base"><span aria-hidden class="size-2.5 animate-pulse rounded-full bg-noir motion-reduce:animate-none"></span>{projects.length ? "Akses awal" : "Segera"}</span>}
         </div>
         <p class="mt-3 max-w-2xl text-lg text-zinc-400">Tempat membangun proyek nyata dari nol sampai online, supaya kamu punya karya untuk portofolio.{projects.length ? ` Ada ${projects.length} proyek dari tingkat pemula sampai pro.` : " Kami sedang menyiapkannya."}</p>
 
-        {early && projects.length > 0 && (
+        {projects.length > 0 && (
           <section aria-labelledby="proyek-judul" class="mt-8">
             <h2 id="proyek-judul" class="text-xl font-extrabold sm:text-2xl">Proyek yang bisa kamu kerjakan</h2>
-            <p class="mt-1 text-sm text-zinc-400">Akses awal, hanya untuk akunmu.</p>
+            {!isOpen && <p class="mt-1 text-sm text-zinc-400">Akses awal, hanya untuk akunmu.</p>}
+            <div class="mt-4 grid gap-3">
+              <label class="flex min-h-12 items-center gap-2 rounded-xl bg-zinc-900 px-5 shadow-soft focus-within:ring-2 focus-within:ring-accent sm:max-w-sm">
+                <Search aria-hidden className="size-4 text-zinc-500" />
+                <span class="sr-only">Cari proyek</span>
+                <input data-cari type="search" placeholder="Cari proyek, misalnya peta" class="w-full bg-transparent text-sm outline-none placeholder:text-zinc-500" />
+              </label>
+              {filters.map((f) => (
+                <div role="group" aria-label={f.label} class="scrollbar-thin -mx-5 flex gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+                  {[{ key: "", label: f.all }, ...f.options].map((o) => (
+                    <button type="button" data-saring={f.name} data-nilai={o.key} aria-pressed={o.key === "" ? "true" : "false"} class="min-h-10 shrink-0 rounded-full border-2 border-zinc-800 bg-zinc-900 px-4 text-sm font-semibold text-zinc-300 aria-pressed:border-noir aria-pressed:bg-matcha-300 aria-pressed:text-noir">{o.label}</button>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <p data-jumlah aria-live="polite" class="mt-4 text-sm font-semibold tabular-nums">{projects.length} proyek</p>
             <ul class="mt-4 grid gap-4 md:grid-cols-2">
               {projects.map((p) => (
-                <li>
+                <li data-proyek data-judul={`${p.title} ${p.summary}`.toLowerCase()} data-level={p.level} data-bidang={p.field}>
                   <a href={`/studio-proyek/${p.slug}`} class="group flex h-full flex-col gap-3 rounded-2xl border-2 border-noir bg-matcha-100 p-5 text-noir shadow-hard sm:p-6">
                     {p.cover
                       ? <span class="relative block"><img src={p.cover} alt="" width="800" height="597" loading="lazy" decoding="async" class="aspect-[2/1] w-full rounded-xl border-2 border-noir bg-[#f2f1e9] object-contain" /><span class="absolute top-3 right-3 rounded-full border-2 border-noir bg-matcha-300 px-3 py-1 text-xs font-bold">{LEVELS[p.level]}{p.hours ? ` · ${p.hours} jam` : ""}</span></span>
@@ -65,14 +87,15 @@ const STAGES = [
                         </span>}
                     <span class="font-(family-name:--font-bricolage) text-xl font-extrabold tracking-tight sm:text-2xl">{p.title}</span>
                     {p.summary && <span class="text-sm leading-relaxed text-noir/80">{p.summary}</span>}
-                    <span class="mt-auto pt-2">
+                    {user ? <span class="mt-auto pt-2">
                       <span aria-hidden="true" class="block h-2 rounded-full bg-noir/15"><span class="block h-full rounded-full bg-noir" style={{ width: `${p.pct}%` }}></span></span>
                       <span class="mt-1.5 flex items-center justify-between text-xs font-bold tabular-nums"><span>{p.done} dari {p.total} butir</span><span class="inline-flex items-center gap-1">{p.done === 0 ? "Mulai" : "Lanjutkan"}<ArrowRight aria-hidden className="size-3.5 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" /></span></span>
-                    </span>
+                    </span> : <span class="mt-auto inline-flex items-center gap-1 pt-2 text-xs font-bold">Lihat langkahnya<ArrowRight aria-hidden className="size-3.5" /></span>}
                   </a>
                 </li>
               ))}
             </ul>
+            <EmptyState art="cari" data-kosong hidden title="Tidak ada hasil" class="mt-4">Tidak ada proyek yang cocok. Coba kata lain atau pilih semua tingkat dan bidang.</EmptyState>
           </section>
         )}
 
@@ -101,3 +124,27 @@ const STAGES = [
     </main>
   </div>
 </Base>
+
+<script>
+  const items = [...document.querySelectorAll<HTMLElement>("[data-proyek]")];
+  const search = document.querySelector<HTMLInputElement>("[data-cari]");
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-saring]")];
+  const picked: Record<string, string> = { level: "", bidang: "" };
+  function apply() {
+    const q = search!.value.trim().toLowerCase();
+    let shown = 0;
+    for (const el of items) {
+      const ok = Object.entries(picked).every(([k, v]) => !v || el.dataset[k] === v) && (!q || el.dataset.judul!.includes(q));
+      el.hidden = !ok;
+      if (ok) shown++;
+    }
+    document.querySelector("[data-jumlah]")!.textContent = `${shown} proyek`;
+    document.querySelector<HTMLElement>("[data-kosong]")!.hidden = shown > 0;
+  }
+  search?.addEventListener("input", apply);
+  for (const b of buttons) b.addEventListener("click", () => {
+    picked[b.dataset.saring!] = b.dataset.nilai!;
+    for (const o of buttons) if (o.dataset.saring === b.dataset.saring) o.setAttribute("aria-pressed", String(o === b));
+    apply();
+  });
+</script>

@@ -26,3 +26,27 @@ export async function doneItems(userId: string, project: string): Promise<Set<st
   const { data } = await (await createClient()).from("studio_checks").select("item").eq("user_id", userId).eq("project", project);
   return new Set((data ?? []).map((r) => r.item));
 }
+
+export type Preview = Pick<Def, "slug" | "title" | "summary" | "level" | "est_hours"> & { steps: Pick<Step, "slug" | "title" | "stage" | "est_minutes">[] };
+
+// For signed-out visitors; empty until the feature is open to everyone.
+export async function publicStudio(): Promise<Preview[]> {
+  const { data } = await (await createClient()).rpc("studio_public");
+  return (data ?? []) as Preview[];
+}
+
+// Published projects with this learner's tick counts, most recently ticked
+// first in `lastAt`. Two queries, whatever the number of projects.
+export async function myProgress(userId: string) {
+  const db = await createClient();
+  const [{ data: defs }, { data: ticks }] = await Promise.all([
+    db.from("studio_defs").select(`${DEF}, studio_steps(checks)`).eq("status", "published").order("position").order("created_at"),
+    db.from("studio_checks").select("project, item, done_at").eq("user_id", userId).order("done_at", { ascending: false }),
+  ]);
+  return ((defs ?? []) as unknown as (Def & { studio_steps: { checks: Check[] }[] })[]).map(({ studio_steps, ...d }) => {
+    const mine = (ticks ?? []).filter((t) => t.project === d.slug);
+    const done = new Set(mine.map((t) => t.item));
+    const checks = studio_steps.flatMap((s) => s.checks);
+    return { ...d, total: checks.length, done: checks.filter((c) => done.has(c.id)).length, lastAt: (mine[0]?.done_at as string | undefined) ?? null };
+  });
+}

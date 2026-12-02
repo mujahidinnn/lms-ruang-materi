@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
+import { fieldOf } from "./fields";
 import { stepInput } from "./schema";
 import { STAGES } from "./stages";
 import { cleanStudioUrl } from "./url";
@@ -33,4 +34,9 @@ test("rejects http, other schemes, logins, local and IP hosts", () => {
   for (const bad of ["http://a.com", "javascript:alert(1)", "https://user:pw@a.com", "https://localhost", "https://192.168.0.1", "https://a", "https://a.local", "https://a.com/ b", "ftp://a.com", ""]) {
     expect(cleanStudioUrl(bad), bad).toBeNull();
   }
+});
+
+test("every project in content/studio has a field", async () => {
+  const slugs = (await readdir(new URL("../../content/studio/", import.meta.url))).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
+  expect(slugs.filter((s) => fieldOf(s) === "lainnya")).toEqual([]);
 });

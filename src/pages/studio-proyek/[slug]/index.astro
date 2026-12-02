@@ -3,8 +3,9 @@ import { ArrowLeft, ArrowRight, Check, Clock } from "lucide-react";
 import SubmitUrl from "@/components/studio/SubmitUrl";
 import { StudioAlur, StudioBrief, StudioDeploy, StudioDokumen, StudioIde, StudioNgoding, StudioRancang, StudioTeknologi } from "@/components/ui/icons";
 import { card, primaryButton } from "@/components/ui/styles";
-import { getCurrentUser } from "@/lib/dal";
-import { doneItems, getDef } from "@/lib/studio/data";
+import { getCurrentUser, signInPath } from "@/lib/dal";
+import { SITE_URL } from "@/lib/site";
+import { doneItems, getDef, publicStudio, type Step } from "@/lib/studio/data";
 import { LEVELS, STAGES } from "@/lib/studio/stages";
 import { createClient } from "@/lib/supabase/server";
 import SiteHeader from "../../../components/SiteHeader.astro";
@@ -12,17 +13,23 @@ import StudioProgress from "../../../components/StudioProgress.astro";
 import Base from "../../../layouts/Base.astro";
 
 const user = await getCurrentUser();
-if (!user) return Astro.rewrite("/404");
 const { slug } = Astro.params as { slug: string };
-const data = await getDef(slug);
-if (!data || (data.def.status !== "published" && user.role !== "admin")) return Astro.rewrite("/404");
-const { def, steps } = data;
-const db = await createClient();
-const [done, { data: proj }, { data: me }] = await Promise.all([
-  doneItems(user.id, def.slug),
-  db.from("studio_projects").select("url").eq("user_id", user.id).eq("project", def.slug).maybeSingle(),
-  db.from("profiles").select("public_handle").eq("user_id", user.id).single(),
-]);
+// Signed out: titles of the steps only, and only once the feature is open.
+const preview = user ? null : (await publicStudio()).find((p) => p.slug === slug);
+const data = user ? await getDef(slug) : preview ? { def: { ...preview, status: "published" as const }, steps: preview.steps.map((s) => ({ ...s, checks: [] as Step["checks"] })) } : null;
+if (!data || (data.def.status !== "published" && user?.role !== "admin")) return Astro.rewrite("/404");
+const { def } = data;
+const steps: Pick<Step, "slug" | "title" | "stage" | "est_minutes" | "checks">[] = data.steps;
+const db = user ? await createClient() : null;
+const [done, proj, me] = user && db
+  ? await Promise.all([
+      doneItems(user.id, def.slug),
+      db.from("studio_projects").select("url").eq("user_id", user.id).eq("project", def.slug).maybeSingle().then((r) => r.data),
+      db.from("profiles").select("public_handle").eq("user_id", user.id).single().then((r) => r.data),
+    ])
+  : [new Set<string>(), null, null];
+const signIn = signInPath(`/studio-proyek/${def.slug}`);
+const stepHref = (s: { slug: string }) => (user ? `/studio-proyek/${def.slug}/${s.slug}` : signIn);
 const total = steps.reduce((n, s) => n + s.checks.length, 0);
 const doneCount = steps.reduce((n, s) => n + s.checks.filter((c) => done.has(c.id)).length, 0);
 const stepDone = (s: (typeof steps)[number]) => s.checks.filter((c) => done.has(c.id)).length;
@@ -31,7 +38,7 @@ const resume = steps.find((s) => !finished(s)) ?? steps[0];
 const ICON = { brief: StudioBrief, brainstorming: StudioIde, teknologi: StudioTeknologi, merancang: StudioRancang, ngoding: StudioNgoding, uji: StudioAlur, deploy: StudioDeploy, dokumentasi: StudioDokumen };
 ---
 
-<Base title={def.title} description={def.summary || `Panduan proyek ${def.title}.`} noindex>
+<Base title={def.title} description={def.summary || `Panduan proyek ${def.title}.`} canonical={`${SITE_URL}/studio-proyek/${def.slug}`} noindex={user !== null}>
   <div class="relative flex flex-1 flex-col">
     <SiteHeader />
     <main class="flex-1 px-5 pb-20 sm:px-10">
@@ -48,8 +55,8 @@ const ICON = { brief: StudioBrief, brainstorming: StudioIde, teknologi: StudioTe
 
         {steps.length > 0 && (
           <div class={`mt-6 flex flex-wrap items-center gap-4 p-5 ${card}`}>
-            <div class="min-w-0 flex-1 basis-56"><StudioProgress total={total} done={doneCount} /></div>
-            <a href={`/studio-proyek/${def.slug}/${resume.slug}`} class={primaryButton}>{doneCount === 0 ? "Mulai" : doneCount === total ? "Tinjau lagi" : "Lanjutkan"}<ArrowRight aria-hidden className="size-4" /></a>
+            <div class="min-w-0 flex-1 basis-56">{user ? <StudioProgress total={total} done={doneCount} /> : <p class="text-sm text-zinc-400">Masuk untuk membuka arahan lengkap tiap langkah dan menyimpan progresmu.</p>}</div>
+            <a href={stepHref(resume)} class={primaryButton}>{!user ? "Masuk untuk mulai" : doneCount === 0 ? "Mulai" : doneCount === total ? "Tinjau lagi" : "Lanjutkan"}<ArrowRight aria-hidden className="size-4" /></a>
           </div>
         )}
 
@@ -69,7 +76,7 @@ const ICON = { brief: StudioBrief, brainstorming: StudioIde, teknologi: StudioTe
                   <ul class="mt-3 grid gap-1">
                     {steps.filter((s) => s.stage === st.id).map((s) => (
                       <li>
-                        <a href={`/studio-proyek/${def.slug}/${s.slug}`} class="flex min-h-12 items-center gap-3 rounded-xl px-2 hover:bg-zinc-800/60">
+                        <a href={stepHref(s)} class="flex min-h-12 items-center gap-3 rounded-xl px-2 hover:bg-zinc-800/60">
                           <span aria-hidden class:list={["grid size-7 shrink-0 place-items-center rounded-full border-2 border-noir text-xs font-bold tabular-nums", finished(s) ? "bg-matcha-300 text-noir" : "bg-zinc-900"]}>{finished(s) ? <Check className="size-4" strokeWidth={3} /> : steps.indexOf(s) + 1}</span>
                           <span class="min-w-0 flex-1 font-medium">{s.title}</span>
                           {s.est_minutes && <span class="text-xs text-zinc-500 max-sm:hidden">{s.est_minutes} menit</span>}
@@ -84,11 +91,11 @@ const ICON = { brief: StudioBrief, brainstorming: StudioIde, teknologi: StudioTe
           })}
         </ol>
 
-        <section id="hasil" aria-labelledby="hasil-judul" class={`mt-8 scroll-mt-6 p-5 sm:p-6 ${card}`}>
+        {user && <section id="hasil" aria-labelledby="hasil-judul" class={`mt-8 scroll-mt-6 p-5 sm:p-6 ${card}`}>
           <h2 id="hasil-judul" class="text-xl font-extrabold">Kirim hasil akhir</h2>
           <p class="mt-1 mb-4 text-sm text-zinc-400">Tempel alamat proyekmu yang sudah online. Kalau profil publikmu aktif, alamat ini tampil di sana sebagai karyamu.</p>
           <SubmitUrl client:load project={def.slug} saved={proj?.url ?? null} handle={me?.public_handle ?? null} />
-        </section>
+        </section>}
       </div>
     </main>
   </div>
