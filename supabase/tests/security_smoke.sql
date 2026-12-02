@@ -1,5 +1,5 @@
 begin;
-select plan(131);
+select plan(133);
 
 -- Setup as postgres. Murid asks for admin in its metadata.
 insert into auth.users (id, email, raw_user_meta_data)
@@ -888,6 +888,20 @@ select is((select count from public.error_log where path = '/uji' and resolved_a
 select ok(
   not has_function_privilege('authenticated', 'public.reminder_candidates(int)', 'execute'),
   'learners cannot list reminder recipients'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'public.shown_avatar(uuid)', 'execute'),
+  'learners cannot read another avatar directly'
+);
+
+reset role;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a7', 'avatar@uji.test');
+select throws_ok(
+  $$ update public.profiles set avatar = '0-0-5' where user_id = '00000000-0000-0000-0000-0000000000a7' $$,
+  '23514',
+  'avatar_locked',
+  'the crown stays locked without a badge'
 );
 
 select * from finish();

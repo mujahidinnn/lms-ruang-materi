@@ -5,6 +5,9 @@ import ActionForm from "@/components/admin/ActionForm";
 import { field } from "@/components/admin/editor";
 import PasswordInput from "@/components/auth/PasswordInput";
 import AjakTeman from "@/components/profil/AjakTeman";
+import AvatarPicker from "@/components/profil/AvatarPicker";
+import ShareProfile from "@/components/profil/ShareProfile";
+import { TrackIcon } from "@/components/ui/icons";
 import ExportButton from "@/components/dashboard/ExportButton";
 import { card, primaryButton } from "@/components/ui/styles";
 import { SITE_URL } from "@/lib/site";
@@ -21,16 +24,25 @@ const ZONES = [...INDONESIA, ...Intl.supportedValuesOf("timeZone").filter((z) =>
 const user = await signedIn(Astro);
 if (user instanceof Response) return user;
 const db = await createClient();
-const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: certs }, { data: bdg }, { data: ids }, { data: sessions }] = await Promise.all([
-  db.from("profiles").select("display_name, created_at, timezone, guardian_consent, age_group, announce_email, weekly_goal, leaderboard_opt_in, public_handle").eq("user_id", user.id).single(),
+const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: certs }, { data: bdg }, { data: ids }, { data: sessions }, { data: trackRows }, { count: babDone }, { data: passed }] = await Promise.all([
+  db.from("profiles").select("display_name, created_at, timezone, guardian_consent, age_group, announce_email, weekly_goal, leaderboard_opt_in, public_handle, avatar").eq("user_id", user.id).single(),
   db.rpc("my_referral").maybeSingle(),
   db.rpc("admin_user_recap", { target: user.id }),
   db.from("learning_streaks").select("current_days, best_days").eq("user_id", user.id).maybeSingle(),
   db.from("certificates").select("code, topics(title)").eq("user_id", user.id).order("issued_at"),
-  db.from("badges").select("tracks(title)").eq("user_id", user.id),
+  db.from("badges").select("track_id, tracks(title)").eq("user_id", user.id),
   db.auth.getUserIdentities(),
   db.rpc("my_sessions"),
+  db.from("tracks").select("id, slug, icon, title").order("created_at"),
+  db.from("chapter_progress").select("chapter_id", { count: "exact", head: true }).eq("user_id", user.id),
+  db.from("exam_attempts").select("exam_id").eq("user_id", user.id).eq("passed", true),
 ]);
+const photo = (ids?.identities.find((i) => i.provider === "google")?.identity_data?.avatar_url as string | undefined) ?? null;
+const earned = new Set((bdg ?? []).map((b) => (b as unknown as { track_id: string }).track_id));
+const progress = { bab: babDone ?? 0, ujian: new Set((passed ?? []).map((a) => a.exam_id)).size, badge: earned.size };
+// What the share card shows: the chosen avatar, or the Google photo when it is the choice.
+const shared = p?.avatar === "google" ? photo : (p?.avatar ?? null);
+const tracks = (trackRows ?? []) as { id: string; slug: string; icon: string | null; title: string }[];
 const wins = {
   certs: ((certs ?? []) as unknown as { code: string; topics: { title: string } | null }[]).map((c) => ({ code: c.code, title: c.topics?.title ?? "Kelas" })),
   badges: ((bdg ?? []) as unknown as { tracks: { title: string } | null }[]).flatMap((b) => (b.tracks ? [b.tracks.title] : [])),
@@ -71,30 +83,54 @@ const zone = p?.timezone ?? "Asia/Jakarta";
         {recap ? <Recap recap={recap as RecapData} streak={{ current: st?.current_days ?? 0, best: st?.best_days ?? 0 }} wins={wins} /> : <p class="rounded-2xl bg-zinc-900 p-8 text-center text-zinc-400 shadow-soft">Rekap belum tersedia.</p>}
       </div>
       <div id="panel-umum" role="tabpanel" aria-labelledby="tab-umum">
-      <div class="mt-4 grid items-start gap-4 sm:mt-6 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr]">
-      <div class="flex items-end gap-4 overflow-hidden rounded-2xl bg-noir px-5 pt-5 text-on-noir lg:col-start-2 lg:row-start-1">
-        <div class="min-w-0 pb-5">
+      <div class="mt-4 grid items-start gap-4 sm:mt-6 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_auto_1fr]">
+      <div class="flex items-center gap-4 rounded-2xl bg-noir p-5 text-on-noir lg:col-start-2 lg:row-start-1">
+        <AvatarPicker client:load saved={p?.avatar ?? ""} photo={photo} earned={progress} />
+        <div class="min-w-0">
           <p class="truncate text-2xl font-extrabold">{p?.display_name || "Tanpa nama"}</p>
           <p class="truncate text-sm text-on-noir/60">{user.email}</p>
-          <a href="/nilai" class="mt-4 inline-flex min-h-10 items-center rounded-full bg-matcha-300 px-4 text-sm font-bold text-noir">Lihat pencapaian</a>
+          <a href="/nilai" class="mt-3 inline-flex min-h-10 items-center rounded-full bg-matcha-300 px-4 text-sm font-bold text-noir">Lihat pencapaian</a>
         </div>
-        <div class="ml-auto flex h-28 w-20 shrink-0 sm:h-36 sm:w-24 items-end justify-center overflow-hidden rounded-t-full bg-matcha-300 pt-3"><img src="/ilustrasi/kode.svg" alt="" width="890" height="1220" class="h-full w-auto -scale-x-100" /></div>
       </div>
-      <dl class="grid grid-cols-3 gap-3 lg:col-start-2 lg:row-start-2">
-        {[
-          { label: "Streak", value: st?.current_days ?? 0, unit: "hari", tone: "bg-tile-mint" },
-          { label: "Sertifikat", value: wins.certs.length, unit: "kelas", tone: "bg-tile-peach" },
-          { label: "Badge", value: wins.badges.length, unit: "roadmap", tone: "bg-tile-butter" },
-        ].map((t) => (
-          <div class={`rounded-2xl p-4 ${t.tone}`}>
-            <dt class="text-xs text-zinc-300">{t.label}</dt>
-            <dd class="mt-1 text-3xl font-extrabold tabular-nums text-zinc-50">{t.value}</dd>
-            <p class="text-xs text-zinc-300">{t.unit}</p>
-          </div>
-        ))}
-      </dl>
+      <div class="grid gap-3 lg:col-start-2 lg:row-start-2">
+        <dl class="grid grid-cols-2 gap-3">
+          {[
+            { label: "Streak", value: st?.current_days ?? 0, unit: "hari", tone: "bg-tile-mint" },
+            { label: "Sertifikat", value: wins.certs.length, unit: "kelas", tone: "bg-tile-peach" },
+          ].map((t) => (
+            <div class={`rounded-2xl p-4 ${t.tone}`}>
+              <dt class="text-xs text-zinc-300">{t.label}</dt>
+              <dd class="mt-1 text-3xl font-extrabold tabular-nums text-zinc-50">{t.value}</dd>
+              <p class="text-xs text-zinc-300">{t.unit}</p>
+            </div>
+          ))}
+        </dl>
+        {tracks.length > 0 && (
+          <section aria-labelledby="badge" class={`p-4 sm:p-5 ${card}`}>
+            <h2 id="badge" class="font-bold">Badge <span class="tabular-nums text-zinc-400">{earned.size} dari {tracks.length}</span></h2>
+            <ul class="mt-3 flex flex-wrap gap-2">
+              {tracks.map((t) => {
+                const got = earned.has(t.id);
+                const label = `${t.title}${got ? ", didapat" : ", belum"}`;
+                return (
+                  <li title={label} class={`grid size-12 place-items-center rounded-full ${got ? "bg-tile-butter ring-2 ring-accent" : "border border-dashed border-zinc-600 text-zinc-500"}`}>
+                    <TrackIcon slug={t.slug} icon={t.icon} className={`size-7 ${got ? "" : "opacity-40 grayscale"}`} />
+                    <span class="sr-only">{label}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </div>
 
-      <section aria-labelledby="data" class={`p-5 sm:p-8 lg:col-start-1 lg:row-span-3 lg:row-start-1 ${card}`}>
+      <section aria-labelledby="pamer" class={`p-5 sm:p-8 lg:col-start-1 lg:row-start-1 ${card}`}>
+        <h2 id="pamer" class="text-xl font-bold tracking-tight">Pamerkan profilmu</h2>
+        <p class="mt-1 mb-4 text-sm text-zinc-400">Satu gambar berisi avatar, progres, badge, dan sertifikatmu, siap untuk story atau chat.{!p?.public_handle && " Isi alamat profil publik di bawah kalau mau menyertakan tautan."}</p>
+        <ShareProfile client:visible name={p?.display_name || "Tanpa nama"} avatar={shared} url={p?.public_handle ? `${SITE_URL}/u/${p.public_handle}` : null} stats={[["bab selesai", progress.bab], ["ujian lulus", progress.ujian], ["hari streak", st?.current_days ?? 0]]} awards={[...wins.badges.map((b) => `Badge ${b}`), ...wins.certs.map((c) => `Sertifikat ${c.title}`)]} />
+      </section>
+
+      <section aria-labelledby="data" class={`p-5 sm:p-8 lg:col-start-1 lg:row-span-3 lg:row-start-2 ${card}`}>
         <h2 id="data" class="text-xl font-bold tracking-tight">Data diri</h2>
         <p class="mt-1 text-sm text-zinc-400">{user.email}</p>
         <ActionForm client:load action="simpanProfil" className="mt-4 grid gap-4" data-confirm="Cabut persetujuan?" data-confirm-text="Progres bab, kuis, dan latihan kode berhenti tersimpan sampai kamu memilih usia lagi." data-confirm-action="Cabut" data-confirm-if="usia=" data-confirm-danger>
@@ -123,7 +159,7 @@ const zone = p?.timezone ?? "Asia/Jakarta";
             <label class="text-zinc-400">
               Alamat profil publik, kosongkan kalau tidak mau
               <span class="mt-1 flex items-center gap-1 rounded-xl bg-zinc-800/60 px-3"><span class="text-zinc-500">/u/</span><input name="public_handle" maxlength={30} value={p?.public_handle ?? ""} placeholder="namamu" class="min-h-11 w-full bg-transparent text-zinc-50 outline-none placeholder:text-zinc-500" /></span>
-              <span class="mt-1 block text-xs text-zinc-500">Menampilkan nama, sertifikat, dan lencanamu. Perlu nama tampilan dan persetujuan usia (18+ atau izin orang tua).</span>
+              <span class="mt-1 block text-xs text-zinc-500">Menampilkan nama, avatar, sertifikat, dan lencanamu. Perlu nama tampilan dan persetujuan usia (18+ atau izin orang tua).</span>
             </label>
             {p?.public_handle && <a href={`/u/${p.public_handle}`} class="text-accent hover:underline">Lihat profil publikmu</a>}
           </fieldset>

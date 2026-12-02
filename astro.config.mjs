@@ -28,5 +28,7 @@ export default defineConfig({
     plugins: [tailwindcss()],
     // The Vercel env keeps its NEXT_PUBLIC_ names from the Next.js build.
     envPrefix: ["PUBLIC_", "NEXT_PUBLIC_"],
+    // @vercel/og loads its wasm and font with require("fs"); bundled it breaks.
+    ssr: { external: ["@vercel/og"] },
   },
 });

@@ -1,6 +1,7 @@
 import { redirect, refresh } from "@/lib/request";
 import { z } from "zod";
 import { getCurrentUser, requireUser } from "@/lib/dal";
+import { AVATAR_RE } from "@/lib/avatar";
 import { safeNext } from "@/lib/safe-next";
 import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
@@ -45,6 +46,17 @@ export async function simpanProfil(_: State, form: FormData): Promise<State> {
     .eq("user_id", user.id);
   if (error) return { error: error.code === "23505" ? "Alamat profil itu sudah dipakai orang lain." : "Gagal menyimpan. Periksa zona waktunya." };
   return { ok: "Tersimpan." };
+}
+
+export async function simpanAvatar(_: State, form: FormData): Promise<State> {
+  const user = await requireUser("/profil");
+  const parsed = z.string().regex(AVATAR_RE).safeParse(form.get("avatar"));
+  if (!parsed.success) return { error: "Avatar tidak valid." };
+  // The avatar_locks trigger rejects parts not earned yet.
+  const { error } = await (await createClient()).from("profiles").update({ avatar: parsed.data }).eq("user_id", user.id);
+  if (error) return { error: error.message.includes("avatar_locked") ? "Bagian itu masih terkunci." : "Gagal menyimpan avatar." };
+  refresh();
+  return { ok: "Avatar tersimpan." };
 }
 
 // Everything stored about the learner, read through their own RLS.
