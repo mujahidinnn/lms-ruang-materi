@@ -1,0 +1,883 @@
+{
+  "slug": "pelacakan-armada-realtime",
+  "title": "Pelacakan Armada Real-time",
+  "summary": "Bangun sistem pelacakan kendaraan dari ujung ke ujung: simulator GPS Node yang mengirim posisi tiap detik, API Express 5 dengan kunci per perangkat, validasi, batas laju, dan idempotensi, PostgreSQL + PostGIS dengan geofence masuk/keluar, siaran WebSocket ke peta MapLibre yang bergerak halus, playback dan analitik harian, tes node:test dan Playwright, lalu deploy dengan Docker Compose dan Caddy.",
+  "level": "pro",
+  "est_hours": 16,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "brief-armada-segara-jaya",
+      "title": "Brief: armada antar-jemput yang bisa dilihat langsung",
+      "est_minutes": 20,
+      "body": "## Masalahnya\n\nSebuah perusahaan antar-jemput di kota fiktif **Segara Jaya** punya tiga kendaraan (dua bus dan satu van). Operator di kantor sekarang menelepon sopir untuk bertanya \"sudah sampai mana?\". Mereka ingin satu halaman web yang menampilkan posisi tiap kendaraan **saat itu juga**, memberi tahu kalau kendaraan masuk atau keluar dari terminal, kampus, pasar, atau depo, dan bisa memutar ulang perjalanan kemarin.\n\nKamu akan membangun sistemnya dari ujung ke ujung: perangkat GPS (dalam bentuk simulator), API penerima data, database spasial, penyiaran real-time ke browser, peta, tes otomatis, dan deploy.\n\n> Semuanya **fiktif**: kota, rute, nama kendaraan, dan data. Kamu tidak memakai peta atau tile sungguhan, jadi proyek ini berjalan penuh tanpa akun layanan apa pun.\n\n## Langkah-langkah\n\n1. Buat folder proyek `pelacakan-armada` dan jalankan `git init` di dalamnya.\n2. Salin brief di bagian Bahan menjadi `docs/brief.md`. Baca sampai habis.\n3. Dengan kata-katamu sendiri, tulis di bagian atas berkas itu satu paragraf: siapa pemakainya, apa yang mereka lihat, dan apa yang **tidak** akan kamu bangun. Contoh batasan yang masuk akal: tidak ada aplikasi sopir sungguhan, tidak ada peta jalan sungguhan, tidak ada banyak peran pengguna.\n4. Commit dengan pesan `Tambah brief`.\n\n## Hasil akhir yang dibayangkan\n\n![Peta armada di kota fiktif: tiga marker berwarna bergerak di jalan, zona geofence berwarna hijau muda, daftar armada dan event di panel kiri](/studio/pelacakan-armada-realtime/live.webp)\n\nGambar di atas adalah hasil akhir. Marker berpindah halus tiap detik, warnanya mengikuti status (hijau bergerak, kuning berhenti, merah tidak ada kabar), garis tipis di belakangnya adalah jejak, dan panel kiri mencatat setiap masuk atau keluar zona.\n\n## Bacaan pendukung\n\nProyek ini memakai ide dari beberapa kelas. Tidak wajib dibaca dulu, tapi akan membantu di langkah tertentu:\n\n- [PostGIS](/belajar/postgis): tipe geometry dan geography, indeks GiST, fungsi seperti `ST_Covers` dan `ST_Length`.\n- [MapLibre GL JS](/belajar/maplibre-gl-js): peta, sumber data GeoJSON, layer, dan marker.\n- [WebSocket dan real-time](/belajar/websocket-dan-realtime): koneksi dua arah dan cara menyiarkan pesan.\n- [Analisis spasial dengan Turf.js](/belajar/analisis-spasial-dengan-turf-js): ide jarak dan titik di dalam poligon di sisi browser.\n",
+      "materials": [
+        {
+          "id": "m-ar-brief",
+          "kind": "kode",
+          "name": "docs/brief.md",
+          "lang": "markdown",
+          "content": "# Brief: Pelacakan Armada Real-time\n\n## Pemakai\nOperator perusahaan antar-jemput di kota fiktif Segara Jaya. Mereka membuka satu halaman web di kantor.\n\n## Yang harus bisa dilakukan\n1. Melihat posisi setiap kendaraan di peta, bergerak halus, hampir seketika (target: kurang dari 2 detik dari perangkat ke layar).\n2. Melihat status tiap kendaraan: bergerak, berhenti, atau tidak ada kabar.\n3. Mendapat catatan otomatis ketika kendaraan masuk atau keluar dari zona: Terminal Pusat, Kampus Segara, Pasar Induk, Depo Armada.\n4. Memutar ulang perjalanan satu hari dengan penggeser waktu.\n5. Melihat ringkasan satu hari: jarak tempuh, kecepatan rata-rata, dan berapa kali berhenti lebih dari 5 menit.\n\n## Aturan\n- Hanya admin yang login yang boleh melihat peta dan data.\n- Tiap perangkat punya kunci API sendiri; kunci tidak boleh tersimpan polos di database.\n- Pengiriman yang sama dua kali (misalnya karena jaringan putus) tidak boleh membuat data ganda.\n- Semuanya harus bisa berjalan di laptop dengan Docker, dan bisa di-deploy ke satu VPS kecil.\n\n## Di luar lingkup\nAplikasi sopir, peta jalan sungguhan, banyak peran pengguna, penagihan, ekspor laporan.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-brief-folder",
+          "text": "Folder pelacakan-armada sudah dibuat dengan git init."
+        },
+        {
+          "id": "ar-brief-batas",
+          "text": "docs/brief.md berisi paragraf pemakai dan daftar hal yang tidak akan dibangun."
+        },
+        {
+          "id": "ar-brief-latar",
+          "text": "Aku bisa menjelaskan kelima hal yang harus bisa dilakukan sistem."
+        },
+        {
+          "id": "ar-brief-commit",
+          "text": "Brief sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "pilih-protokol-dan-bentuk-data",
+      "title": "Brainstorming: HTTP atau MQTT, WebSocket atau SSE",
+      "est_minutes": 25,
+      "body": "## Empat keputusan sebelum menulis kode\n\nSistem real-time mudah menjadi rumit sejak awal. Di langkah ini kamu memutuskan hal-hal yang akan membentuk semua kode berikutnya, dan menuliskan alasannya.\n\n### 1. Perangkat ke server: HTTP atau MQTT?\n\n**MQTT** dirancang untuk perangkat kecil di jaringan buruk: koneksi ringan yang tetap terbuka, topik, dan jaminan pengiriman. **HTTP POST** lebih sederhana: setiap orang bisa mengujinya dengan `curl`, mudah diberi autentikasi, dan semua perkakas yang kamu kenal bekerja.\n\n![Simulasi MQTT publish dan subscribe: pesan dikirim ke topik dan hanya diterima pelanggan yang filternya cocok](sim:mqtt-pubsub)\n\nCoba simulasi di atas dan perhatikan bahwa MQTT butuh satu komponen tambahan, yaitu broker. Untuk satu titik per detik dari tiga kendaraan, broker itu hanya menambah bagian yang bisa rusak. **Keputusan proyek ini: HTTP POST** dengan kunci API per perangkat. Catat kapan keputusan ini akan kamu tinjau ulang (misalnya ribuan perangkat atau jaringan seluler yang sering putus).\n\n### 2. Server ke browser: WebSocket atau SSE?\n\n**SSE** (Server-Sent Events) hanya satu arah dari server ke browser, dan sudah menyambung ulang otomatis. **WebSocket** dua arah dan lebih fleksibel, tapi kamu yang mengurus autentikasi, detak jantung (ping), dan penyambungan ulang. Untuk proyek ini kita memilih **WebSocket** sebagai latihan, dan karena nanti kamu mungkin ingin mengirim perintah ke klien. Kalau yang kamu butuhkan hanya siaran satu arah, SSE adalah pilihan yang sah dan lebih ringan.\n\n### 3. Apa yang dikirim perangkat?\n\nSatu titik: waktu (`ts`), `lat`, `lon`, `kecepatan_kmh`, dan `arah`. Beberapa keputusan kecil yang berpengaruh besar:\n\n- **Waktu dari perangkat, bukan dari server.** Titik yang tertahan lalu dikirim terlambat tetap punya waktu yang benar. Konsekuensinya: server harus menolak waktu yang tidak masuk akal.\n- **Kunci idempotensi = (perangkat, waktu).** Kalau titik yang sama datang dua kali, yang kedua dilewati. Ini membuat pengiriman ulang aman.\n- **Boleh mengirim banyak titik sekaligus.** Perangkat yang offline lima menit mengirim 300 titik begitu tersambung.\n\n### 4. Seberapa besar data ini?\n\nHitung kasar supaya kamu tidak kaget nanti: satu perangkat, satu titik per detik, menghasilkan 86.400 baris per hari. Tiga perangkat 259.200 baris per hari. Seratus perangkat 8,64 juta baris per hari. Untuk proyek ini cukup satu tabel biasa; di langkah dokumentasi kamu akan menulis kapan itu berhenti cukup.\n\n## Langkah-langkah\n\n1. Buat `docs/keputusan.md` dengan empat judul sesuai bagian di atas.\n2. Di bawah tiap judul tulis: pilihanmu, satu alasan, dan satu syarat kapan kamu akan berubah pikiran.\n3. Tambahkan bagian \"Risiko\" dengan tiga hal yang menurutmu paling mungkin salah. Petunjuk: jam perangkat yang melenceng, GPS yang melompat, dan banyak koneksi WebSocket yang menggantung.\n4. Commit dengan pesan `Tambah catatan keputusan`.\n",
+      "materials": [],
+      "checks": [
+        {
+          "id": "ar-bs-http",
+          "text": "docs/keputusan.md memilih HTTP atau MQTT beserta alasan dan syarat meninjau ulang."
+        },
+        {
+          "id": "ar-bs-ws",
+          "text": "Pilihan WebSocket atau SSE tercatat dengan alasan."
+        },
+        {
+          "id": "ar-bs-waktu",
+          "text": "Aku bisa menjelaskan mengapa waktu titik berasal dari perangkat dan bagaimana (perangkat, waktu) membuat pengiriman ulang aman."
+        },
+        {
+          "id": "ar-bs-risiko",
+          "text": "Bagian Risiko berisi tiga hal yang mungkin salah."
+        },
+        {
+          "id": "ar-bs-commit",
+          "text": "Catatan keputusan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-stack-armada",
+      "title": "Teknologi: Node, Express 5, PostGIS, ws, MapLibre",
+      "est_minutes": 25,
+      "body": "## Daftar bahan dan alasannya\n\n| Kebutuhan | Pilihan | Mengapa |\n| --- | --- | --- |\n| Runtime | Node.js 24 (minimal 22) | `fetch`, `node:test`, dan `--env-file` sudah bawaan |\n| API | Express 5.3 | Handler `async` yang melempar galat otomatis diteruskan ke penangan galat |\n| Database | PostgreSQL 18 + PostGIS 3.7 | tipe spasial, indeks GiST, `ST_Covers`, `ST_Length` |\n| Klien database | `pg` 8 | murni dan jelas; query parameter mencegah injeksi SQL |\n| WebSocket | `ws` 8 | pustaka WebSocket Node yang paling umum, tanpa lapisan tambahan |\n| Peta | MapLibre GL JS 6 | peta vektor bersumber terbuka, cocok untuk marker dan layer GeoJSON |\n| Tes | `node:test`, Playwright 1.65 | tanpa kerangka tes tambahan; browser sungguhan untuk peta |\n| Kontainer | Docker Compose, Caddy 2.11 | satu perintah untuk menyalakan semuanya, HTTPS otomatis |\n\nSemua versi di atas disematkan persis di `package.json` dan `compose.yaml` (tanpa tanda `^`), supaya proyekmu tidak berubah sendiri.\n\n## Tiga hal yang perlu kamu tahu\n\n- **MapLibre GL JS versi 6 hanya dibagikan sebagai modul ES** (`maplibre-gl.mjs`). Kamu akan memuatnya dengan `import` di JavaScript browser, bukan dengan tag `<script>` biasa seperti di tutorial lama. Server kita menyajikan berkasnya dari `node_modules`, jadi tidak perlu bundler dan tidak ada CDN.\n- **Tanpa tile.** Kota ini fiktif. Latar, jalan, dan zona digambar dari data kita sendiri lewat layer GeoJSON, sehingga peta tidak meminta apa pun ke luar. Tes Playwright nanti justru memeriksa bahwa tidak ada permintaan keluar.\n- **Hash kunci dan kata sandi memakai `node:crypto`**: SHA-256 untuk kunci perangkat yang acak 192 bit, dan scrypt untuk kata sandi admin yang dipilih manusia. Tidak ada paket tambahan.\n\n## Langkah-langkah\n\n1. Periksa versi alatmu: `node -v` (22 atau lebih), `docker --version`, dan `docker compose version`.\n2. Buka tautan di bagian Bahan dan baca bagian yang disebutkan:\n   - dokumentasi `ST_Covers` dan `ST_Length` (perhatikan beda `geometry` dan `geography`),\n   - halaman BRIN di dokumentasi PostgreSQL (kapan BRIN cocok),\n   - panduan migrasi Express 5.\n3. Tambahkan bagian \"Teknologi\" di `docs/keputusan.md`: tabel di atas, plus satu kalimat tentang apa yang kamu **tidak** pakai (misalnya ORM, bundler, kerangka frontend) dan mengapa.\n4. Commit dengan pesan `Catat pilihan teknologi`.\n",
+      "materials": [
+        {
+          "id": "m-ar-postgis-covers",
+          "kind": "tautan",
+          "name": "PostGIS: ST_Covers",
+          "url": "https://postgis.net/docs/ST_Covers.html"
+        },
+        {
+          "id": "m-ar-postgis-length",
+          "kind": "tautan",
+          "name": "PostGIS: ST_Length",
+          "url": "https://postgis.net/docs/ST_Length.html"
+        },
+        {
+          "id": "m-ar-pg-brin",
+          "kind": "tautan",
+          "name": "PostgreSQL: indeks BRIN",
+          "url": "https://www.postgresql.org/docs/18/brin.html"
+        },
+        {
+          "id": "m-ar-express5",
+          "kind": "tautan",
+          "name": "Express: migrasi ke versi 5",
+          "url": "https://expressjs.com/en/guide/migrating-5.html"
+        },
+        {
+          "id": "m-ar-ws-npm",
+          "kind": "tautan",
+          "name": "ws di GitHub",
+          "url": "https://github.com/websockets/ws"
+        },
+        {
+          "id": "m-ar-maplibre-docs",
+          "kind": "tautan",
+          "name": "MapLibre GL JS: dokumentasi",
+          "url": "https://maplibre.org/maplibre-gl-js/docs/"
+        },
+        {
+          "id": "m-ar-postgis-image",
+          "kind": "tautan",
+          "name": "Image postgis/postgis di Docker Hub",
+          "url": "https://hub.docker.com/r/postgis/postgis"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-tek-versi",
+          "text": "node -v menunjukkan 22 atau lebih, dan docker compose version berjalan."
+        },
+        {
+          "id": "ar-tek-geo",
+          "text": "Aku bisa menjelaskan beda geometry (derajat) dan geography (meter)."
+        },
+        {
+          "id": "ar-tek-modul",
+          "text": "Aku tahu MapLibre 6 dimuat dengan import modul, bukan tag script klasik."
+        },
+        {
+          "id": "ar-tek-catatan",
+          "text": "docs/keputusan.md punya bagian Teknologi dan apa yang tidak dipakai."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-skema-api-dan-geofence",
+      "title": "Merancang: skema, endpoint, dan aturan geofence",
+      "est_minutes": 60,
+      "body": "## Gambar besarnya dulu\n\n![Alur data: perangkat mengirim POST ke API, API menyimpan ke PostGIS dalam satu transaksi, lalu hub WebSocket menyiarkan ke browser; REST dipakai untuk data yang sudah lewat](/studio/pelacakan-armada-realtime/alur-data.svg)\n\nPerhatikan dua jalur ke browser. **WebSocket** membawa apa yang baru terjadi. **REST** membawa yang sudah lewat (daftar awal saat halaman dibuka, riwayat, ringkasan). Halaman yang baru dibuka butuh keduanya: REST untuk keadaan sekarang, WebSocket untuk perubahan berikutnya.\n\n## Skema database\n\n![Skema enam tabel: perangkat, posisi, last_position, geofence, zone_state, geofence_event](/studio/pelacakan-armada-realtime/skema-tabel.svg)\n\nKeputusan penting dalam skema:\n\n- **`posisi` hanya ditambah.** Tidak ada `UPDATE` atau `DELETE` dalam penggunaan normal. Itu membuatnya aman, mudah diindeks, dan cocok untuk indeks **BRIN** pada waktu (sangat kecil, bekerja baik karena baris baru selalu lebih baru).\n- **Primary key `(device_id, ts)`** adalah kunci idempotensi sekaligus indeks untuk \"posisi perangkat X pada hari Y\".\n- **Indeks GiST pada `geom`** untuk pertanyaan berbasis ruang (misalnya \"titik mana yang pernah di dalam zona ini\").\n- **`last_position` satu baris per perangkat.** Peta tidak boleh memindai jutaan baris hanya untuk tahu posisi sekarang.\n- **`zone_state`** menyimpan apakah perangkat sedang di dalam zona dan berapa pembacaan berturut-turut yang berlawanan. Tanpa tabel ini kamu tidak bisa tahu apakah sebuah titik di dalam zona adalah *masuk* atau sekadar *masih di dalam*.\n\n## Aturan geofence\n\n![Titik GPS melintasi zona; tabel menunjukkan hitungan debounce dan event masuk pada pembacaan ke-4 serta keluar pada ke-7](/studio/pelacakan-armada-realtime/geofence-debounce.svg)\n\nSebuah titik \"di dalam\" zona jika `ST_Covers(zona, titik)` benar (titik tepat di garis batas dihitung di dalam). Event **masuk** atau **keluar** dibuat hanya ketika keadaan berubah, dan keadaan baru dipercaya setelah `GEOFENCE_DEBOUNCE` (bawaan 2) pembacaan berturut-turut. Alasannya: GPS selalu bergetar beberapa meter, dan kendaraan yang parkir di tepi zona bisa menghasilkan puluhan event palsu tanpa debounce.\n\nSatu aturan lagi, yang sering terlupa: **titik yang lebih tua dari posisi terakhir tidak memicu zona.** Titik tertunda dari masa lalu disimpan untuk riwayat, tapi menjalankan mesin keadaan mundur akan menghasilkan event palsu.\n\n## Endpoint\n\nTulis daftar ini ke `docs/rancangan.md` (lihat Bahan) lalu lengkapi bagian \"Pertanyaan terbuka\" milikmu sendiri.\n\n| Endpoint | Siapa | Kegunaan |\n| --- | --- | --- |\n| `POST /api/posisi` | perangkat (kunci API) | kirim satu atau banyak titik |\n| `POST /api/login` | admin | tukar kata sandi dengan token |\n| `GET /api/armada`, `/api/zona`, `/api/jalan`, `/api/event` | admin | data awal peta |\n| `GET /api/perangkat/:id/riwayat`, `/ringkasan` | admin | playback dan analitik harian |\n| `WS /ws` | admin | siaran `posisi` dan `event` |\n\n## Langkah-langkah\n\n1. Salin `docs/rancangan.md` dari bagian Bahan.\n2. Tambahkan di bawah \"Pertanyaan terbuka\" tiga pertanyaan milikmu. Contoh: apa yang terjadi kalau jam perangkat mundur satu jam? Bagaimana jika dua zona saling tumpang tindih?\n3. Gambar sendiri di kertas jalur satu titik dari perangkat sampai marker, tanpa melihat diagram. Bandingkan dengan diagram di atas.\n4. Commit dengan pesan `Tambah rancangan`.\n",
+      "materials": [
+        {
+          "id": "m-ar-rancangan",
+          "kind": "kode",
+          "name": "docs/rancangan.md",
+          "lang": "markdown",
+          "content": "# Rancangan\n\n## Tabel\nperangkat(id, nama, key_hash, aktif)\nposisi(device_id, ts, geom, kecepatan_kmh, arah)  PK(device_id, ts)  BRIN(ts)  GiST(geom)\nlast_position(device_id, ts, geom, kecepatan_kmh, arah)\ngeofence(id, nama, geom)  GiST(geom)\nzone_state(device_id, zone_id, di_dalam, hitungan)\ngeofence_event(id, device_id, zone_id, jenis, ts, geom)\n\n## Aturan\n- Titik ditolak jika: ts bukan ISO 8601, lebih dari 7 hari lalu, atau lebih dari 5 menit di depan; lat/lon di luar rentang; kecepatan di luar 0-250.\n- Titik duplikat (device_id, ts) dilewati, bukan galat.\n- Satu permintaan = satu transaksi; siaran WebSocket hanya setelah COMMIT.\n- Geofence: ST_Covers + keadaan sebelumnya + debounce 2 pembacaan.\n- Titik yang lebih tua dari last_position disimpan tetapi tidak memicu zona.\n\n## Keamanan\n- Kunci perangkat: \"<id>.<rahasia acak>\", database hanya menyimpan SHA-256 rahasia.\n- Admin: kata sandi di-hash scrypt, token HMAC 8 jam, WebSocket mengirim token lewat pesan pertama.\n- CORS: hanya asal di ALLOWED_ORIGINS. Batas laju per kunci. Body maksimal 64 KB.\n\n## Pertanyaan terbuka\n1.\n2.\n3.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-rc-alur",
+          "text": "Aku bisa menggambar jalur satu titik dari perangkat sampai marker tanpa melihat diagram."
+        },
+        {
+          "id": "ar-rc-skema",
+          "text": "Aku bisa menjelaskan fungsi last_position dan zone_state."
+        },
+        {
+          "id": "ar-rc-debounce",
+          "text": "Aku bisa menjelaskan mengapa debounce diperlukan dan mengapa titik tertunda tidak memicu zona."
+        },
+        {
+          "id": "ar-rc-dokumen",
+          "text": "docs/rancangan.md punya tiga pertanyaan terbukaku sendiri."
+        },
+        {
+          "id": "ar-rc-commit",
+          "text": "Rancangan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "siapkan-database-dengan-compose",
+      "title": "Ngoding 1: kerangka proyek, Compose, dan skema PostGIS",
+      "est_minutes": 80,
+      "body": "## Fondasi: database yang bisa dinyalakan kapan saja\n\nKamu mulai dari yang paling sulit diubah belakangan: skema database. Database berjalan di Docker (PostGIS 18-3.7 dengan `mem_limit` 256 MB), sedangkan kode Node berjalan langsung di laptopmu supaya cepat diulang.\n\n![Skema enam tabel: perangkat, posisi, last_position, geofence, zone_state, geofence_event](/studio/pelacakan-armada-realtime/skema-tabel.svg)\n\n## Langkah-langkah\n\n1. Di folder proyek, buat berkas dari bagian Bahan: `package.json`, `.gitignore`, `.dockerignore`, `.env.example`, `compose.yaml`, dan `db/init/01-skema.sql` (buat folder `db/init` dulu).\n2. Salin `.env.example` menjadi `.env` lalu isi dua rahasia database dengan nilai acak. Dua nilai lain (kata sandi admin) diisi di langkah berikutnya:\n\n```bash\ncp .env.example .env\nsed -i \"s/GANTI-sandi-db/$(openssl rand -hex 16)/g; s/GANTI-rahasia-token/$(openssl rand -hex 32)/\" .env\n```\n\n   Bentuk heksadesimal sengaja dipilih: kata sandi dengan karakter khusus bisa merusak URL koneksi. Di macOS, ganti `sed -i` dengan `sed -i ''`.\n3. Pasang dependensi dan nyalakan database:\n\n```bash\nnpm install\ndocker compose up -d\ndocker compose ps\n```\n\n   Tunggu sampai `db` berstatus `healthy`. Berkas di `db/init` hanya dijalankan **sekali**, saat volume database masih baru.\n4. Periksa hasilnya:\n\n```bash\nnpm run db:psql -- -c \"\\dt\"\nnpm run db:psql -- -c \"\\d posisi\"\n```\n\n   Kamu harus melihat tabel `perangkat`, `posisi`, `last_position`, `geofence`, `zone_state`, `geofence_event` (ditambah `spatial_ref_sys` milik PostGIS). Di `\\d posisi` cari tiga indeks: primary key, `posisi_ts_brin`, dan `posisi_geom_gist`.\n5. Jalankan `docker stats --no-stream` dan lihat batas memori `db`: 256 MiB.\n6. Commit dengan pesan `Tambah Compose dan skema` (`.env` tidak ikut karena ada di `.gitignore`; periksa dengan `git status`).\n\n## Mengapa skemanya begini\n\n- **`CHECK (id ~ '^[a-z0-9-]{3,30}$')` pada `perangkat.id`.** Id menjadi bagian kunci API dalam bentuk `<id>.<rahasia>`, jadi id tidak boleh mengandung titik.\n- **`key_hash`, bukan kunci.** Kalau database bocor, penyerang tidak mendapat kunci yang bisa dipakai.\n- **`geometry(Point, 4326)`.** Tipe dan SRID dikunci di kolom: mustahil menyimpan titik dengan sistem koordinat lain secara tidak sengaja.\n- **BRIN pada `ts`.** Indeks ini menyimpan ringkasan per blok halaman, bukan per baris, sehingga ukurannya hanya beberapa kilobita walau tabelnya besar. Cocok karena baris baru selalu lebih baru. Kelemahannya: data yang dimasukkan tidak berurutan (misalnya pengisian riwayat) membuat BRIN kurang selektif. Primary key `(device_id, ts)` tetap menjaga pencarian per perangkat cepat.\n- **`CHECK (ST_IsValid(geom))` pada zona.** Poligon yang berpotongan dirinya sendiri membuat `ST_Covers` tidak bisa dipercaya, jadi ditolak sejak masuk.\n- **`ON DELETE CASCADE` pada `zone_id`.** Menghapus zona ikut membersihkan keadaan dan event-nya.\n\n## Kalau gagal\n\n- `variable is not set` saat `docker compose up`: `.env` belum ada atau `POSTGRES_PASSWORD` kosong.\n- Tabel tidak ada: volume lama dibuat sebelum `01-skema.sql` ada. Hapus volume dengan `docker compose down -v` (aman di tahap ini karena belum ada data), lalu `up -d` lagi.\n- Port 5433 terpakai: ubah angka kiri pada `\"127.0.0.1:5433:5432\"` **dan** angka 5433 di `DATABASE_URL`.\n",
+      "materials": [
+        {
+          "id": "m-ar-package",
+          "kind": "kode",
+          "name": "package.json",
+          "lang": "json",
+          "content": "{\n  \"name\": \"pelacakan-armada\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=22\"\n  },\n  \"scripts\": {\n    \"dev\": \"node --watch --env-file=.env src/index.js\",\n    \"start\": \"node --env-file=.env src/index.js\",\n    \"db:psql\": \"docker compose exec db psql -U postgres -d armada\",\n    \"db:zona\": \"node --env-file=.env scripts/seed-zona.js\",\n    \"perangkat\": \"node --env-file=.env scripts/buat-perangkat.js\",\n    \"admin:hash\": \"node scripts/hash-admin.js\",\n    \"sim\": \"node scripts/simulator.js\",\n    \"riwayat\": \"node --env-file=.env scripts/isi-riwayat.js\",\n    \"test\": \"node --env-file=.env --test --test-concurrency=1 test/geofence.test.js test/api.test.js test/ws.test.js\",\n    \"test:peta\": \"node --env-file=.env --test test/peta.test.js\"\n  },\n  \"dependencies\": {\n    \"express\": \"5.3.0\",\n    \"maplibre-gl\": \"6.20.0\",\n    \"pg\": \"8.23.1\",\n    \"ws\": \"8.23.1\"\n  },\n  \"devDependencies\": {\n    \"playwright\": \"1.65.2\"\n  }\n}\n"
+        },
+        {
+          "id": "m-ar-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "text",
+          "content": "node_modules\n.env\nsim-keys.json\ntest-results\n"
+        },
+        {
+          "id": "m-ar-dockerignore",
+          "kind": "kode",
+          "name": ".dockerignore",
+          "lang": "text",
+          "content": "node_modules\n.env\nsim-keys.json\n.git\ntest\ntest-results\n"
+        },
+        {
+          "id": "m-ar-env",
+          "kind": "kode",
+          "name": ".env.example",
+          "lang": "text",
+          "content": "# Salin menjadi .env, lalu ganti semua nilai bertanda GANTI.\nPOSTGRES_PASSWORD=GANTI-sandi-db\nDATABASE_URL=postgres://postgres:GANTI-sandi-db@localhost:5433/armada\nTOKEN_SECRET=GANTI-rahasia-token\n# Hasil dari: npm run admin:hash -- \"kata-sandi-admin-kamu\"\nADMIN_PASSWORD_HASH=GANTI-hash\n# Hanya untuk tes di laptop (test:peta). JANGAN diisi di server.\nTES_ADMIN_SANDI=GANTI-sandi-admin\n\nPORT=3000\nALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080\nRATE_LIMIT_PER_MIN=120\nGEOFENCE_DEBOUNCE=2\nBERHENTI_MENIT=5\n"
+        },
+        {
+          "id": "m-ar-compose-db",
+          "kind": "kode",
+          "name": "compose.yaml",
+          "lang": "yaml",
+          "content": "name: armada\n\nservices:\n  db:\n    image: postgis/postgis:18-3.7\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di berkas .env}\n      POSTGRES_DB: armada\n    ports:\n      - \"127.0.0.1:5433:5432\"\n    volumes:\n      - pgdata:/var/lib/postgresql\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n    mem_limit: 256m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -h 127.0.0.1 -U postgres -d armada\"]\n      interval: 5s\n      timeout: 3s\n      retries: 12\n\nvolumes:\n  pgdata:\n"
+        },
+        {
+          "id": "m-ar-skema",
+          "kind": "kode",
+          "name": "db/init/01-skema.sql",
+          "lang": "sql",
+          "content": "CREATE EXTENSION IF NOT EXISTS postgis;\n\n-- Perangkat GPS. Yang disimpan hanya hash dari kunci, bukan kuncinya.\nCREATE TABLE perangkat (\n  id       text PRIMARY KEY CHECK (id ~ '^[a-z0-9-]{3,30}$'),\n  nama     text NOT NULL,\n  key_hash text NOT NULL,\n  aktif    boolean NOT NULL DEFAULT true,\n  dibuat   timestamptz NOT NULL DEFAULT now()\n);\n\n-- Riwayat posisi: hanya ditambah, tidak pernah diubah.\n-- Primary key (device_id, ts) sekaligus menjadi kunci idempotensi.\nCREATE TABLE posisi (\n  device_id     text NOT NULL REFERENCES perangkat (id),\n  ts            timestamptz NOT NULL,\n  geom          geometry(Point, 4326) NOT NULL,\n  kecepatan_kmh real NOT NULL DEFAULT 0,\n  arah          smallint,\n  PRIMARY KEY (device_id, ts)\n);\n-- BRIN: kecil sekali, cocok untuk kolom waktu yang terisi berurutan.\nCREATE INDEX posisi_ts_brin ON posisi USING brin (ts);\nCREATE INDEX posisi_geom_gist ON posisi USING gist (geom);\n\n-- Satu baris per perangkat: posisi terakhir, supaya peta tidak perlu memindai riwayat.\nCREATE TABLE last_position (\n  device_id     text PRIMARY KEY REFERENCES perangkat (id),\n  ts            timestamptz NOT NULL,\n  geom          geometry(Point, 4326) NOT NULL,\n  kecepatan_kmh real NOT NULL,\n  arah          smallint\n);\n\nCREATE TABLE geofence (\n  id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  nama text NOT NULL UNIQUE,\n  geom geometry(Polygon, 4326) NOT NULL CHECK (ST_IsValid(geom))\n);\nCREATE INDEX geofence_geom_gist ON geofence USING gist (geom);\n\n-- Keadaan terakhir tiap pasangan perangkat-zona, untuk mendeteksi masuk/keluar.\nCREATE TABLE zone_state (\n  device_id text NOT NULL REFERENCES perangkat (id),\n  zone_id   integer NOT NULL REFERENCES geofence (id) ON DELETE CASCADE,\n  di_dalam  boolean NOT NULL,\n  hitungan  smallint NOT NULL DEFAULT 0,\n  PRIMARY KEY (device_id, zone_id)\n);\n\nCREATE TABLE geofence_event (\n  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  device_id text NOT NULL REFERENCES perangkat (id),\n  zone_id   integer NOT NULL REFERENCES geofence (id) ON DELETE CASCADE,\n  jenis     text NOT NULL CHECK (jenis IN ('masuk', 'keluar')),\n  ts        timestamptz NOT NULL,\n  geom      geometry(Point, 4326) NOT NULL\n);\nCREATE INDEX geofence_event_ts_idx ON geofence_event (ts DESC);\n"
+        },
+        {
+          "id": "m-ar-compose-docs",
+          "kind": "tautan",
+          "name": "Docker: referensi berkas Compose",
+          "url": "https://docs.docker.com/reference/compose-file/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-db-sehat",
+          "text": "docker compose ps menunjukkan db berstatus healthy."
+        },
+        {
+          "id": "ar-db-tabel",
+          "text": "\\dt menampilkan enam tabel proyek dan \\d posisi menampilkan indeks BRIN dan GiST."
+        },
+        {
+          "id": "ar-db-mem",
+          "text": "docker stats menunjukkan batas memori db 256 MiB."
+        },
+        {
+          "id": "ar-db-env",
+          "text": ".env tidak ikut ter-commit (git status bersih dari .env)."
+        },
+        {
+          "id": "ar-db-commit",
+          "text": "Compose dan skema sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "ingest-api-dan-simulator",
+      "title": "Ngoding 2: API ingest, kunci perangkat, dan simulator GPS",
+      "est_minutes": 120,
+      "body": "## Dari perangkat ke database\n\nDi langkah ini kamu membuat pintu masuk data: `POST /api/posisi`. Pintu itu harus tahan terhadap tiga hal buruk: orang tanpa kunci, data ngawur, dan perangkat yang terlalu cerewet. Lalu kamu membuat simulator yang mengirim posisi tiga kendaraan tiap detik.\n\n![Simulasi rantai middleware: urutan batas laju, autentikasi, dan validasi menentukan respons mana yang diterima penelepon](sim:middleware-flow)\n\nMainkan simulasi di atas dengan skenario \"token salah\" dan \"isi tidak valid\", lalu tukar urutannya. Di API kita urutannya: **batas laju, lalu kunci perangkat, lalu validasi, lalu simpan.** Batas laju paling depan supaya penebak kunci pun dibatasi; kunci sebelum validasi supaya orang asing tidak mendapat rincian galat validasi kita.\n\n## Langkah-langkah\n\n1. Buat folder `src` dan `scripts`, lalu buat berkas dari bagian Bahan: `src/config.js`, `src/db.js`, `src/auth.js`, `src/ratelimit.js`, `src/validasi.js`, `src/ingest.js`, `src/app.js`, `src/server.js`, `src/index.js`, `src/kota.js`, `scripts/kendaraan.js`, `scripts/simulator.js`, dan `scripts/buat-perangkat.js`.\n2. Pastikan database masih jalan (`docker compose ps`), lalu mulai API di terminal pertama:\n\n```bash\nnpm run dev\n```\n\n   Keluaran: `API armada di http://localhost:3000`.\n3. Di terminal kedua, periksa API dan database:\n\n```bash\ncurl -s localhost:3000/api/health\n```\n\n   Balasan: `{\"status\":\"ok\",\"postgis\":\"3.7.0\"}`.\n4. Buat tiga perangkat. Kunci API hanya ditampilkan sekali dan juga ditulis ke `sim-keys.json` (sudah ada di `.gitignore`):\n\n```bash\nnpm run perangkat -- bus-01 \"Bus 01\" --simpan\nnpm run perangkat -- bus-02 \"Bus 02\" --simpan\nnpm run perangkat -- van-01 \"Van 01\" --simpan\n```\n5. Kirim satu titik dengan `curl`, lalu kirim **titik yang persis sama** sekali lagi:\n\n```bash\nKEY=$(node -p \"JSON.parse(require('fs').readFileSync('sim-keys.json'))['bus-01']\")\nTS=$(date -u +%Y-%m-%dT%H:%M:%SZ)\ncurl -s -XPOST localhost:3000/api/posisi -H \"content-type: application/json\" -H \"x-api-key: $KEY\" \\\n  -d \"{\\\"ts\\\":\\\"$TS\\\",\\\"lat\\\":-7.78,\\\"lon\\\":110.37,\\\"kecepatan_kmh\\\":30}\"\ncurl -s -XPOST localhost:3000/api/posisi -H \"content-type: application/json\" -H \"x-api-key: $KEY\" \\\n  -d \"{\\\"ts\\\":\\\"$TS\\\",\\\"lat\\\":-7.78,\\\"lon\\\":110.37,\\\"kecepatan_kmh\\\":30}\"\n```\n\n   Balasan pertama `{\"diterima\":1,\"duplikat\":0}`, kedua `{\"diterima\":0,\"duplikat\":1}`. Itulah idempotensi.\n6. Coba tiga permintaan buruk dan bandingkan kodenya:\n\n```bash\ncurl -s -o /dev/null -w \"%{http_code}\\n\" -XPOST localhost:3000/api/posisi -H \"content-type: application/json\" -d '{}'\ncurl -s -XPOST localhost:3000/api/posisi -H \"content-type: application/json\" -H \"x-api-key: $KEY\" -d '{\"ts\":\"kemarin\",\"lat\":91,\"lon\":0}'\ncurl -s -o /dev/null -w \"%{http_code}\\n\" -XPOST localhost:3000/api/posisi -H \"content-type: application/json\" -H \"x-api-key: $KEY\" -d '{rusak'\n```\n\n   Hasil: `401`, lalu `400` dengan `details` berisi daftar alasan, lalu `400` untuk JSON rusak.\n7. Jalankan simulator selama beberapa detik (hentikan dengan Ctrl+C), lalu periksa isi tabel:\n\n```bash\nnpm run sim\nnpm run db:psql -- -c \"SELECT device_id, count(*), max(ts) FROM posisi GROUP BY device_id ORDER BY 1;\"\nnpm run db:psql -- -c \"SELECT device_id, ts, ST_AsText(geom), kecepatan_kmh FROM last_position ORDER BY 1;\"\n```\n\n   Tiga perangkat muncul, jumlah barisnya sama dengan lama simulator berjalan dalam detik, dan `last_position` hanya punya tiga baris.\n8. Commit dengan pesan `Tambah ingest API dan simulator`.\n\n## Cara kerjanya\n\n- **Kunci perangkat `<id>.<rahasia>`.** Server memecah di titik pertama, mencari `key_hash` perangkat itu, dan membandingkan SHA-256 rahasia dengan `timingSafeEqual` (waktu perbandingan tidak bocor). SHA-256 cukup, bukan scrypt, karena rahasianya acak 192 bit; yang butuh hash lambat adalah kata sandi buatan manusia.\n- **Satu permintaan, satu transaksi.** `pg_advisory_xact_lock(hashtext(id))` membuat dua permintaan untuk perangkat yang sama berjalan bergantian, bukan balapan. Kalau titik ke-50 dari 100 gagal, semuanya dibatalkan: tidak ada data setengah jadi.\n- **`ON CONFLICT DO NOTHING` dan `rowCount`.** Dari `rowCount === 0` kita tahu titik itu duplikat tanpa query tambahan. `last_position` memakai `WHERE last_position.ts < EXCLUDED.ts`, jadi titik lama yang terlambat tidak menimpa yang baru.\n- **Validasi waktu.** Titik lebih dari 7 hari lalu atau lebih dari 5 menit di masa depan ditolak. Tanpa itu, satu perangkat dengan jam rusak bisa mengotori riwayat bertahun-tahun.\n- **Simulator.** `Kendaraan` berkeliling rute tertutup dengan kecepatan tetap dan berhenti 20 detik di tiap halte. Titik yang gagal terkirim disimpan di `buffer` dan dikirim bersama titik berikutnya: persis perilaku perangkat nyata yang kehilangan sinyal, dan alasan kita membuat ingest menerima banyak titik dan idempoten.\n- **`app.set(\"trust proxy\", 1)`.** Nanti API ada di belakang Caddy; tanpa ini `req.ip` selalu IP Caddy dan batas laju per IP tidak berguna.\n\n## Kalau gagal\n\n- `Variabel DATABASE_URL belum diisi`: jalankan lewat `npm run dev`, bukan `node src/index.js`; skrip npm memuat `.env` dengan `--env-file`.\n- `ECONNREFUSED 127.0.0.1:5433`: database belum jalan, atau port di `DATABASE_URL` berbeda dari `compose.yaml`.\n- `perangkat` tidak ditemukan saat simulator: `sim-keys.json` kosong. Jalankan ulang tiga perintah `npm run perangkat`.\n",
+      "materials": [
+        {
+          "id": "m-ar-config",
+          "kind": "kode",
+          "name": "src/config.js",
+          "lang": "js",
+          "content": "import { fileURLToPath } from \"node:url\";\n\nconst wajib = (nama) => {\n  const nilai = process.env[nama];\n  if (!nilai) throw new Error(`Variabel ${nama} belum diisi di .env`);\n  return nilai;\n};\nconst angka = (nama, bawaan) => {\n  const n = Number(process.env[nama] ?? bawaan);\n  if (!Number.isFinite(n)) throw new Error(`${nama} harus berupa angka`);\n  return n;\n};\n\nexport const config = {\n  port: angka(\"PORT\", 3000),\n  databaseUrl: wajib(\"DATABASE_URL\"),\n  tokenSecret: wajib(\"TOKEN_SECRET\"),\n  adminHash: process.env.ADMIN_PASSWORD_HASH ?? \"\",\n  allowedOrigins: (process.env.ALLOWED_ORIGINS ?? \"\").split(\",\").map((s) => s.trim()).filter(Boolean),\n  rateLimitPerMin: angka(\"RATE_LIMIT_PER_MIN\", 120),\n  debounce: angka(\"GEOFENCE_DEBOUNCE\", 2),\n  berhentiMenit: angka(\"BERHENTI_MENIT\", 5),\n  webDir: fileURLToPath(new URL(\"../web\", import.meta.url)),\n  maplibreDir: fileURLToPath(new URL(\"../node_modules/maplibre-gl/dist\", import.meta.url)),\n};\n"
+        },
+        {
+          "id": "m-ar-db",
+          "kind": "kode",
+          "name": "src/db.js",
+          "lang": "js",
+          "content": "import pg from \"pg\";\nimport { config } from \"./config.js\";\n\nexport const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });\n"
+        },
+        {
+          "id": "m-ar-auth",
+          "kind": "kode",
+          "name": "src/auth.js",
+          "lang": "js",
+          "content": "import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from \"node:crypto\";\nimport { config } from \"./config.js\";\nimport { pool } from \"./db.js\";\n\nconst sama = (a, b) => {\n  const x = Buffer.from(a), y = Buffer.from(b);\n  return x.length === y.length && timingSafeEqual(x, y);\n};\n\n// ---- Kunci perangkat: \"<id>.<rahasia>\". Database hanya menyimpan SHA-256 dari rahasia.\n// SHA-256 cukup karena rahasianya acak 192 bit (bukan kata sandi buatan manusia).\nexport const hashKunci = (rahasia) => createHash(\"sha256\").update(rahasia).digest(\"hex\");\n\nexport function buatKunci(id) {\n  const rahasia = randomBytes(24).toString(\"hex\");\n  return { kunci: `${id}.${rahasia}`, hash: hashKunci(rahasia) };\n}\n\nexport async function perangkatDariKunci(kunci) {\n  if (typeof kunci !== \"string\") return null;\n  const i = kunci.indexOf(\".\");\n  if (i < 1) return null;\n  const { rows } = await pool.query(\"SELECT id, key_hash FROM perangkat WHERE id = $1 AND aktif\", [kunci.slice(0, i)]);\n  if (!rows[0]) return null;\n  return sama(rows[0].key_hash, hashKunci(kunci.slice(i + 1))) ? rows[0].id : null;\n}\n\n// ---- Admin: kata sandi di-hash dengan scrypt, format \"garam:hash\" (dibuat oleh scripts/hash-admin.js).\nexport function cekAdmin(sandi) {\n  const [garam, hash] = config.adminHash.split(\":\");\n  if (!garam || !hash || typeof sandi !== \"string\") return false;\n  return sama(hash, scryptSync(sandi, garam, 32).toString(\"hex\"));\n}\n\n// ---- Token sesi admin: payload.tanda-tangan (HMAC-SHA256), kedaluwarsa 8 jam.\nconst tanda = (isi) => createHmac(\"sha256\", config.tokenSecret).update(isi).digest(\"base64url\");\n\nexport function buatToken(ttlDetik = 8 * 3600) {\n  const isi = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + ttlDetik })).toString(\"base64url\");\n  return `${isi}.${tanda(isi)}`;\n}\n\nexport function cekToken(token) {\n  if (typeof token !== \"string\") return false;\n  const [isi, ttd] = token.split(\".\");\n  if (!isi || !ttd || !sama(ttd, tanda(isi))) return false;\n  try {\n    return JSON.parse(Buffer.from(isi, \"base64url\").toString()).exp > Date.now() / 1000;\n  } catch {\n    return false;\n  }\n}\n\nexport function wajibAdmin(req, res, next) {\n  const m = /^Bearer (.+)$/.exec(req.get(\"authorization\") ?? \"\");\n  if (m && cekToken(m[1])) return next();\n  res.status(401).json({ error: \"butuh login admin\" });\n}\n"
+        },
+        {
+          "id": "m-ar-ratelimit",
+          "kind": "kode",
+          "name": "src/ratelimit.js",
+          "lang": "js",
+          "content": "// Batas laju jendela tetap, di memori.\n// ponytail: hanya benar untuk satu proses API; pakai Redis kalau API dijalankan lebih dari satu.\nexport function batasLaju({ maks, jendelaMs = 60_000, kunci }) {\n  const hitung = new Map();\n  setInterval(() => hitung.clear(), jendelaMs).unref();\n  return (req, res, next) => {\n    const k = kunci(req);\n    const n = (hitung.get(k) ?? 0) + 1;\n    hitung.set(k, n);\n    if (n <= maks) return next();\n    res.set(\"Retry-After\", String(Math.ceil(jendelaMs / 1000)));\n    res.status(429).json({ error: \"terlalu banyak permintaan\" });\n  };\n}\n"
+        },
+        {
+          "id": "m-ar-validasi",
+          "kind": "kode",
+          "name": "src/validasi.js",
+          "lang": "js",
+          "content": "const MAKS_LAMPAU_MS = 7 * 24 * 3600 * 1000; // perangkat boleh mengirim ulang titik yang tertahan sampai 7 hari\nconst MAKS_DEPAN_MS = 5 * 60 * 1000; // jam perangkat boleh maju paling banyak 5 menit\nconst MAKS_TITIK = 100;\n\nconst angka = (v) => typeof v === \"number\" && Number.isFinite(v);\n\nexport function validasiTitik(b, sekarang = Date.now()) {\n  const err = [];\n  const t = typeof b?.ts === \"string\" ? Date.parse(b.ts) : NaN;\n  if (Number.isNaN(t)) err.push(\"ts harus string waktu ISO 8601, misalnya 2026-01-15T08:00:00Z\");\n  else if (t < sekarang - MAKS_LAMPAU_MS) err.push(\"ts terlalu lama (maksimal 7 hari ke belakang)\");\n  else if (t > sekarang + MAKS_DEPAN_MS) err.push(\"ts ada di masa depan\");\n  if (!angka(b?.lat) || b.lat < -90 || b.lat > 90) err.push(\"lat harus angka -90 sampai 90\");\n  if (!angka(b?.lon) || b.lon < -180 || b.lon > 180) err.push(\"lon harus angka -180 sampai 180\");\n  if (b?.kecepatan_kmh !== undefined && (!angka(b.kecepatan_kmh) || b.kecepatan_kmh < 0 || b.kecepatan_kmh > 250))\n    err.push(\"kecepatan_kmh harus angka 0 sampai 250\");\n  if (b?.arah !== undefined && (!Number.isInteger(b.arah) || b.arah < 0 || b.arah > 359))\n    err.push(\"arah harus bilangan bulat 0 sampai 359\");\n  if (err.length) return { error: err };\n  return {\n    nilai: { ts: new Date(t), lat: b.lat, lon: b.lon, kecepatan: b.kecepatan_kmh ?? 0, arah: b.arah ?? null },\n  };\n}\n\n// Menerima satu titik {ts, lat, lon, ...} atau banyak titik {titik: [...]}.\nexport function validasiBody(body, sekarang = Date.now()) {\n  const daftar = Array.isArray(body?.titik) ? body.titik : [body];\n  if (daftar.length === 0 || daftar.length > MAKS_TITIK) return { error: [`jumlah titik harus 1 sampai ${MAKS_TITIK}`] };\n  const titik = [], error = [];\n  daftar.forEach((b, i) => {\n    const v = validasiTitik(b, sekarang);\n    if (v.error) error.push(...v.error.map((e) => `titik[${i}]: ${e}`));\n    else titik.push(v.nilai);\n  });\n  return error.length ? { error } : { titik };\n}\n"
+        },
+        {
+          "id": "m-ar-ingest-v1",
+          "kind": "kode",
+          "name": "src/ingest.js",
+          "lang": "js",
+          "content": "import { pool } from \"./db.js\";\n\n// Menyimpan satu atau banyak titik milik satu perangkat dalam SATU transaksi.\n// Titik yang sudah ada (device_id + ts sama) dilewati: mengirim ulang itu aman.\nexport async function simpanTitik(deviceId, titik) {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN\");\n    // Kunci per perangkat: dua permintaan untuk perangkat yang sama tidak balapan.\n    await client.query(\"SELECT pg_advisory_xact_lock(hashtext($1))\", [deviceId]);\n    const hasil = { baru: 0, duplikat: 0, terbaru: null };\n    for (const p of titik.toSorted((a, b) => a.ts - b.ts)) {\n      const ins = await client.query(\n        `INSERT INTO posisi (device_id, ts, geom, kecepatan_kmh, arah)\n         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6)\n         ON CONFLICT (device_id, ts) DO NOTHING`,\n        [deviceId, p.ts, p.lon, p.lat, p.kecepatan, p.arah],\n      );\n      if (ins.rowCount === 0) { hasil.duplikat++; continue; }\n      hasil.baru++;\n      // last_position hanya maju: titik yang lebih tua dari yang sudah ada tidak menimpanya.\n      const lp = await client.query(\n        `INSERT INTO last_position (device_id, ts, geom, kecepatan_kmh, arah)\n         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6)\n         ON CONFLICT (device_id) DO UPDATE\n           SET ts = EXCLUDED.ts, geom = EXCLUDED.geom,\n               kecepatan_kmh = EXCLUDED.kecepatan_kmh, arah = EXCLUDED.arah\n           WHERE last_position.ts < EXCLUDED.ts`,\n        [deviceId, p.ts, p.lon, p.lat, p.kecepatan, p.arah],\n      );\n      if (lp.rowCount === 1) hasil.terbaru = p;\n    }\n    await client.query(\"COMMIT\");\n    return hasil;\n  } catch (e) {\n    await client.query(\"ROLLBACK\");\n    throw e;\n  } finally {\n    client.release();\n  }\n}\n"
+        },
+        {
+          "id": "m-ar-app-v1",
+          "kind": "kode",
+          "name": "src/app.js",
+          "lang": "js",
+          "content": "import express from \"express\";\nimport { config } from \"./config.js\";\nimport { pool } from \"./db.js\";\nimport { batasLaju } from \"./ratelimit.js\";\nimport { perangkatDariKunci } from \"./auth.js\";\nimport { validasiBody } from \"./validasi.js\";\nimport { simpanTitik } from \"./ingest.js\";\n\nexport const app = express();\napp.set(\"trust proxy\", 1); // di belakang Caddy; API tidak pernah dipublikasikan langsung\napp.disable(\"x-powered-by\");\napp.use(express.json({ limit: \"64kb\" }));\n\napp.get(\"/api/health\", async (_req, res) => {\n  const { rows } = await pool.query(\"SELECT postgis_lib_version() AS postgis\");\n  res.json({ status: \"ok\", postgis: rows[0].postgis });\n});\n\n// ponytail: kunci batas laju = header kunci atau IP; cukup untuk puluhan perangkat.\nconst batasKunci = batasLaju({ maks: config.rateLimitPerMin, kunci: (req) => req.get(\"x-api-key\") ?? req.ip });\n\napp.post(\"/api/posisi\", batasKunci, async (req, res) => {\n  const id = await perangkatDariKunci(req.get(\"x-api-key\"));\n  if (!id) return res.status(401).json({ error: \"kunci perangkat tidak valid\" });\n  const v = validasiBody(req.body);\n  if (v.error) return res.status(400).json({ error: \"data tidak valid\", details: v.error });\n  const hasil = await simpanTitik(id, v.titik);\n  res.status(202).json({ diterima: hasil.baru, duplikat: hasil.duplikat });\n});\n\n// Penanganan galat: JSON rusak -> 400, selain itu 500 tanpa membocorkan detail.\napp.use((err, _req, res, _next) => {\n  if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: \"permintaan tidak valid\" });\n  console.error(err);\n  res.status(500).json({ error: \"kesalahan server\" });\n});\n"
+        },
+        {
+          "id": "m-ar-server-v1",
+          "kind": "kode",
+          "name": "src/server.js",
+          "lang": "js",
+          "content": "import { createServer } from \"node:http\";\nimport { app } from \"./app.js\";\n\nexport function buatServer() {\n  return createServer(app);\n}\n"
+        },
+        {
+          "id": "m-ar-index",
+          "kind": "kode",
+          "name": "src/index.js",
+          "lang": "js",
+          "content": "import { config } from \"./config.js\";\nimport { buatServer } from \"./server.js\";\n\nconst server = buatServer();\nserver.listen(config.port, () => console.log(`API armada di http://localhost:${config.port}`));\nprocess.on(\"SIGTERM\", () => server.close(() => process.exit(0)));\n"
+        },
+        {
+          "id": "m-ar-kota",
+          "kind": "kode",
+          "name": "src/kota.js",
+          "lang": "js",
+          "content": "// Kota fiktif \"Segara Jaya\". Dirancang dalam meter (x ke timur, y ke utara) dari titik\n// asal, lalu diubah ke lon/lat. Tidak ada peta sungguhan yang dipakai.\nexport const LON0 = 110.37;\nexport const LAT0 = -7.78;\nconst M_PER_DERAJAT_LON = 111320 * Math.cos((LAT0 * Math.PI) / 180);\nconst M_PER_DERAJAT_LAT = 110574;\n\nexport const keLonLat = ([x, y]) => [\n  +(LON0 + x / M_PER_DERAJAT_LON).toFixed(6),\n  +(LAT0 + y / M_PER_DERAJAT_LAT).toFixed(6),\n];\n\n// Rute berupa lingkaran tertutup. `henti` = indeks titik tempat kendaraan berhenti.\nexport const RUTE = {\n  \"rute-a\": {\n    nama: \"Rute A: Terminal - Kampus - Pasar\",\n    titik: [[0, 0], [1500, 0], [1500, 1000], [3000, 1000], [3000, -800], [1500, -800], [0, -800]],\n    henti: [0, 3, 4],\n  },\n  \"rute-b\": {\n    nama: \"Rute B: Terminal - Depo\",\n    titik: [[0, 0], [-1200, 0], [-1200, -800], [0, -800]],\n    henti: [0, 2],\n  },\n};\n\n// Zona geofence: persegi dengan pusat dan setengah sisi dalam meter.\nexport const ZONA = [\n  { nama: \"Terminal Pusat\", pusat: [0, 0], r: 120 },\n  { nama: \"Kampus Segara\", pusat: [3000, 1000], r: 150 },\n  { nama: \"Pasar Induk\", pusat: [3000, -800], r: 150 },\n  { nama: \"Depo Armada\", pusat: [-1200, -800], r: 150 },\n];\n\nexport function poligonZona({ pusat: [x, y], r }) {\n  const sudut = [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]];\n  return sudut.map(keLonLat);\n}\n\nexport function jalanGeoJSON() {\n  return {\n    type: \"FeatureCollection\",\n    features: Object.entries(RUTE).map(([id, r]) => ({\n      type: \"Feature\",\n      properties: { id, nama: r.nama },\n      geometry: { type: \"LineString\", coordinates: [...r.titik, r.titik[0]].map(keLonLat) },\n    })),\n  };\n}\n"
+        },
+        {
+          "id": "m-ar-kendaraan",
+          "kind": "kode",
+          "name": "scripts/kendaraan.js",
+          "lang": "js",
+          "content": "import { RUTE, keLonLat } from \"../src/kota.js\";\n\nexport const ARMADA = [\n  { id: \"bus-01\", nama: \"Bus 01\", rute: \"rute-a\", mulai: 0, kecepatan: 9 },\n  { id: \"bus-02\", nama: \"Bus 02\", rute: \"rute-a\", mulai: 4800, kecepatan: 8 },\n  { id: \"van-01\", nama: \"Van 01\", rute: \"rute-b\", mulai: 0, kecepatan: 11 },\n];\n\n// Kendaraan virtual yang berkeliling rute tertutup dan berhenti sejenak di setiap halte.\nexport class Kendaraan {\n  // kecepatan: meter/detik. mulai: jarak awal di rute (meter). henti: detik berhenti di halte.\n  constructor(namaRute, { kecepatan, mulai = 0, henti = 20 }) {\n    const { titik, henti: indeksHenti } = RUTE[namaRute];\n    this.titik = [...titik, titik[0]];\n    this.kum = [0]; // jarak kumulatif di tiap titik\n    for (let i = 1; i < this.titik.length; i++) {\n      const [x1, y1] = this.titik[i - 1], [x2, y2] = this.titik[i];\n      this.kum.push(this.kum[i - 1] + Math.hypot(x2 - x1, y2 - y1));\n    }\n    this.total = this.kum.at(-1);\n    this.halte = indeksHenti.map((i) => this.kum[i]);\n    this.v = kecepatan;\n    this.s = mulai; // jarak tempuh, tidak dibungkus\n    this.henti = henti;\n    this.sisaHenti = 0;\n  }\n\n  // Maju dt detik, mengembalikan posisi yang dilaporkan perangkat.\n  langkah(dt) {\n    let bergerak = false;\n    if (this.sisaHenti > 0) this.sisaHenti = Math.max(0, this.sisaHenti - dt);\n    else {\n      const baru = this.s + this.v * dt;\n      const putaran = Math.floor(this.s / this.total);\n      const berikut = this.halte\n        .flatMap((d) => [d + putaran * this.total, d + (putaran + 1) * this.total])\n        .filter((d) => d > this.s)\n        .sort((a, b) => a - b)[0];\n      if (berikut <= baru) { this.s = berikut; this.sisaHenti = this.henti; }\n      else { this.s = baru; bergerak = true; }\n    }\n    return { ...this.posisi(), kecepatan_kmh: bergerak ? +(this.v * 3.6).toFixed(1) : 0 };\n  }\n\n  posisi() {\n    const d = ((this.s % this.total) + this.total) % this.total;\n    let i = 1;\n    while (this.kum[i] < d) i++;\n    const f = (d - this.kum[i - 1]) / (this.kum[i] - this.kum[i - 1]);\n    const [x1, y1] = this.titik[i - 1], [x2, y2] = this.titik[i];\n    const [lon, lat] = keLonLat([x1 + (x2 - x1) * f, y1 + (y2 - y1) * f]);\n    const arah = Math.round((Math.atan2(x2 - x1, y2 - y1) * 180) / Math.PI + 360) % 360;\n    return { lon, lat, arah };\n  }\n}\n"
+        },
+        {
+          "id": "m-ar-simulator",
+          "kind": "kode",
+          "name": "scripts/simulator.js",
+          "lang": "js",
+          "content": "// Simulator perangkat GPS: tiap detik mengirim posisi lewat HTTP POST dengan kunci API masing-masing.\n//   npm run sim          (API_URL bawaan http://localhost:3000)\nimport { readFileSync } from \"node:fs\";\nimport { ARMADA, Kendaraan } from \"./kendaraan.js\";\n\nconst API = process.env.API_URL ?? \"http://localhost:3000\";\nconst TICK_MS = Number(process.env.TICK_MS ?? 1000);\nconst kunci = JSON.parse(readFileSync(\"sim-keys.json\", \"utf8\"));\n\nconst perangkat = ARMADA.filter((a) => kunci[a.id]).map((a) => ({\n  ...a,\n  kendaraan: new Kendaraan(a.rute, { kecepatan: a.kecepatan, mulai: a.mulai, henti: 20 }),\n  buffer: [], // titik yang belum terkirim (misalnya karena jaringan putus)\n}));\nif (!perangkat.length) throw new Error(\"sim-keys.json kosong: buat perangkat dulu dengan npm run perangkat\");\n\nasync function kirim(p) {\n  try {\n    const res = await fetch(`${API}/api/posisi`, {\n      method: \"POST\",\n      headers: { \"content-type\": \"application/json\", \"x-api-key\": kunci[p.id] },\n      body: JSON.stringify({ titik: p.buffer }),\n    });\n    if (res.status === 429) return console.warn(p.id, \"kena batas laju, titik ditahan\");\n    if (!res.ok) { console.error(p.id, res.status, await res.text()); if (res.status < 500) p.buffer = []; return; }\n    p.buffer = [];\n  } catch (e) {\n    console.warn(p.id, \"jaringan putus, titik ditahan:\", p.buffer.length);\n    p.buffer = p.buffer.slice(-500);\n  }\n}\n\nsetInterval(() => {\n  for (const p of perangkat) {\n    const { lon, lat, arah, kecepatan_kmh } = p.kendaraan.langkah(TICK_MS / 1000);\n    p.buffer.push({ ts: new Date().toISOString(), lon, lat, arah, kecepatan_kmh });\n    kirim(p);\n  }\n}, TICK_MS);\nconsole.log(`Simulator jalan: ${perangkat.map((p) => p.id).join(\", \")} -> ${API}`);\n"
+        },
+        {
+          "id": "m-ar-buat-perangkat",
+          "kind": "kode",
+          "name": "scripts/buat-perangkat.js",
+          "lang": "js",
+          "content": "// Membuat (atau mengganti kunci) perangkat. Kunci hanya ditampilkan SEKALI.\n//   npm run perangkat -- bus-01 \"Bus 01\" --simpan\nimport { existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { buatKunci } from \"../src/auth.js\";\nimport { pool } from \"../src/db.js\";\n\nconst [id, nama, ...opsi] = process.argv.slice(2);\nif (!id || !nama) {\n  console.error('Pemakaian: npm run perangkat -- <id> \"<nama>\" [--simpan]');\n  process.exit(1);\n}\nif (!/^[a-z0-9-]{3,30}$/.test(id)) {\n  console.error(\"id hanya boleh huruf kecil, angka, dan tanda hubung (3-30 karakter)\");\n  process.exit(1);\n}\n\nconst { kunci, hash } = buatKunci(id);\nawait pool.query(\n  `INSERT INTO perangkat (id, nama, key_hash) VALUES ($1, $2, $3)\n   ON CONFLICT (id) DO UPDATE SET nama = EXCLUDED.nama, key_hash = EXCLUDED.key_hash, aktif = true`,\n  [id, nama, hash],\n);\nawait pool.end();\nconsole.log(`Perangkat ${id} siap. Kunci API (simpan sekarang, tidak bisa dilihat lagi):\\n${kunci}`);\n\nif (opsi.includes(\"--simpan\")) {\n  const berkas = \"sim-keys.json\";\n  const semua = existsSync(berkas) ? JSON.parse(readFileSync(berkas, \"utf8\")) : {};\n  writeFileSync(berkas, JSON.stringify({ ...semua, [id]: kunci }, null, 2));\n  console.log(`Kunci juga ditulis ke ${berkas} (berkas ini ada di .gitignore).`);\n}\n"
+        },
+        {
+          "id": "m-ar-pg-upsert",
+          "kind": "tautan",
+          "name": "PostgreSQL: INSERT ... ON CONFLICT",
+          "url": "https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT"
+        },
+        {
+          "id": "m-ar-node-timing",
+          "kind": "tautan",
+          "name": "Node.js: crypto.timingSafeEqual",
+          "url": "https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-ing-health",
+          "text": "/api/health membalas ok dengan versi PostGIS."
+        },
+        {
+          "id": "ar-ing-idem",
+          "text": "Mengirim titik yang sama dua kali menghasilkan diterima 1 lalu duplikat 1."
+        },
+        {
+          "id": "ar-ing-tolak",
+          "text": "Permintaan tanpa kunci mendapat 401, data buruk 400 dengan details, JSON rusak 400."
+        },
+        {
+          "id": "ar-ing-sim",
+          "text": "Setelah npm run sim, tabel posisi punya baris untuk tiga perangkat dan last_position tiga baris."
+        },
+        {
+          "id": "ar-ing-hash",
+          "text": "Aku bisa menunjukkan bahwa kolom key_hash tidak memuat kunci aslinya."
+        },
+        {
+          "id": "ar-ing-commit",
+          "text": "API ingest dan simulator sudah di-commit tanpa sim-keys.json."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "geofence-masuk-keluar",
+      "title": "Ngoding 3: geofence dengan ST_Covers, keadaan, dan debounce",
+      "est_minutes": 75,
+      "body": "## Mengubah koordinat menjadi kejadian\n\nPosisi saja belum cukup bagi operator. Mereka ingin tahu \"Bus 01 sampai di Terminal Pusat\". Di langkah ini kamu menambah mesin keadaan masuk/keluar ke jalur ingest.\n\n![Titik GPS melintasi zona; hitungan debounce dan event masuk di pembacaan ke-4, keluar di ke-7](/studio/pelacakan-armada-realtime/geofence-debounce.svg)\n\nRancangannya sengaja dipecah dua. **`src/geofence.js` murni**: menerima keadaan sebelumnya dan pembacaan sekarang, mengembalikan keadaan baru dan (mungkin) sebuah event. Tanpa database, jadi mudah diuji dengan lintasan sintetis. **`src/ingest.js` memegang SQL**: menanyakan zona mana yang berisi titik (`ST_Covers`), memuat keadaan dari `zone_state`, memanggil fungsi murni, menyimpan hasilnya.\n\n## Langkah-langkah\n\n1. Buat `src/geofence.js` dan `src/bus.js` dari bagian Bahan.\n2. **Ganti seluruh isi** `src/ingest.js` dengan versi di bagian Bahan (versi baru mengevaluasi zona dan menyiarkan lewat `bus`). Buat `scripts/seed-zona.js`.\n3. Masukkan empat zona ke database. Skrip ini aman dijalankan berulang (zona yang sama diperbarui, bukan digandakan):\n\n```bash\nnpm run db:zona\nnpm run db:psql -- -c \"SELECT id, nama, ST_AsText(ST_Centroid(geom)) FROM geofence ORDER BY id;\"\n```\n\n   Kamu melihat Terminal Pusat, Kampus Segara, Pasar Induk, dan Depo Armada.\n4. Pastikan `npm run dev` masih jalan (ia memuat ulang sendiri karena `--watch`; kalau tidak, hentikan dan jalankan lagi), lalu jalankan simulator selama sekitar satu menit:\n\n```bash\nnpm run sim\n```\n5. Di terminal lain, lihat event yang tercatat:\n\n```bash\nnpm run db:psql -- -c \"SELECT e.ts, e.device_id, e.jenis, g.nama AS zona FROM geofence_event e JOIN geofence g ON g.id = e.zone_id ORDER BY e.id DESC LIMIT 10;\"\nnpm run db:psql -- -c \"SELECT * FROM zone_state ORDER BY device_id, zone_id;\"\n```\n\n   Bus 01 dan Van 01 mulai tepat di Terminal Pusat, jadi event `masuk Terminal Pusat` muncul beberapa detik setelah mulai, disusul `keluar` ketika mereka berangkat. `zone_state` menunjukkan keadaan terakhir tiap pasangan.\n6. Commit dengan pesan `Tambah geofence masuk keluar`.\n\n## Cara kerjanya\n\n- **`ST_Covers` dibanding `ST_Contains`.** `ST_Contains` mengembalikan salah untuk titik tepat di garis batas; `ST_Covers` menganggapnya di dalam. Bagi geofence, itulah yang kamu mau, dan perilakunya konsisten.\n- **Himpunan zona yang dievaluasi** = zona yang berisi titik ini **ditambah** zona yang punya keadaan tersimpan. Zona kedua perlu, karena untuk mendeteksi *keluar* kamu harus memproses zona yang titiknya sudah tidak ada di dalamnya.\n- **Debounce di server.** `hitungan` naik setiap pembacaan berturut-turut yang berlawanan dengan keadaan; begitu mencapai `GEOFENCE_DEBOUNCE`, keadaan berganti dan event dibuat. Pembacaan yang kembali ke keadaan semula mengembalikan hitungan ke nol, sehingga GPS yang bergetar di tepi zona tidak menghasilkan apa-apa.\n- **Titik tertunda tidak memicu zona.** `if (lp.rowCount === 0) continue;` melewati evaluasi untuk titik yang lebih tua dari posisi terakhir. Menjalankan mesin keadaan mundur akan menghasilkan event masuk/keluar palsu.\n- **Siaran setelah `COMMIT`.** `bus.emit` dipanggil hanya setelah transaksi selesai. Kalau dipanggil sebelum, klien bisa menerima event yang kemudian dibatalkan oleh `ROLLBACK`.\n- **Event masuk untuk perangkat yang mulai di dalam zona.** Keadaan awal dianggap \"di luar\", jadi perangkat yang pertama kali terlihat di dalam zona menghasilkan event `masuk`. Itu keputusan yang disengaja; catat di `docs/rancangan.md` kalau kamu ingin perilaku lain.\n\n## Kalau gagal\n\n- Tidak ada event: `npm run db:zona` belum dijalankan (tabel `geofence` kosong), atau simulator belum berjalan cukup lama.\n- Event ganda untuk satu kejadian: pastikan hanya satu proses `npm run dev` yang berjalan.\n- `ST_IsValid` menolak zona: periksa `poligonZona` di `src/kota.js`; cincin poligon harus tertutup (titik pertama sama dengan titik terakhir).\n",
+      "materials": [
+        {
+          "id": "m-ar-geofence",
+          "kind": "kode",
+          "name": "src/geofence.js",
+          "lang": "js",
+          "content": "// Mesin keadaan masuk/keluar untuk SATU pasangan perangkat-zona. Murni: tanpa database, mudah diuji.\n//   diDalam : keadaan yang sudah dikonfirmasi\n//   hitungan: berapa pembacaan berturut-turut yang berlawanan dengan keadaan itu\nexport const KEADAAN_AWAL = { diDalam: false, hitungan: 0 };\n\n// Debounce: keadaan baru baru dianggap benar setelah `debounce` pembacaan berturut-turut,\n// supaya GPS yang \"bergetar\" di tepi zona tidak menghasilkan puluhan event.\nexport function langkah(keadaan, dalam, debounce) {\n  if (dalam === keadaan.diDalam) return { keadaan: { diDalam: keadaan.diDalam, hitungan: 0 }, event: null };\n  const hitungan = keadaan.hitungan + 1;\n  if (hitungan >= debounce) return { keadaan: { diDalam: dalam, hitungan: 0 }, event: dalam ? \"masuk\" : \"keluar\" };\n  return { keadaan: { diDalam: keadaan.diDalam, hitungan }, event: null };\n}\n"
+        },
+        {
+          "id": "m-ar-bus",
+          "kind": "kode",
+          "name": "src/bus.js",
+          "lang": "js",
+          "content": "import { EventEmitter } from \"node:events\";\n\n// Jembatan antara ingest (menulis) dan hub WebSocket (menyiarkan).\nexport const bus = new EventEmitter();\n"
+        },
+        {
+          "id": "m-ar-ingest-v2",
+          "kind": "kode",
+          "name": "src/ingest.js",
+          "lang": "js",
+          "content": "import { pool } from \"./db.js\";\nimport { config } from \"./config.js\";\nimport { bus } from \"./bus.js\";\nimport { KEADAAN_AWAL, langkah } from \"./geofence.js\";\n\n// Mengevaluasi zona untuk satu titik. Berjalan di dalam transaksi yang sama dengan penyimpanan titik.\nasync function evaluasiZona(client, deviceId, p) {\n  // Zona yang berisi titik ini (memakai indeks GiST). ST_Covers: titik di garis batas dihitung di dalam.\n  const dalam = new Set(\n    (await client.query(\n      \"SELECT id FROM geofence WHERE ST_Covers(geom, ST_SetSRID(ST_MakePoint($1, $2), 4326))\",\n      [p.lon, p.lat],\n    )).rows.map((r) => r.id),\n  );\n  const keadaan = new Map(\n    (await client.query(\"SELECT zone_id, di_dalam, hitungan FROM zone_state WHERE device_id = $1\", [deviceId]))\n      .rows.map((r) => [r.zone_id, { diDalam: r.di_dalam, hitungan: r.hitungan }]),\n  );\n  const event = [];\n  for (const zoneId of new Set([...dalam, ...keadaan.keys()])) {\n    const { keadaan: baru, event: jenis } = langkah(keadaan.get(zoneId) ?? KEADAAN_AWAL, dalam.has(zoneId), config.debounce);\n    await client.query(\n      `INSERT INTO zone_state (device_id, zone_id, di_dalam, hitungan) VALUES ($1, $2, $3, $4)\n       ON CONFLICT (device_id, zone_id) DO UPDATE SET di_dalam = EXCLUDED.di_dalam, hitungan = EXCLUDED.hitungan`,\n      [deviceId, zoneId, baru.diDalam, baru.hitungan],\n    );\n    if (!jenis) continue;\n    const { rows } = await client.query(\n      `WITH e AS (\n         INSERT INTO geofence_event (device_id, zone_id, jenis, ts, geom)\n         VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)) RETURNING id, zone_id, jenis, ts\n       )\n       SELECT e.id, e.jenis, e.ts, g.nama AS zona FROM e JOIN geofence g ON g.id = e.zone_id`,\n      [deviceId, zoneId, jenis, p.ts, p.lon, p.lat],\n    );\n    event.push({ ...rows[0], perangkat: deviceId });\n  }\n  return event;\n}\n\n// Menyimpan satu atau banyak titik milik satu perangkat dalam SATU transaksi.\n// Titik yang sudah ada (device_id + ts sama) dilewati: mengirim ulang itu aman.\nexport async function simpanTitik(deviceId, titik) {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN\");\n    // Kunci per perangkat: dua permintaan untuk perangkat yang sama tidak balapan.\n    await client.query(\"SELECT pg_advisory_xact_lock(hashtext($1))\", [deviceId]);\n    const hasil = { baru: 0, duplikat: 0, terbaru: null, event: [] };\n    for (const p of titik.toSorted((a, b) => a.ts - b.ts)) {\n      const ins = await client.query(\n        `INSERT INTO posisi (device_id, ts, geom, kecepatan_kmh, arah)\n         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6)\n         ON CONFLICT (device_id, ts) DO NOTHING`,\n        [deviceId, p.ts, p.lon, p.lat, p.kecepatan, p.arah],\n      );\n      if (ins.rowCount === 0) { hasil.duplikat++; continue; }\n      hasil.baru++;\n      // last_position hanya maju: titik yang lebih tua dari yang sudah ada tidak menimpanya.\n      const lp = await client.query(\n        `INSERT INTO last_position (device_id, ts, geom, kecepatan_kmh, arah)\n         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6)\n         ON CONFLICT (device_id) DO UPDATE\n           SET ts = EXCLUDED.ts, geom = EXCLUDED.geom,\n               kecepatan_kmh = EXCLUDED.kecepatan_kmh, arah = EXCLUDED.arah\n           WHERE last_position.ts < EXCLUDED.ts`,\n        [deviceId, p.ts, p.lon, p.lat, p.kecepatan, p.arah],\n      );\n      if (lp.rowCount === 0) continue; // titik tertunda dari masa lalu: disimpan, tapi tidak memicu zona\n      hasil.terbaru = p;\n      hasil.event.push(...(await evaluasiZona(client, deviceId, p)));\n    }\n    await client.query(\"COMMIT\");\n    // Siarkan hanya setelah COMMIT, supaya klien tidak melihat data yang bisa saja dibatalkan.\n    if (hasil.terbaru) bus.emit(\"posisi\", { id: deviceId, ...hasil.terbaru });\n    for (const e of hasil.event) bus.emit(\"event\", e);\n    return hasil;\n  } catch (e) {\n    await client.query(\"ROLLBACK\");\n    throw e;\n  } finally {\n    client.release();\n  }\n}\n"
+        },
+        {
+          "id": "m-ar-seed-zona",
+          "kind": "kode",
+          "name": "scripts/seed-zona.js",
+          "lang": "js",
+          "content": "// Memasukkan zona geofence dari src/kota.js ke database (aman dijalankan berulang).\nimport { ZONA, poligonZona } from \"../src/kota.js\";\nimport { pool } from \"../src/db.js\";\n\nfor (const z of ZONA) {\n  const wkt = `POLYGON((${poligonZona(z).map(([lon, lat]) => `${lon} ${lat}`).join(\", \")}))`;\n  await pool.query(\n    `INSERT INTO geofence (nama, geom) VALUES ($1, ST_GeomFromText($2, 4326))\n     ON CONFLICT (nama) DO UPDATE SET geom = EXCLUDED.geom`,\n    [z.nama, wkt],\n  );\n}\nconst { rows } = await pool.query(\"SELECT count(*)::int AS n FROM geofence\");\nconsole.log(`Zona di database: ${rows[0].n}`);\nawait pool.end();\n"
+        },
+        {
+          "id": "m-ar-postgis-contains",
+          "kind": "tautan",
+          "name": "PostGIS: ST_Contains (bandingkan dengan ST_Covers)",
+          "url": "https://postgis.net/docs/ST_Contains.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-gf-zona",
+          "text": "Empat zona tampil di tabel geofence dan db:zona aman dijalankan berulang."
+        },
+        {
+          "id": "ar-gf-event",
+          "text": "Setelah simulator berjalan, tabel geofence_event berisi pasangan masuk dan keluar."
+        },
+        {
+          "id": "ar-gf-state",
+          "text": "Aku bisa membaca zone_state dan menjelaskan arti di_dalam dan hitungan."
+        },
+        {
+          "id": "ar-gf-covers",
+          "text": "Aku bisa menjelaskan beda ST_Covers dan ST_Contains untuk titik di garis batas."
+        },
+        {
+          "id": "ar-gf-commit",
+          "text": "Geofence sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "websocket-admin-dan-analitik",
+      "title": "Ngoding 4: WebSocket, login admin, CORS, riwayat, dan analitik",
+      "est_minutes": 130,
+      "body": "## Menyambungkan semuanya ke browser\n\nData sudah masuk dan event sudah tercipta. Sekarang kamu membangun sisi keluar: siaran real-time lewat WebSocket, REST untuk data awal, login admin, dan dua query analitik (jarak dan berhenti).\n\n![Alur data: setelah COMMIT, bus menyiarkan ke hub WebSocket dan browser, sementara REST melayani data awal dan riwayat](/studio/pelacakan-armada-realtime/alur-data.svg)\n\n## Langkah-langkah\n\n1. Buat `src/hub.js`, `src/cors.js`, `src/analitik.js`, `scripts/hash-admin.js`, `scripts/isi-riwayat.js`, dan `scripts/dengar.js` dari bagian Bahan.\n2. **Ganti seluruh isi** `src/app.js` dan `src/server.js` dengan versi baru di bagian Bahan.\n3. Buat kata sandi admin dan isi dua nilai terakhir di `.env` (gunakan kata sandi panjang buatanmu sendiri):\n\n```bash\nSANDI_ADMIN=\"kata-sandi-admin-yang-panjang\"\nsed -i \"s/GANTI-sandi-admin/$SANDI_ADMIN/; s|GANTI-hash|$(npm run -s admin:hash -- \"$SANDI_ADMIN\")|\" .env\ngrep -E \"ADMIN\" .env | cut -c1-40\n```\n\n   `ADMIN_PASSWORD_HASH` berformat `garam:hash`. `TES_ADMIN_SANDI` hanya dipakai tes di laptopmu; jangan pernah mengisinya di server.\n4. Jalankan ulang `npm run dev` (perubahan `.env` tidak ikut dimuat ulang oleh `--watch`), lalu coba login dan endpoint admin:\n\n```bash\ncurl -s -o /dev/null -w \"%{http_code}\\n\" localhost:3000/api/armada\nTOKEN=$(curl -s -XPOST localhost:3000/api/login -H \"content-type: application/json\" -d \"{\\\"sandi\\\":\\\"$SANDI_ADMIN\\\"}\" | node -pe \"JSON.parse(require('fs').readFileSync(0,'utf8')).token\")\ncurl -s localhost:3000/api/armada -H \"authorization: Bearer $TOKEN\"\n```\n\n   Tanpa token `401`; dengan token daftar tiga perangkat beserta posisi terakhirnya.\n5. Lihat siaran real-time. Jalankan `npm run sim` di satu terminal, lalu di terminal lain:\n\n```bash\ntimeout 5 node scripts/dengar.js \"$TOKEN\"\n```\n\n   (Perintah berhenti sendiri setelah 5 detik; keluaran yang panjang itu normal.) Baris pertama `{\"type\":\"siap\"}`, disusul pesan `{\"type\":\"posisi\",...}` tiga kali per detik. Coba juga dengan token palsu: `node scripts/dengar.js palsu` ditutup dengan kode 4401.\n6. Isi riwayat satu hari supaya analitik punya bahan. Pilih tanggal kemarin (di macOS: `date -v-1d +%F`):\n\n```bash\nnpm run riwayat -- $(date -d yesterday +%F)\n```\n\n   Skrip memasukkan 4.320 titik per kendaraan lewat kode ingest yang sama (sekitar 15 sampai 45 detik).\n7. Panggil riwayat dan ringkasan:\n\n```bash\nHARI=$(date -d yesterday +%F)\ncurl -s \"localhost:3000/api/perangkat/bus-01/ringkasan?tanggal=$HARI\" -H \"authorization: Bearer $TOKEN\" | node -pe \"const r=JSON.parse(require('fs').readFileSync(0,'utf8')); [r.jumlah_titik, r.jarak_km+' km', r.kecepatan_rata_kmh+' km/j', r.berhenti.length+' kali berhenti'].join(' | ')\"\ncurl -s \"localhost:3000/api/perangkat/bus-01/riwayat?tanggal=$HARI\" -H \"authorization: Bearer $TOKEN\" | node -pe \"JSON.parse(require('fs').readFileSync(0,'utf8')).length\"\n```\n\n   Untuk `bus-01`: `4320 | 165.26 km | 32.4 km/j | 51 kali berhenti` dan `4320` titik riwayat.\n8. Periksa CORS: asal yang tidak ada di `ALLOWED_ORIGINS` tidak mendapat header:\n\n```bash\ncurl -si localhost:3000/api/health -H \"origin: http://localhost:8080\" | grep -i access-control-allow-origin\ncurl -si localhost:3000/api/health -H \"origin: http://jahat.contoh\" | grep -ic access-control-allow-origin\n```\n\n   Baris pertama menampilkan header; baris kedua mencetak `0`.\n9. Commit dengan pesan `Tambah WebSocket, login admin, dan analitik`.\n\n## Cara kerjanya\n\n- **WebSocket: autentikasi lewat pesan pertama.** Browser tidak bisa menambah header ke `new WebSocket`, dan menaruh token di URL membuatnya tercatat di log akses. Jadi klien mengirim `{\"type\":\"auth\",\"token\":...}`; kalau tidak datang dalam 5 detik atau token salah, koneksi ditutup dengan kode 4401. Siaran hanya dikirim ke koneksi yang `sah`.\n- **Detak jantung.** Setiap 30 detik server mengirim `ping`; koneksi yang tidak membalas `pong` dalam satu putaran diputus (`terminate`). Tanpa ini, koneksi mati karena jaringan putus menumpuk di server. `detak.unref()` dan penutupan di `server.on(\"close\")` supaya tes bisa selesai.\n- **Token admin.** `payload.tanda-tangan` dengan HMAC-SHA256 dan masa berlaku 8 jam; kata sandi dibandingkan lewat scrypt dan `timingSafeEqual`. Login punya batas laju sendiri: 10 percobaan per menit per IP.\n- **Jarak tempuh.** `ST_MakeLine(geom ORDER BY ts)` merangkai titik hari itu menjadi satu garis, dan `ST_Length(garis::geography)` mengukurnya dalam **meter** di permukaan bumi (bukan derajat). Catatan: jika perangkat kehilangan sinyal satu jam, garis menyambung lurus melewati celah itu.\n- **Berhenti lama: pola \"gaps and islands\".** `lag(diam)` menandai tiap perubahan keadaan diam/bergerak, `sum(ganti) OVER (ORDER BY ts)` memberi nomor tiap deretan berturut-turut, lalu `HAVING max(ts) - min(ts) >= make_interval(mins => ...)` menyaring yang cukup lama. Jam kerja `Asia/Jakarta` dipakai untuk batas \"hari\".\n- **CORS daftar putih.** Asal yang tidak terdaftar tidak mendapat header apa pun, sehingga browser memblokirnya. Karena peta dan API satu asal, CORS di sini hanya perlu kalau halaman dipasang di domain lain.\n- **Header keamanan.** `Content-Security-Policy` mengunci halaman ke asal sendiri (MapLibre perlu `worker-src` dan gaya inline), `nosniff`, dan `no-referrer`.\n\n## Kalau gagal\n\n- `401` di `/api/login` padahal sandi benar: `ADMIN_PASSWORD_HASH` di `.env` kosong atau berisi `GANTI-hash`; jalankan ulang perintah `sed` dan restart `npm run dev`.\n- `dengar.js` langsung ditutup 4401: token kedaluwarsa atau variabel `TOKEN` kosong.\n- Ringkasan menunjukkan 0 titik: tanggal salah atau `npm run riwayat` belum selesai; ingat batas hari memakai waktu WIB.\n",
+      "materials": [
+        {
+          "id": "m-ar-hub",
+          "kind": "kode",
+          "name": "src/hub.js",
+          "lang": "js",
+          "content": "import { WebSocketServer } from \"ws\";\nimport { bus } from \"./bus.js\";\nimport { cekToken } from \"./auth.js\";\n\n// WebSocket di /ws. Klien harus mengirim {\"type\":\"auth\",\"token\":\"...\"} dalam 5 detik.\n// Token dikirim lewat pesan (bukan URL) supaya tidak masuk log akses.\nexport function pasangHub(server) {\n  const wss = new WebSocketServer({ server, path: \"/ws\", maxPayload: 2048 });\n\n  wss.on(\"connection\", (ws) => {\n    ws.sah = false;\n    ws.hidup = true;\n    const batas = setTimeout(() => ws.close(4401, \"tidak ada autentikasi\"), 5000);\n    ws.on(\"pong\", () => { ws.hidup = true; });\n    ws.on(\"error\", () => {});\n    ws.on(\"close\", () => clearTimeout(batas));\n    ws.on(\"message\", (data) => {\n      let pesan;\n      try { pesan = JSON.parse(data); } catch { return ws.close(4400, \"pesan bukan JSON\"); }\n      if (pesan?.type === \"auth\" && cekToken(pesan.token)) {\n        ws.sah = true;\n        clearTimeout(batas);\n        ws.send(JSON.stringify({ type: \"siap\" }));\n      } else if (!ws.sah) ws.close(4401, \"token tidak valid\");\n    });\n  });\n\n  // Detak jantung: klien yang tidak membalas ping dalam satu putaran diputus.\n  const detak = setInterval(() => {\n    for (const ws of wss.clients) {\n      if (!ws.hidup) { ws.terminate(); continue; }\n      ws.hidup = false;\n      ws.ping();\n    }\n  }, 30_000);\n  detak.unref();\n  server.on(\"close\", () => { clearInterval(detak); wss.close(); });\n\n  const siarkan = (type, data) => {\n    const pesan = JSON.stringify({ type, ...data });\n    for (const ws of wss.clients) if (ws.sah && ws.readyState === ws.OPEN) ws.send(pesan);\n  };\n  bus.on(\"posisi\", (p) => siarkan(\"posisi\", { id: p.id, ts: p.ts, lon: p.lon, lat: p.lat, kecepatan_kmh: p.kecepatan, arah: p.arah }));\n  bus.on(\"event\", (e) => siarkan(\"event\", e));\n  return wss;\n}\n"
+        },
+        {
+          "id": "m-ar-cors",
+          "kind": "kode",
+          "name": "src/cors.js",
+          "lang": "js",
+          "content": "import { config } from \"./config.js\";\n\n// CORS dengan daftar putih asal. Asal yang tidak terdaftar tidak mendapat header apa pun.\nexport function cors(req, res, next) {\n  const asal = req.get(\"origin\");\n  if (asal && config.allowedOrigins.includes(asal)) {\n    res.set({\n      \"Access-Control-Allow-Origin\": asal,\n      \"Access-Control-Allow-Headers\": \"authorization, content-type, x-api-key\",\n      \"Access-Control-Allow-Methods\": \"GET, POST, OPTIONS\",\n      Vary: \"Origin\",\n    });\n    if (req.method === \"OPTIONS\") return res.sendStatus(204);\n  }\n  next();\n}\n"
+        },
+        {
+          "id": "m-ar-analitik",
+          "kind": "kode",
+          "name": "src/analitik.js",
+          "lang": "js",
+          "content": "import { pool } from \"./db.js\";\nimport { config } from \"./config.js\";\n\n// Batas \"hari\" dalam zona waktu WIB. Dua batas ini memakai indeks primary key (device_id, ts).\nconst HARI = `ts >= ($2::date::timestamp AT TIME ZONE 'Asia/Jakarta')\n          AND ts <  (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')`;\n\nexport async function riwayatHari(deviceId, tanggal) {\n  const { rows } = await pool.query(\n    `SELECT ts, ST_X(geom) AS lon, ST_Y(geom) AS lat, kecepatan_kmh\n     FROM posisi WHERE device_id = $1 AND ${HARI} ORDER BY ts LIMIT 20000`,\n    [deviceId, tanggal],\n  );\n  return rows;\n}\n\nexport async function ringkasanHari(deviceId, tanggal) {\n  const [total, berhenti] = await Promise.all([\n    pool.query(\n      // ST_Length pada geography menghasilkan meter di permukaan bumi.\n      `SELECT count(*)::int AS jumlah_titik,\n              coalesce(ST_Length(ST_MakeLine(geom ORDER BY ts)::geography), 0) AS jarak_m,\n              avg(kecepatan_kmh) FILTER (WHERE kecepatan_kmh >= 1) AS kecepatan_rata_kmh\n       FROM posisi WHERE device_id = $1 AND ${HARI}`,\n      [deviceId, tanggal],\n    ),\n    pool.query(\n      // \"Gaps and islands\": beri nomor tiap deretan berturut-turut titik diam, lalu ambil yang cukup lama.\n      `WITH t AS (\n         SELECT ts, geom, kecepatan_kmh < 1 AS diam FROM posisi WHERE device_id = $1 AND ${HARI}\n       ), b AS (\n         SELECT *, CASE WHEN diam IS DISTINCT FROM lag(diam) OVER (ORDER BY ts) THEN 1 ELSE 0 END AS ganti FROM t\n       ), g AS (\n         SELECT *, sum(ganti) OVER (ORDER BY ts) AS grup FROM b\n       )\n       SELECT min(ts) AS mulai, max(ts) AS selesai,\n              round((extract(epoch FROM max(ts) - min(ts)) / 60)::numeric, 1)::float AS menit,\n              ST_X(ST_Centroid(ST_Collect(geom))) AS lon, ST_Y(ST_Centroid(ST_Collect(geom))) AS lat\n       FROM g WHERE diam GROUP BY grup\n       HAVING max(ts) - min(ts) >= make_interval(mins => $3::int)\n       ORDER BY mulai`,\n      [deviceId, tanggal, config.berhentiMenit],\n    ),\n  ]);\n  const t = total.rows[0];\n  return {\n    tanggal,\n    jumlah_titik: t.jumlah_titik,\n    jarak_km: +(t.jarak_m / 1000).toFixed(2),\n    kecepatan_rata_kmh: t.kecepatan_rata_kmh === null ? 0 : +t.kecepatan_rata_kmh.toFixed(1),\n    berhenti: berhenti.rows,\n  };\n}\n"
+        },
+        {
+          "id": "m-ar-app-v2",
+          "kind": "kode",
+          "name": "src/app.js",
+          "lang": "js",
+          "content": "import express from \"express\";\nimport { config } from \"./config.js\";\nimport { pool } from \"./db.js\";\nimport { batasLaju } from \"./ratelimit.js\";\nimport { cors } from \"./cors.js\";\nimport { buatToken, cekAdmin, perangkatDariKunci, wajibAdmin } from \"./auth.js\";\nimport { validasiBody } from \"./validasi.js\";\nimport { simpanTitik } from \"./ingest.js\";\nimport { riwayatHari, ringkasanHari } from \"./analitik.js\";\nimport { jalanGeoJSON } from \"./kota.js\";\n\nexport const app = express();\napp.set(\"trust proxy\", 1); // di belakang Caddy; API tidak pernah dipublikasikan langsung\napp.disable(\"x-powered-by\");\n\napp.use((_req, res, next) => {\n  res.set({\n    \"X-Content-Type-Options\": \"nosniff\",\n    \"Referrer-Policy\": \"no-referrer\",\n    // MapLibre menjalankan web worker (berkas sendiri atau blob:) dan memakai gaya inline; selain itu semuanya dari asal sendiri.\n    \"Content-Security-Policy\":\n      \"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'\",\n  });\n  next();\n});\napp.use(cors);\napp.use(express.json({ limit: \"64kb\" }));\n\nconst tanggalValid = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s ?? \"\") && !Number.isNaN(Date.parse(s));\nconst idValid = (s) => /^[a-z0-9-]{3,30}$/.test(s);\n\napp.get(\"/api/health\", async (_req, res) => {\n  const { rows } = await pool.query(\"SELECT postgis_lib_version() AS postgis\");\n  res.json({ status: \"ok\", postgis: rows[0].postgis });\n});\n\n// ---- Ingest dari perangkat (autentikasi: kunci perangkat)\n// ponytail: kunci batas laju = header kunci atau IP; cukup untuk puluhan perangkat.\nconst batasKunci = batasLaju({ maks: config.rateLimitPerMin, kunci: (req) => req.get(\"x-api-key\") ?? req.ip });\n\napp.post(\"/api/posisi\", batasKunci, async (req, res) => {\n  const id = await perangkatDariKunci(req.get(\"x-api-key\"));\n  if (!id) return res.status(401).json({ error: \"kunci perangkat tidak valid\" });\n  const v = validasiBody(req.body);\n  if (v.error) return res.status(400).json({ error: \"data tidak valid\", details: v.error });\n  const hasil = await simpanTitik(id, v.titik);\n  res.status(202).json({ diterima: hasil.baru, duplikat: hasil.duplikat });\n});\n\n// ---- Admin\nconst batasLogin = batasLaju({ maks: 10, kunci: (req) => req.ip });\napp.post(\"/api/login\", batasLogin, (req, res) => {\n  if (!cekAdmin(req.body?.sandi)) return res.status(401).json({ error: \"kata sandi salah\" });\n  res.json({ token: buatToken() });\n});\n\napp.get(\"/api/armada\", wajibAdmin, async (_req, res) => {\n  const { rows } = await pool.query(\n    `SELECT p.id, p.nama, l.ts, ST_X(l.geom) AS lon, ST_Y(l.geom) AS lat, l.kecepatan_kmh, l.arah\n     FROM perangkat p LEFT JOIN last_position l ON l.device_id = p.id\n     WHERE p.aktif ORDER BY p.id`,\n  );\n  res.json(rows);\n});\n\napp.get(\"/api/zona\", wajibAdmin, async (_req, res) => {\n  const { rows } = await pool.query(\"SELECT id, nama, ST_AsGeoJSON(geom)::json AS geometry FROM geofence ORDER BY id\");\n  res.json({\n    type: \"FeatureCollection\",\n    features: rows.map((r) => ({ type: \"Feature\", properties: { id: r.id, nama: r.nama }, geometry: r.geometry })),\n  });\n});\n\napp.get(\"/api/jalan\", wajibAdmin, (_req, res) => res.json(jalanGeoJSON()));\n\napp.get(\"/api/event\", wajibAdmin, async (req, res) => {\n  const batas = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);\n  const { rows } = await pool.query(\n    `SELECT e.id, e.device_id AS perangkat, e.jenis, e.ts, g.nama AS zona\n     FROM geofence_event e JOIN geofence g ON g.id = e.zone_id ORDER BY e.ts DESC LIMIT $1`,\n    [batas],\n  );\n  res.json(rows);\n});\n\napp.get(\"/api/perangkat/:id/riwayat\", wajibAdmin, async (req, res) => {\n  if (!idValid(req.params.id) || !tanggalValid(req.query.tanggal))\n    return res.status(400).json({ error: \"id atau tanggal (YYYY-MM-DD) tidak valid\" });\n  res.json(await riwayatHari(req.params.id, req.query.tanggal));\n});\n\napp.get(\"/api/perangkat/:id/ringkasan\", wajibAdmin, async (req, res) => {\n  if (!idValid(req.params.id) || !tanggalValid(req.query.tanggal))\n    return res.status(400).json({ error: \"id atau tanggal (YYYY-MM-DD) tidak valid\" });\n  res.json(await ringkasanHari(req.params.id, req.query.tanggal));\n});\n\napp.use(\"/api\", (_req, res) => res.status(404).json({ error: \"tidak ditemukan\" }));\n\n// ---- Berkas statis: peta (halaman login memuat data setelah masuk)\napp.use(\"/vendor/maplibre-gl\", express.static(config.maplibreDir, { maxAge: \"7d\" }));\napp.use(express.static(config.webDir));\n\n// Penanganan galat: JSON rusak -> 400, selain itu 500 tanpa membocorkan detail.\napp.use((err, _req, res, _next) => {\n  if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: \"permintaan tidak valid\" });\n  console.error(err);\n  res.status(500).json({ error: \"kesalahan server\" });\n});\n\n"
+        },
+        {
+          "id": "m-ar-server-v2",
+          "kind": "kode",
+          "name": "src/server.js",
+          "lang": "js",
+          "content": "import { createServer } from \"node:http\";\nimport { app } from \"./app.js\";\nimport { pasangHub } from \"./hub.js\";\n\nexport function buatServer() {\n  const server = createServer(app);\n  pasangHub(server);\n  return server;\n}\n"
+        },
+        {
+          "id": "m-ar-hash-admin",
+          "kind": "kode",
+          "name": "scripts/hash-admin.js",
+          "lang": "js",
+          "content": "// npm run admin:hash -- \"kata-sandi-admin-kamu\"   -> salin hasilnya ke ADMIN_PASSWORD_HASH di .env\n// Sengaja tidak mengimpor config.js, supaya bisa dijalankan sebelum .env ada.\nimport { randomBytes, scryptSync } from \"node:crypto\";\n\nconst sandi = process.argv[2];\nif (!sandi || sandi.length < 10) {\n  console.error('Pemakaian: npm run admin:hash -- \"kata-sandi-minimal-10-karakter\"');\n  process.exit(1);\n}\nconst garam = randomBytes(16).toString(\"hex\");\nconsole.log(`${garam}:${scryptSync(sandi, garam, 32).toString(\"hex\")}`);\n"
+        },
+        {
+          "id": "m-ar-isi-riwayat",
+          "kind": "kode",
+          "name": "scripts/isi-riwayat.js",
+          "lang": "js",
+          "content": "// Mengisi riwayat satu hari (06:00-18:00 WIB) untuk seluruh armada, memakai kode ingest yang sama.\n// Jeda di halte 8 menit supaya analitik \"berhenti\" punya bahan.\n//   npm run riwayat -- 2026-01-15\nimport { ARMADA, Kendaraan } from \"./kendaraan.js\";\nimport { simpanTitik } from \"../src/ingest.js\";\nimport { pool } from \"../src/db.js\";\n\nconst tanggal = process.argv[2];\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tanggal ?? \"\")) {\n  console.error(\"Pemakaian: npm run riwayat -- YYYY-MM-DD (maksimal 7 hari lalu)\");\n  process.exit(1);\n}\nconst TICK = 10; // detik\nconst mulai = Date.parse(`${tanggal}T06:00:00+07:00`);\nconst jumlah = (12 * 3600) / TICK;\n\nfor (const a of ARMADA) {\n  const k = new Kendaraan(a.rute, { kecepatan: a.kecepatan, mulai: a.mulai, henti: 8 * 60 });\n  let batch = [], total = 0;\n  for (let i = 0; i < jumlah; i++) {\n    const { lon, lat, arah, kecepatan_kmh } = k.langkah(TICK);\n    batch.push({ ts: new Date(mulai + i * TICK * 1000), lon, lat, arah, kecepatan: kecepatan_kmh });\n    if (batch.length === 100 || i === jumlah - 1) {\n      total += (await simpanTitik(a.id, batch)).baru;\n      batch = [];\n    }\n  }\n  console.log(`${a.id}: ${total} titik`);\n}\nawait pool.end();\n"
+        },
+        {
+          "id": "m-ar-dengar",
+          "kind": "kode",
+          "name": "scripts/dengar.js",
+          "lang": "js",
+          "content": "// Penyimak WebSocket untuk debugging: mencetak setiap pesan yang disiarkan server.\n//   node scripts/dengar.js <token>      (WS_URL bawaan ws://localhost:3000/ws)\nimport { WebSocket } from \"ws\";\n\nconst ws = new WebSocket(process.env.WS_URL ?? \"ws://localhost:3000/ws\");\nws.on(\"open\", () => ws.send(JSON.stringify({ type: \"auth\", token: process.argv[2] })));\nws.on(\"message\", (data) => console.log(data.toString()));\nws.on(\"close\", (kode) => { console.log(\"ditutup, kode\", kode); process.exit(0); });\n"
+        },
+        {
+          "id": "m-ar-mdn-ws",
+          "kind": "tautan",
+          "name": "MDN: WebSocket API",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API"
+        },
+        {
+          "id": "m-ar-mdn-csp",
+          "kind": "tautan",
+          "name": "MDN: Content-Security-Policy",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP"
+        },
+        {
+          "id": "m-ar-postgis-makeline",
+          "kind": "tautan",
+          "name": "PostGIS: ST_MakeLine",
+          "url": "https://postgis.net/docs/ST_MakeLine.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-ws-login",
+          "text": "Login memberi token; /api/armada tanpa token 401, dengan token 200."
+        },
+        {
+          "id": "ar-ws-siaran",
+          "text": "dengar.js menampilkan siap lalu pesan posisi saat simulator berjalan, dan token palsu ditutup 4401."
+        },
+        {
+          "id": "ar-ws-ringkasan",
+          "text": "Ringkasan bus-01 menunjukkan 4320 titik, jarak sekitar 165 km, dan puluhan berhenti lama."
+        },
+        {
+          "id": "ar-ws-cors",
+          "text": "Asal di daftar putih mendapat header CORS dan asal asing tidak."
+        },
+        {
+          "id": "ar-ws-jarak",
+          "text": "Aku bisa menjelaskan mengapa ST_Length dipanggil pada geography dan bukan geometry."
+        },
+        {
+          "id": "ar-ws-commit",
+          "text": "Kode WebSocket, login, dan analitik sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "peta-maplibre-dan-playback",
+      "title": "Ngoding 5: peta MapLibre, marker halus, jejak, dan playback",
+      "est_minutes": 130,
+      "body": "## Bagian yang terlihat\n\nSemua sisi server selesai. Sekarang halaman yang dipandang operator: peta bergerak, panel armada, panel event, dan playback riwayat. Tiga berkas saja: `web/index.html`, `web/style.css`, `web/app.js`, tanpa bundler dan tanpa kerangka frontend.\n\n![Peta armada bergerak: tiga marker berjalan di jalan kota fiktif, jejak hijau di belakangnya, dan marker masuk ke zona hijau muda](/studio/pelacakan-armada-realtime/armada-langsung.gif)\n\n## Langkah-langkah\n\n1. Buat folder `web` dan tiga berkas dari bagian Bahan.\n2. Pastikan `npm run dev` jalan (API menyajikan folder `web` dan MapLibre dari `node_modules`), lalu jalankan simulator di terminal lain: `npm run sim`.\n3. Buka http://localhost:3000, masukkan kata sandi admin. Kamu harus melihat: status \"terhubung\", tiga marker bergerak di jalan, panel Armada dengan status dan kecepatan, dan panel Event yang bertambah saat kendaraan melewati zona.\n4. Klik nama armada di panel: peta terbang ke kendaraan itu. Tutup tab lalu buka lagi: sesi tetap ada (token disimpan di `sessionStorage`), dan marker langsung muncul dari data `/api/armada`.\n5. **Uji sambung ulang.** Hentikan `npm run dev` selama beberapa detik lalu jalankan lagi. Status berubah ke \"terputus, mencoba lagi...\" lalu kembali \"terhubung\". Simulator menahan titik selama API mati dan mengirimnya sekaligus, tanpa data ganda.\n6. **Uji status.** Hentikan simulator: dalam 15 detik marker berubah merah (tidak ada kabar). Saat kendaraan berhenti di halte, marker menjadi kuning.\n7. **Uji playback.** Di panel Riwayat pilih `Bus 01`, isi tanggal data yang kamu buat di langkah sebelumnya, lalu tekan **Muat**. Garis hitam muncul di peta, geser penggeser waktu, dan tekan **Putar**.\n\n![Panel riwayat dengan penggeser waktu: garis perjalanan Bus 01 sehari penuh, penanda putar, dan ringkasan jarak, kecepatan rata-rata, serta daftar berhenti lama](/studio/pelacakan-armada-realtime/playback.webp)\n\n8. Buka konsol browser (F12): tidak boleh ada galat merah. Buka tab Network: semua permintaan hanya ke `localhost`.\n9. Commit dengan pesan `Tambah peta dan playback`.\n\n## Cara kerjanya\n\n- **Peta tanpa tile.** `style` MapLibre hanya berisi satu layer `background`. Zona, jalan, jejak, dan garis riwayat adalah sumber GeoJSON dengan layer `fill` dan `line`. Tidak ada layer teks karena layer teks butuh server huruf (glyphs); label ada di marker HTML. Untuk peta dasar sungguhan, ganti `style` dengan URL gaya dari penyedia pilihanmu dan tambahkan asal tile-nya ke `Content-Security-Policy` di `src/app.js`.\n- **`import * as maplibregl from \"/vendor/maplibre-gl/maplibre-gl.mjs\"`.** MapLibre 6 hanya modul ES, dan worker-nya dimuat dari folder yang sama (karena itu CSP mengizinkan `worker-src 'self'`).\n- **Interpolasi marker.** Pesan posisi datang sekitar sekali per detik. Setiap pesan menyimpan posisi yang *sedang tampil* sebagai titik awal dan titik baru sebagai tujuan; `requestAnimationFrame` menghitung posisi di antaranya dengan `f = (sekarang - t0) / 1000`. Hasilnya meluncur halus, dan kalau pesan terlambat, marker berhenti di tujuan (tidak menebak ke depan).\n- **Jangan menimpa `className` marker.** MapLibre menambahkan kelas `maplibregl-marker` yang membuat elemen `position: absolute`. Menulis `el.className = ...` menghapusnya dan marker menjadi blok lebar yang menumpuk. Karena itu kode memakai `classList.add/remove`.\n- **Status dihitung di klien.** `offline` jika `Date.now() - ts > 15 s`, `bergerak` jika kecepatan lebih dari 1 km/j, selain itu `berhenti`. Pewaktu 1 detik menyegarkannya, sehingga kendaraan yang diam-diam berhenti mengirim tetap berubah merah.\n- **Aman dari XSS.** Nama perangkat dan zona selalu dimasukkan lewat `textContent`, bukan `innerHTML`.\n- **Sambung ulang eksponensial.** Jeda 0,5 detik, 1, 2, 4, sampai maksimal 10 detik; kode penutupan 4401 berarti token ditolak, jadi klien keluar ke halaman login, bukan mengulang tanpa henti.\n- **Playback.** Satu panggilan `/riwayat` membawa titik sehari (maks 20.000); penggeser hanya memindahkan penanda ke indeks tertentu di array itu, tanpa permintaan baru. Tombol Putar maju 6 titik per 50 ms.\n\n## Kalau gagal\n\n- Halaman kosong dan konsol berkata `maplibregl is not defined`: kamu memuat MapLibre dengan tag `<script>` klasik. Hapus tag itu dan pakai `import` di `app.js`.\n- Marker besar memanjang: `className` ditimpa, lihat catatan di atas.\n- Peta tidak muncul sama sekali di mesin tanpa GPU: aktifkan akselerasi perangkat keras di browser. Untuk Chrome headless dipakai opsi `--use-angle=swiftshader` (lihat langkah tes peta).\n- Marker tidak bergerak, status \"terhubung\": simulator belum jalan, atau `API_URL` simulator menunjuk tempat lain.\n",
+      "materials": [
+        {
+          "id": "m-ar-index-html",
+          "kind": "kode",
+          "name": "web/index.html",
+          "lang": "html",
+          "content": "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Pelacakan Armada Segara Jaya</title>\n  <link rel=\"icon\" href=\"data:,\">\n  <link rel=\"stylesheet\" href=\"/vendor/maplibre-gl/maplibre-gl.css\">\n  <link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n  <aside id=\"panel\">\n    <header>\n      <h1>Armada Segara Jaya</h1>\n      <p id=\"status-koneksi\" class=\"kecil\">belum masuk</p>\n    </header>\n\n    <form id=\"form-login\" hidden>\n      <label>Kata sandi admin\n        <input id=\"sandi\" type=\"password\" autocomplete=\"current-password\" required>\n      </label>\n      <button type=\"submit\">Masuk</button>\n      <p id=\"galat-login\" class=\"galat\" role=\"alert\"></p>\n    </form>\n\n    <div id=\"isi\" hidden>\n      <section>\n        <h2>Armada</h2>\n        <ul id=\"daftar-armada\"></ul>\n      </section>\n      <section>\n        <h2>Event geofence</h2>\n        <ul id=\"daftar-event\"></ul>\n      </section>\n      <section>\n        <h2>Riwayat perjalanan</h2>\n        <form id=\"form-riwayat\">\n          <select id=\"pilih-perangkat\" aria-label=\"Perangkat\"></select>\n          <input id=\"tanggal\" type=\"date\" aria-label=\"Tanggal\" required>\n          <button type=\"submit\">Muat</button>\n        </form>\n        <div id=\"playback\" hidden>\n          <div class=\"baris\">\n            <button id=\"putar\" type=\"button\">Putar</button>\n            <input id=\"slider\" type=\"range\" min=\"0\" max=\"0\" value=\"0\" aria-label=\"Waktu perjalanan\">\n          </div>\n          <p id=\"waktu-playback\" class=\"kecil\"></p>\n          <dl id=\"ringkasan\"></dl>\n        </div>\n      </section>\n      <button id=\"keluar\" type=\"button\" class=\"sekunder\">Keluar</button>\n    </div>\n  </aside>\n  <main id=\"peta\" aria-label=\"Peta armada\"></main>\n\n  <script type=\"module\" src=\"/app.js\"></script>\n</body>\n</html>\n"
+        },
+        {
+          "id": "m-ar-style-css",
+          "kind": "kode",
+          "name": "web/style.css",
+          "lang": "css",
+          "content": ":root { --tinta: #0f100d; --matcha: #b5d36f; --matcha-muda: #e3edc8; --hijau: #2f8f46; --kuning: #d99a00; --merah: #b3261e; }\n* { box-sizing: border-box; }\nbody { margin: 0; display: grid; grid-template-columns: 340px 1fr; height: 100vh; font: 15px/1.4 system-ui, sans-serif; color: var(--tinta); }\n#panel { overflow-y: auto; padding: 16px; border-right: 3px solid var(--tinta); background: #fff; }\n#peta { min-height: 0; }\nh1 { margin: 0; font-size: 20px; }\nh2 { margin: 18px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }\nul { list-style: none; margin: 0; padding: 0; }\nli { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; }\n#daftar-armada li { cursor: pointer; }\n#daftar-armada li:hover { background: var(--matcha-muda); }\n#daftar-event li { font-size: 13px; border-bottom: 1px solid #ddd; border-radius: 0; }\n.kecil { font-size: 13px; color: #555; margin: 4px 0 0; }\n.galat { color: var(--merah); margin: 6px 0 0; }\n.titik { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--merah); }\n.bergerak .titik, .titik.bergerak { background: var(--hijau); }\n.berhenti .titik, .titik.berhenti { background: var(--kuning); }\n.baris { display: flex; gap: 8px; align-items: center; }\n.baris input[type=range] { flex: 1; }\nbutton { font: inherit; font-weight: 700; padding: 6px 12px; border: 3px solid var(--tinta); border-radius: 10px; background: var(--matcha); cursor: pointer; }\nbutton.sekunder { background: #fff; margin-top: 20px; }\ninput, select { font: inherit; padding: 5px 8px; border: 2px solid var(--tinta); border-radius: 8px; }\nform label { display: block; margin-bottom: 8px; }\n#form-login input { width: 100%; margin-top: 4px; }\n#form-riwayat { display: flex; flex-wrap: wrap; gap: 6px; }\ndl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 13px; }\ndt { color: #555; }\ndd { margin: 0; font-weight: 600; }\n.marker { padding: 3px 8px; border-radius: 999px; border: 3px solid var(--tinta); background: var(--merah); color: #fff; font: 700 12px system-ui, sans-serif; white-space: nowrap; }\n.marker.bergerak { background: var(--hijau); }\n.marker.berhenti { background: var(--kuning); color: var(--tinta); }\n.marker.playback { background: #fff; color: var(--tinta); }\n@media (max-width: 720px) { body { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; } #panel { border-right: 0; border-bottom: 3px solid var(--tinta); } }\n"
+        },
+        {
+          "id": "m-ar-app-js",
+          "kind": "kode",
+          "name": "web/app.js",
+          "lang": "js",
+          "content": "import * as maplibregl from \"/vendor/maplibre-gl/maplibre-gl.mjs\";\n\nconst $ = (selektor) => document.querySelector(selektor);\nconst WARNA = { bergerak: \"#2f8f46\", berhenti: \"#d99a00\", offline: \"#b3261e\" };\nconst OFFLINE_MS = 15_000; // tanpa kabar selama ini = offline\nconst PANJANG_JEJAK = 60;\n\nlet token = sessionStorage.getItem(\"token\");\nlet ws = null;\nlet cobaLagi = 0;\nconst armada = new Map(); // id -> { nama, el, marker, dari, ke, pos, t0, dur, ts, kecepatan, jejak }\n\n// ---------- Peta ----------\n// Tanpa tile sungguhan: kota ini fiktif, jadi latar, jalan, dan zona digambar dari data kita sendiri.\nconst peta = new maplibregl.Map({\n  container: \"peta\",\n  style: { version: 8, sources: {}, layers: [{ id: \"latar\", type: \"background\", paint: { \"background-color\": \"#eef2e6\" } }] },\n  center: [110.3835, -7.78],\n  zoom: 12.4,\n  attributionControl: false,\n});\npeta.addControl(new maplibregl.NavigationControl({ showCompass: false }));\nwindow.peta = peta; // memudahkan debugging dan tes Playwright\n\nconst kosong = { type: \"FeatureCollection\", features: [] };\nconst petaSiap = new Promise((selesai) => peta.on(\"load\", selesai));\n\npetaSiap.then(() => {\n  for (const id of [\"zona\", \"jalan\", \"jejak\", \"riwayat\"]) peta.addSource(id, { type: \"geojson\", data: kosong });\n  peta.addLayer({ id: \"zona-isi\", type: \"fill\", source: \"zona\", paint: { \"fill-color\": \"#b5d36f\", \"fill-opacity\": 0.35 } });\n  peta.addLayer({ id: \"zona-garis\", type: \"line\", source: \"zona\", paint: { \"line-color\": \"#0f100d\", \"line-width\": 2, \"line-dasharray\": [2, 2] } });\n  peta.addLayer({ id: \"jalan-tepi\", type: \"line\", source: \"jalan\", paint: { \"line-color\": \"#0f100d\", \"line-width\": 9 } });\n  peta.addLayer({ id: \"jalan-isi\", type: \"line\", source: \"jalan\", paint: { \"line-color\": \"#ffffff\", \"line-width\": 6 } });\n  peta.addLayer({ id: \"riwayat-garis\", type: \"line\", source: \"riwayat\", paint: { \"line-color\": \"#0f100d\", \"line-width\": 3 } });\n  peta.addLayer({ id: \"jejak-garis\", type: \"line\", source: \"jejak\", layout: { \"line-cap\": \"round\" }, paint: { \"line-color\": [\"get\", \"warna\"], \"line-width\": 4, \"line-opacity\": 0.8 } });\n});\n\n// ---------- API ----------\nasync function api(jalur, opsi = {}) {\n  const res = await fetch(jalur, { ...opsi, headers: { ...opsi.headers, authorization: `Bearer ${token}` } });\n  if (res.status === 401) { keluar(); throw new Error(\"sesi habis\"); }\n  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);\n  return res.json();\n}\n\nconst jam = (iso) => new Date(iso).toLocaleTimeString(\"sv-SE\", { timeZone: \"Asia/Jakarta\", hour12: false });\nconst status = (k) => (Date.now() - Date.parse(k.ts) > OFFLINE_MS ? \"offline\" : k.kecepatan >= 1 ? \"bergerak\" : \"berhenti\");\n\n// ---------- Marker bergerak halus ----------\nfunction buatKendaraan(id, nama) {\n  const el = document.createElement(\"div\");\n  el.classList.add(\"marker\", \"offline\"); // jangan menimpa className: MapLibre menambahkan kelasnya sendiri\n  el.dataset.id = id;\n  el.textContent = nama;\n  const li = document.createElement(\"li\");\n  li.dataset.id = id;\n  li.innerHTML = '<span class=\"titik\"></span><b></b><span class=\"kecil\"></span>';\n  li.querySelector(\"b\").textContent = nama;\n  li.addEventListener(\"click\", () => { const k = armada.get(id); if (k?.pos) peta.flyTo({ center: k.pos, zoom: 15 }); });\n  $(\"#daftar-armada\").append(li);\n  const k = { nama, el, li, marker: null, dari: null, ke: null, pos: null, t0: 0, dur: 1000, ts: 0, kecepatan: 0, jejak: [] };\n  armada.set(id, k);\n  return k;\n}\n\nfunction terimaPosisi(p) {\n  const k = armada.get(p.id) ?? buatKendaraan(p.id, p.id);\n  const ke = [p.lon, p.lat];\n  if (!k.marker) {\n    k.marker = new maplibregl.Marker({ element: k.el }).setLngLat(ke).addTo(peta);\n    k.pos = ke;\n  }\n  // Mulai dari posisi yang sedang tampil, meluncur ke titik baru dalam 1 detik.\n  k.dari = k.pos; k.ke = ke; k.t0 = performance.now();\n  k.ts = p.ts; k.kecepatan = p.kecepatan_kmh;\n  k.jejak.push(ke);\n  if (k.jejak.length > PANJANG_JEJAK) k.jejak.shift();\n  segarkanStatus();\n}\n\nfunction animasi(sekarang) {\n  for (const k of armada.values()) {\n    if (!k.marker || !k.ke) continue;\n    const f = Math.min(1, (sekarang - k.t0) / k.dur);\n    k.pos = [k.dari[0] + (k.ke[0] - k.dari[0]) * f, k.dari[1] + (k.ke[1] - k.dari[1]) * f];\n    k.marker.setLngLat(k.pos);\n  }\n  requestAnimationFrame(animasi);\n}\nrequestAnimationFrame(animasi);\n\nfunction segarkanStatus() {\n  const fitur = [];\n  for (const k of armada.values()) {\n    if (!k.ts) continue;\n    const s = status(k);\n    k.el.classList.remove(\"bergerak\", \"berhenti\", \"offline\");\n    k.el.classList.add(s);\n    k.li.className = s;\n    k.li.querySelector(\".kecil\").textContent = `${s} · ${Math.round(k.kecepatan)} km/j`;\n    if (k.jejak.length > 1) fitur.push({ type: \"Feature\", properties: { warna: WARNA[s] }, geometry: { type: \"LineString\", coordinates: k.jejak } });\n  }\n  peta.getSource(\"jejak\")?.setData({ type: \"FeatureCollection\", features: fitur });\n}\nsetInterval(segarkanStatus, 1000);\n\n// ---------- Event geofence ----------\nfunction tambahEvent(e, awal = false) {\n  const li = document.createElement(\"li\");\n  const nama = armada.get(e.perangkat)?.nama ?? e.perangkat;\n  li.textContent = `${jam(e.ts)} ${nama} ${e.jenis} ${e.zona}`;\n  if (awal) $(\"#daftar-event\").append(li);\n  else $(\"#daftar-event\").prepend(li);\n  while ($(\"#daftar-event\").children.length > 30) $(\"#daftar-event\").lastChild.remove();\n}\n\n// ---------- WebSocket ----------\nfunction sambung() {\n  const protokol = location.protocol === \"https:\" ? \"wss\" : \"ws\";\n  ws = new WebSocket(`${protokol}://${location.host}/ws`);\n  $(\"#status-koneksi\").textContent = \"menyambung...\";\n  ws.onopen = () => ws.send(JSON.stringify({ type: \"auth\", token }));\n  ws.onmessage = (m) => {\n    const d = JSON.parse(m.data);\n    if (d.type === \"siap\") { cobaLagi = 0; $(\"#status-koneksi\").textContent = \"terhubung\"; }\n    else if (d.type === \"posisi\") terimaPosisi(d);\n    else if (d.type === \"event\") tambahEvent(d);\n  };\n  ws.onclose = (e) => {\n    if (!token) return;\n    if (e.code === 4401) return keluar();\n    $(\"#status-koneksi\").textContent = \"terputus, mencoba lagi...\";\n    setTimeout(sambung, Math.min(10_000, 500 * 2 ** cobaLagi++));\n  };\n}\n\n// ---------- Masuk dan keluar ----------\nasync function mulai() {\n  $(\"#form-login\").hidden = true;\n  $(\"#isi\").hidden = false;\n  const [daftar, zona, jalan, event] = await Promise.all([api(\"/api/armada\"), api(\"/api/zona\"), api(\"/api/jalan\"), api(\"/api/event?limit=15\")]);\n  await petaSiap;\n  peta.getSource(\"zona\").setData(zona);\n  peta.getSource(\"jalan\").setData(jalan);\n  const batas = new maplibregl.LngLatBounds();\n  for (const f of jalan.features) for (const c of f.geometry.coordinates) batas.extend(c);\n  peta.fitBounds(batas, { padding: 60, animate: false });\n  $(\"#pilih-perangkat\").replaceChildren(...daftar.map((d) => new Option(d.nama, d.id)));\n  for (const d of daftar) {\n    const k = armada.get(d.id) ?? buatKendaraan(d.id, d.nama);\n    k.nama = d.nama; k.el.textContent = d.nama; k.li.querySelector(\"b\").textContent = d.nama;\n    if (d.ts) terimaPosisi({ id: d.id, lon: d.lon, lat: d.lat, ts: d.ts, kecepatan_kmh: d.kecepatan_kmh });\n  }\n  event.toReversed().forEach((e) => tambahEvent(e, false));\n  sambung();\n}\n\nfunction keluar() {\n  token = null;\n  sessionStorage.removeItem(\"token\");\n  ws?.close();\n  for (const k of armada.values()) { k.marker?.remove(); k.li.remove(); }\n  armada.clear();\n  $(\"#daftar-event\").replaceChildren();\n  $(\"#isi\").hidden = true;\n  $(\"#form-login\").hidden = false;\n  $(\"#status-koneksi\").textContent = \"belum masuk\";\n}\n\n$(\"#form-login\").addEventListener(\"submit\", async (e) => {\n  e.preventDefault();\n  $(\"#galat-login\").textContent = \"\";\n  const res = await fetch(\"/api/login\", { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ sandi: $(\"#sandi\").value }) });\n  if (!res.ok) { $(\"#galat-login\").textContent = \"Kata sandi salah.\"; return; }\n  token = (await res.json()).token;\n  sessionStorage.setItem(\"token\", token);\n  $(\"#sandi\").value = \"\";\n  mulai();\n});\n$(\"#keluar\").addEventListener(\"click\", keluar);\n\n// ---------- Riwayat dan playback ----------\nlet titikRiwayat = [];\nlet penanda = null;\nlet pewaktu = null;\n\nfunction tampilkanTitik(i) {\n  const t = titikRiwayat[i];\n  if (!t) return;\n  if (!penanda) {\n    const el = document.createElement(\"div\");\n    el.classList.add(\"marker\", \"playback\");\n    el.textContent = \"▶\";\n    penanda = new maplibregl.Marker({ element: el }).setLngLat([t.lon, t.lat]).addTo(peta);\n  }\n  penanda.setLngLat([t.lon, t.lat]);\n  $(\"#slider\").value = i;\n  $(\"#waktu-playback\").textContent = `${jam(t.ts)} · ${Math.round(t.kecepatan_kmh)} km/j`;\n}\n\nfunction berhentiPutar() {\n  clearInterval(pewaktu);\n  pewaktu = null;\n  $(\"#putar\").textContent = \"Putar\";\n}\n\n$(\"#form-riwayat\").addEventListener(\"submit\", async (e) => {\n  e.preventDefault();\n  berhentiPutar();\n  const id = $(\"#pilih-perangkat\").value, tanggal = $(\"#tanggal\").value;\n  const [titik, ringkas] = await Promise.all([\n    api(`/api/perangkat/${id}/riwayat?tanggal=${tanggal}`),\n    api(`/api/perangkat/${id}/ringkasan?tanggal=${tanggal}`),\n  ]);\n  titikRiwayat = titik;\n  peta.getSource(\"riwayat\").setData({ type: \"Feature\", properties: {}, geometry: { type: \"LineString\", coordinates: titik.map((t) => [t.lon, t.lat]) } });\n  $(\"#playback\").hidden = false;\n  $(\"#slider\").max = Math.max(0, titik.length - 1);\n  const dl = $(\"#ringkasan\");\n  dl.replaceChildren();\n  const baris = (k, v) => { const dt = document.createElement(\"dt\"), dd = document.createElement(\"dd\"); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); };\n  baris(\"Titik\", ringkas.jumlah_titik);\n  baris(\"Jarak\", `${ringkas.jarak_km} km`);\n  baris(\"Kecepatan rata-rata\", `${ringkas.kecepatan_rata_kmh} km/j`);\n  baris(\"Berhenti lama\", ringkas.berhenti.length ? `${ringkas.berhenti.length}x` : \"tidak ada\");\n  for (const b of ringkas.berhenti.slice(0, 5)) baris(jam(b.mulai), `${Math.round(b.menit)} menit`); // lima pertama saja\n  if (titik.length) tampilkanTitik(0);\n  else $(\"#waktu-playback\").textContent = \"Tidak ada data pada tanggal itu.\";\n});\n\n$(\"#slider\").addEventListener(\"input\", (e) => tampilkanTitik(Number(e.target.value)));\n$(\"#putar\").addEventListener(\"click\", () => {\n  if (pewaktu) return berhentiPutar();\n  if (!titikRiwayat.length) return;\n  $(\"#putar\").textContent = \"Jeda\";\n  pewaktu = setInterval(() => {\n    const i = Number($(\"#slider\").value) + 6;\n    if (i >= titikRiwayat.length) { tampilkanTitik(titikRiwayat.length - 1); return berhentiPutar(); }\n    tampilkanTitik(i);\n  }, 50);\n});\n\n$(\"#tanggal\").value = new Date().toLocaleDateString(\"sv-SE\", { timeZone: \"Asia/Jakarta\" });\nif (token) mulai().catch(() => keluar());\nelse $(\"#form-login\").hidden = false;\n"
+        },
+        {
+          "id": "m-ar-maplibre-marker",
+          "kind": "tautan",
+          "name": "MapLibre: Marker",
+          "url": "https://maplibre.org/maplibre-gl-js/docs/API/classes/Marker/"
+        },
+        {
+          "id": "m-ar-mdn-raf",
+          "kind": "tautan",
+          "name": "MDN: requestAnimationFrame",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-pt-marker",
+          "text": "Tiga marker bergerak halus di peta dan warnanya mengikuti status."
+        },
+        {
+          "id": "ar-pt-event",
+          "text": "Panel Event bertambah saat kendaraan masuk atau keluar zona."
+        },
+        {
+          "id": "ar-pt-reconnect",
+          "text": "Setelah API dimatikan lalu dinyalakan, halaman tersambung ulang tanpa dimuat ulang."
+        },
+        {
+          "id": "ar-pt-playback",
+          "text": "Playback memuat satu hari, penggeser menggerakkan penanda, dan ringkasan tampil."
+        },
+        {
+          "id": "ar-pt-konsol",
+          "text": "Konsol tanpa galat dan tab Network hanya berisi permintaan ke localhost."
+        },
+        {
+          "id": "ar-pt-classlist",
+          "text": "Aku bisa menjelaskan mengapa className marker tidak boleh ditimpa."
+        },
+        {
+          "id": "ar-pt-commit",
+          "text": "Peta dan playback sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tes-geofence-api-dan-websocket",
+      "title": "Uji 1: tes geofence, API, dan klien WebSocket dengan node:test",
+      "est_minutes": 90,
+      "body": "## Tes yang membuktikan, bukan menghibur\n\nKamu sudah mencoba semuanya dengan `curl`. Sekarang tulis itu menjadi tes otomatis, supaya perubahan besok tidak diam-diam merusak geofence. Tiga berkas, tanpa kerangka tes tambahan (`node:test` bawaan Node):\n\n- **`test/geofence.test.js`**: mesin keadaan murni dengan **lintasan sintetis** (deretan `true`/`false` yang kamu tulis tangan). Tanpa database, selesai dalam milidetik.\n- **`test/api.test.js`**: API sungguhan dengan database sungguhan: kunci, idempotensi, validasi, batas laju, login, CORS, geofence lewat SQL, dan ringkasan harian dengan angka yang bisa dihitung di kertas.\n- **`test/ws.test.js`**: klien WebSocket sungguhan yang login, menerima siaran posisi dan event, dan ditolak bila tokennya palsu.\n\n## Langkah-langkah\n\n1. Buat folder `test` dan lima berkas dari bagian Bahan: `env-tes.js`, `bantu.js`, `geofence.test.js`, `api.test.js`, `ws.test.js`.\n2. Pastikan database jalan dan zona sudah dimasukkan (`npm run db:zona`). Hentikan `npm run dev` dan simulator supaya data tes tidak bercampur (tes memakai server sendiri di port acak).\n3. Jalankan:\n\n```bash\nnpm test\n```\n\n   Semua tes lulus. Perhatikan bahwa tes membuat perangkat berawalan `tes-` dan **membersihkannya sendiri** sebelum dan sesudah, tanpa menyentuh `bus-01` dan kawan-kawan.\n4. **Rusakkan dengan sengaja** supaya yakin tesnya menjaga sesuatu. Satu per satu, ubah lalu jalankan `npm test`, lalu kembalikan:\n   - di `src/geofence.js`, ubah `hitungan >= debounce` menjadi `hitungan >= 1`: tes debounce harus gagal;\n   - di `src/ingest.js`, hapus `ON CONFLICT (device_id, ts) DO NOTHING`: tes idempotensi harus gagal (galat pelanggaran kunci);\n   - di `src/analitik.js`, hapus `::geography`: jarak jadi derajat dan tes ringkasan gagal.\n5. Commit dengan pesan `Tambah tes geofence, API, dan WebSocket`.\n\n## Hal-hal yang patut dipelajari dari tesnya\n\n- **`import \"./env-tes.js\"` harus baris pertama.** `config.js` membaca `process.env` saat diimpor. Modul ES dievaluasi sesuai urutan impor, jadi `env-tes.js` (yang mengatur kata sandi admin, asal CORS, dan batas laju kecil) harus lebih dulu daripada apa pun yang mengimpor `config.js`.\n- **Tes ringkasan memakai angka yang bisa dihitung.** Lima ruas masing-masing 0,001 derajat bujur di lintang -7,78 kira-kira 110,3 meter, jadi total sekitar 0,55 km; tujuh titik diam selama 6 menit harus muncul sebagai satu \"berhenti\" 6 menit; titik pada 23.30 hari sebelumnya (WIB) **tidak boleh ikut**, dan itu membuktikan batas hari memakai zona waktu yang benar.\n- **Titik di tes WebSocket bertanda waktu sedikit di depan.** Aturan \"titik lebih tua dari posisi terakhir tidak memicu zona\" berlaku juga untuk tes; titik yang ts-nya lebih lama dari titik sebelumnya tidak menghasilkan event. Itu bukan bug tes, itu aturan yang sedang dijaga.\n- **Semua klien WebSocket dicatat dan ditutup di `after`.** Tes yang gagal di tengah tidak boleh meninggalkan koneksi terbuka yang membuat proses tidak pernah selesai.\n- **`--test-concurrency=1` di skrip `npm test`.** Node menjalankan berkas tes secara paralel secara bawaan, sedangkan ketiga berkas memakai database yang sama dan masing-masing membersihkan perangkat `tes-`. Dijalankan paralel, satu berkas menghapus data berkas lain di tengah jalan dan tes gagal acak. Berurutan, hasilnya konsisten.\n- **Tes batas laju tidak bergantung waktu.** Dengan batas 30 permintaan per menit, 40 permintaan beruntun harus menghasilkan tepat 10 balasan `429` dengan `Retry-After: 60`.\n\n## Kalau gagal\n\n- `Zona belum ada`: jalankan `npm run db:zona`.\n- Tes `ws` menggantung: ada proses lain di port yang sama atau koneksi tidak ditutup; periksa `after` dan pastikan `server.closeAllConnections()` ada di `api.test.js`.\n- Tes ringkasan gagal pada `jarak_km`: periksa bahwa kolom `geom` bertipe `geometry(Point, 4326)` dan analitik memakai `::geography`.\n",
+      "materials": [
+        {
+          "id": "m-ar-env-tes",
+          "kind": "kode",
+          "name": "test/env-tes.js",
+          "lang": "js",
+          "content": "// Impor berkas ini PALING PERTAMA di berkas tes: ia mengatur env sebelum config.js dibaca.\nimport { scryptSync } from \"node:crypto\";\n\nexport const SANDI_TES = \"kata-sandi-tes-12345\";\nprocess.env.ADMIN_PASSWORD_HASH = `abcd:${scryptSync(SANDI_TES, \"abcd\", 32).toString(\"hex\")}`;\nprocess.env.ALLOWED_ORIGINS = \"http://app.contoh\";\nprocess.env.RATE_LIMIT_PER_MIN = \"30\";\nprocess.env.GEOFENCE_DEBOUNCE = \"2\";\nprocess.env.BERHENTI_MENIT = \"5\";\n"
+        },
+        {
+          "id": "m-ar-bantu",
+          "kind": "kode",
+          "name": "test/bantu.js",
+          "lang": "js",
+          "content": "import { pool } from \"../src/db.js\";\nimport { buatKunci } from \"../src/auth.js\";\nimport { keLonLat } from \"../src/kota.js\";\n\n// Perangkat tes selalu berawalan \"tes-\" supaya mudah dibersihkan tanpa menyentuh data lain.\nexport async function buatPerangkatTes(id) {\n  const { kunci, hash } = buatKunci(id);\n  await pool.query(\n    `INSERT INTO perangkat (id, nama, key_hash) VALUES ($1, $1, $2)\n     ON CONFLICT (id) DO UPDATE SET key_hash = EXCLUDED.key_hash`,\n    [id, hash],\n  );\n  return kunci;\n}\n\nexport async function bersihkan() {\n  for (const t of [\"geofence_event\", \"zone_state\", \"posisi\", \"last_position\"])\n    await pool.query(`DELETE FROM ${t} WHERE device_id LIKE 'tes-%'`);\n  await pool.query(\"DELETE FROM perangkat WHERE id LIKE 'tes-%'\");\n}\n\nexport async function pastikanZona() {\n  const { rows } = await pool.query(\"SELECT count(*)::int AS n FROM geofence\");\n  if (rows[0].n < 4) throw new Error(\"Zona belum ada: jalankan npm run db:zona dulu\");\n}\n\n// Titik di kota fiktif pada koordinat meter [x, y]; `ke` detik dari sekarang (negatif = lampau).\nexport const titikKota = (x, y, ke, kecepatan_kmh = 20) => {\n  const [lon, lat] = keLonLat([x, y]);\n  return { ts: new Date(Date.now() + ke * 1000).toISOString(), lon, lat, kecepatan_kmh };\n};\n"
+        },
+        {
+          "id": "m-ar-test-geofence",
+          "kind": "kode",
+          "name": "test/geofence.test.js",
+          "lang": "js",
+          "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { KEADAAN_AWAL, langkah } from \"../src/geofence.js\";\n\n// Jalankan deretan pembacaan (true = di dalam zona) dan kumpulkan event beserta indeksnya.\nfunction jalankan(pembacaan, debounce) {\n  let keadaan = KEADAAN_AWAL;\n  const event = [];\n  pembacaan.forEach((dalam, i) => {\n    const r = langkah(keadaan, dalam, debounce);\n    keadaan = r.keadaan;\n    if (r.event) event.push([i, r.event]);\n  });\n  return event;\n}\n\ntest(\"lintasan masuk lalu keluar menghasilkan tepat dua event\", () => {\n  const lintasan = [false, false, true, true, true, false, false];\n  assert.deepEqual(jalankan(lintasan, 2), [[3, \"masuk\"], [6, \"keluar\"]]);\n});\n\ntest(\"debounce 1: event langsung pada pembacaan pertama yang berbeda\", () => {\n  assert.deepEqual(jalankan([false, true, true, false], 1), [[1, \"masuk\"], [3, \"keluar\"]]);\n});\n\ntest(\"GPS bergetar di tepi zona tidak menghasilkan event\", () => {\n  assert.deepEqual(jalankan([true, false, true, false, true, false, true], 2), []);\n});\n\ntest(\"getaran singkat di dalam zona tidak dihitung keluar\", () => {\n  const lintasan = [true, true, true, false, true, true, true];\n  assert.deepEqual(jalankan(lintasan, 2), [[1, \"masuk\"]]);\n});\n\ntest(\"dua kali masuk berturut-turut tidak menggandakan event\", () => {\n  assert.deepEqual(jalankan([true, true, true, true], 2), [[1, \"masuk\"]]);\n});\n"
+        },
+        {
+          "id": "m-ar-test-api",
+          "kind": "kode",
+          "name": "test/api.test.js",
+          "lang": "js",
+          "content": "import \"./env-tes.js\"; // harus pertama\nimport { test, before, after } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { buatServer } from \"../src/server.js\";\nimport { simpanTitik } from \"../src/ingest.js\";\nimport { pool } from \"../src/db.js\";\nimport { SANDI_TES } from \"./env-tes.js\";\nimport { bersihkan, buatPerangkatTes, pastikanZona, titikKota } from \"./bantu.js\";\n\nlet server, base, kunci;\n\nbefore(async () => {\n  await bersihkan();\n  await pastikanZona();\n  server = buatServer();\n  await new Promise((r) => server.listen(0, r));\n  base = `http://localhost:${server.address().port}`;\n  kunci = await buatPerangkatTes(\"tes-api\");\n});\n\nafter(async () => {\n  await bersihkan();\n  server.closeAllConnections();\n  server.close();\n  await pool.end();\n});\n\nconst kirim = (body, key = kunci) =>\n  fetch(`${base}/api/posisi`, { method: \"POST\", headers: { \"content-type\": \"application/json\", \"x-api-key\": key }, body: JSON.stringify(body) });\nconst login = async () => (await (await fetch(`${base}/api/login`, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ sandi: SANDI_TES }) })).json()).token;\nconst admin = async (jalur) => fetch(`${base}${jalur}`, { headers: { authorization: `Bearer ${await login()}` } });\n\ntest(\"health menyebut versi PostGIS\", async () => {\n  const res = await fetch(`${base}/api/health`);\n  assert.equal(res.status, 200);\n  assert.match((await res.json()).postgis, /^\\d+\\.\\d+/);\n});\n\ntest(\"ingest menolak permintaan tanpa kunci atau dengan kunci salah\", async () => {\n  const titik = titikKota(0, 0, -5);\n  assert.equal((await fetch(`${base}/api/posisi`, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify(titik) })).status, 401);\n  assert.equal((await kirim(titik, \"tes-api.bukan-rahasia-yang-benar\")).status, 401);\n  assert.equal((await kirim(titik, \"tidak-ada.abc\")).status, 401);\n});\n\ntest(\"ingest menerima titik valid dan idempoten untuk titik yang sama\", async () => {\n  const titik = titikKota(2000, 500, -60);\n  const a = await kirim(titik);\n  assert.equal(a.status, 202);\n  assert.deepEqual(await a.json(), { diterima: 1, duplikat: 0 });\n  const b = await kirim(titik); // dikirim ulang, misalnya karena balasan hilang\n  assert.deepEqual(await b.json(), { diterima: 0, duplikat: 1 });\n  const { rows } = await pool.query(\"SELECT count(*)::int AS n FROM posisi WHERE device_id = 'tes-api' AND ts = $1\", [titik.ts]);\n  assert.equal(rows[0].n, 1);\n});\n\ntest(\"ingest menolak data buruk dengan 400 dan rincian\", async () => {\n  const res = await kirim({ ts: \"kemarin\", lat: 91, lon: 0, kecepatan_kmh: -1 });\n  assert.equal(res.status, 400);\n  const { details } = await res.json();\n  assert.equal(details.length, 3);\n  assert.equal((await kirim({ ...titikKota(0, 0, 3600) })).status, 400); // ts di masa depan\n  assert.equal((await kirim({ titik: [] })).status, 400);\n});\n\ntest(\"batch tidak berurutan: last_position tetap titik yang paling baru\", async () => {\n  const baru = titikKota(100, 100, -10), lama = titikKota(900, 900, -500);\n  const res = await kirim({ titik: [baru, lama] });\n  assert.deepEqual(await res.json(), { diterima: 2, duplikat: 0 });\n  const { rows } = await pool.query(\"SELECT ts FROM last_position WHERE device_id = 'tes-api'\");\n  assert.equal(rows[0].ts.toISOString(), new Date(baru.ts).toISOString());\n});\n\ntest(\"batas laju: permintaan berlebih mendapat 429 dengan Retry-After\", async () => {\n  const status = [];\n  let retry;\n  for (let i = 0; i < 40; i++) {\n    const res = await kirim(titikKota(0, 0, -5), \"tes-api.kunci-pemborong\");\n    status.push(res.status);\n    if (res.status === 429) retry ??= res.headers.get(\"retry-after\");\n  }\n  assert.equal(status[0], 401);\n  assert.equal(status.at(-1), 429);\n  assert.equal(status.filter((s) => s === 429).length, 10);\n  assert.equal(retry, \"60\");\n});\n\ntest(\"login: salah ditolak, benar memberi token, endpoint admin butuh token\", async () => {\n  const salah = await fetch(`${base}/api/login`, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ sandi: \"salah\" }) });\n  assert.equal(salah.status, 401);\n  assert.equal((await fetch(`${base}/api/armada`)).status, 401);\n  assert.equal((await fetch(`${base}/api/armada`, { headers: { authorization: \"Bearer palsu.palsu\" } })).status, 401);\n  const res = await admin(\"/api/armada\");\n  assert.equal(res.status, 200);\n  assert.ok((await res.json()).some((d) => d.id === \"tes-api\" && d.lon !== null));\n});\n\ntest(\"CORS: hanya asal di daftar putih yang mendapat header\", async () => {\n  const ok = await fetch(`${base}/api/health`, { headers: { origin: \"http://app.contoh\" } });\n  assert.equal(ok.headers.get(\"access-control-allow-origin\"), \"http://app.contoh\");\n  const asing = await fetch(`${base}/api/health`, { headers: { origin: \"http://jahat.contoh\" } });\n  assert.equal(asing.headers.get(\"access-control-allow-origin\"), null);\n  const pra = await fetch(`${base}/api/posisi`, { method: \"OPTIONS\", headers: { origin: \"http://app.contoh\", \"access-control-request-method\": \"POST\" } });\n  assert.equal(pra.status, 204);\n});\n\ntest(\"geofence di database: lintasan melewati Terminal Pusat menghasilkan masuk lalu keluar\", async () => {\n  await buatPerangkatTes(\"tes-zona\");\n  const x = [-400, -300, -50, 0, 50, 250, 350];\n  const titik = x.map((v, i) => titikKota(v, 0, -100 + i * 10));\n  const hasil = await simpanTitik(\"tes-zona\", titik.map((t) => ({ ts: new Date(t.ts), lon: t.lon, lat: t.lat, kecepatan: 20, arah: null })));\n  assert.deepEqual(hasil.event.map((e) => [e.jenis, e.zona]), [[\"masuk\", \"Terminal Pusat\"], [\"keluar\", \"Terminal Pusat\"]]);\n  const { rows } = await pool.query(\"SELECT jenis, ts FROM geofence_event WHERE device_id = 'tes-zona' ORDER BY ts\");\n  assert.deepEqual(rows.map((r) => r.jenis), [\"masuk\", \"keluar\"]);\n  assert.equal(rows[0].ts.toISOString(), titik[3].ts); // event masuk di pembacaan ke-2 yang di dalam\n  const res = await admin(\"/api/event?limit=5\");\n  assert.ok((await res.json()).some((e) => e.perangkat === \"tes-zona\" && e.jenis === \"masuk\"));\n});\n\ntest(\"geofence di database: titik di tepi zona yang bergetar tidak membuat event\", async () => {\n  await buatPerangkatTes(\"tes-getar\");\n  const x = [110, 130, 110, 130, 110, 130, 110, 130]; // zona berhenti di x = 120\n  const titik = x.map((v, i) => {\n    const t = titikKota(v, 0, -100 + i * 5);\n    return { ts: new Date(t.ts), lon: t.lon, lat: t.lat, kecepatan: 5, arah: null };\n  });\n  const hasil = await simpanTitik(\"tes-getar\", titik);\n  assert.deepEqual(hasil.event, []);\n});\n\ntest(\"ringkasan harian: jarak, kecepatan rata-rata, dan berhenti lebih dari 5 menit\", async () => {\n  await buatPerangkatTes(\"tes-hari\");\n  const menit = (jam, m) => new Date(Date.parse(\"2025-03-01T00:00:00+07:00\") + (jam * 60 + m) * 60_000);\n  const p = (lon, ts, kecepatan) => ({ ts, lon, lat: -7.78, kecepatan, arah: 90 });\n  const lon = (k) => 110.37 + k * 0.001; // 0,001 derajat bujur di lintang ini ~110,3 m\n  const titik = [\n    p(111, new Date(Date.parse(\"2025-02-28T23:30:00+07:00\")), 30), // hari sebelumnya: tidak boleh ikut\n    p(lon(0), menit(10, 0), 30), p(lon(1), menit(10, 1), 30), p(lon(2), menit(10, 2), 30), p(lon(3), menit(10, 3), 30),\n    ...[4, 5, 6, 7, 8, 9, 10].map((m) => p(lon(3), menit(10, m), 0)), // diam 6 menit\n    p(lon(4), menit(10, 11), 30), p(lon(5), menit(10, 12), 30),\n  ];\n  await simpanTitik(\"tes-hari\", titik);\n  const r = await (await admin(\"/api/perangkat/tes-hari/ringkasan?tanggal=2025-03-01\")).json();\n  assert.equal(r.jumlah_titik, 13);\n  assert.ok(Math.abs(r.jarak_km - 0.55) < 0.01, `jarak_km ${r.jarak_km}`);\n  assert.equal(r.kecepatan_rata_kmh, 30);\n  assert.equal(r.berhenti.length, 1);\n  assert.equal(r.berhenti[0].menit, 6);\n  const riwayat = await (await admin(\"/api/perangkat/tes-hari/riwayat?tanggal=2025-03-01\")).json();\n  assert.equal(riwayat.length, 13);\n  assert.equal((await admin(\"/api/perangkat/tes-hari/riwayat?tanggal=bukan-tanggal\")).status, 400);\n});\n"
+        },
+        {
+          "id": "m-ar-test-ws",
+          "kind": "kode",
+          "name": "test/ws.test.js",
+          "lang": "js",
+          "content": "import \"./env-tes.js\"; // harus pertama\nimport { test, before, after } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { WebSocket } from \"ws\";\nimport { buatServer } from \"../src/server.js\";\nimport { pool } from \"../src/db.js\";\nimport { SANDI_TES } from \"./env-tes.js\";\nimport { bersihkan, buatPerangkatTes, pastikanZona, titikKota } from \"./bantu.js\";\n\nlet server, port, kunci, token;\nconst terbuka = []; // semua klien dicatat supaya selalu ditutup di after, walau tes gagal\n\nbefore(async () => {\n  await bersihkan();\n  await pastikanZona();\n  server = buatServer();\n  await new Promise((r) => server.listen(0, r));\n  port = server.address().port;\n  kunci = await buatPerangkatTes(\"tes-ws\");\n  const res = await fetch(`http://localhost:${port}/api/login`, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ sandi: SANDI_TES }) });\n  token = (await res.json()).token;\n});\n\nafter(async () => {\n  terbuka.forEach((ws) => ws.terminate());\n  await bersihkan();\n  server.closeAllConnections();\n  server.close();\n  await pool.end();\n});\n\n// Klien WebSocket kecil: menampung semua pesan masuk, dan bisa menunggu pesan tertentu.\nasync function klien() {\n  const ws = new WebSocket(`ws://localhost:${port}/ws`);\n  terbuka.push(ws);\n  const pesan = [];\n  const penunggu = [];\n  ws.on(\"message\", (d) => {\n    const m = JSON.parse(d);\n    pesan.push(m);\n    penunggu.forEach((p) => p());\n  });\n  await new Promise((r, gagal) => { ws.on(\"open\", r); ws.on(\"error\", gagal); });\n  const tunggu = (cocok, ms = 3000) => new Promise((selesai, gagal) => {\n    const periksa = () => { const m = pesan.find(cocok); if (m) selesai(m); };\n    const t = setTimeout(() => gagal(new Error(\"pesan tidak datang\")), ms);\n    penunggu.push(() => { periksa(); });\n    periksa();\n    ws.once(\"close\", () => clearTimeout(t));\n  });\n  const tutup = new Promise((r) => ws.on(\"close\", (kode) => r(kode)));\n  return { ws, pesan, tunggu, tutup };\n}\n\nconst kirim = (body) =>\n  fetch(`http://localhost:${port}/api/posisi`, { method: \"POST\", headers: { \"content-type\": \"application/json\", \"x-api-key\": kunci }, body: JSON.stringify(body) });\n\ntest(\"klien yang sudah login menerima posisi baru lewat WebSocket\", async () => {\n  const k = await klien();\n  k.ws.send(JSON.stringify({ type: \"auth\", token }));\n  await k.tunggu((m) => m.type === \"siap\");\n  const t = titikKota(1500, 0, -2);\n  assert.equal((await kirim(t)).status, 202);\n  const m = await k.tunggu((m) => m.type === \"posisi\" && m.id === \"tes-ws\");\n  assert.equal(m.lon, t.lon);\n  assert.equal(m.lat, t.lat);\n  assert.equal(m.kecepatan_kmh, 20);\n  k.ws.close();\n});\n\ntest(\"klien menerima event geofence masuk\", async () => {\n  const k = await klien();\n  k.ws.send(JSON.stringify({ type: \"auth\", token }));\n  await k.tunggu((m) => m.type === \"siap\");\n  // ts sedikit di depan titik sebelumnya, supaya dianggap posisi terbaru (titik lebih tua tidak memicu zona)\n  await kirim({ titik: [titikKota(-400, 0, 1), titikKota(0, 0, 2), titikKota(10, 0, 3)] });\n  const e = await k.tunggu((m) => m.type === \"event\");\n  assert.equal(e.jenis, \"masuk\");\n  assert.equal(e.zona, \"Terminal Pusat\");\n  assert.equal(e.perangkat, \"tes-ws\");\n  k.ws.close();\n});\n\ntest(\"token palsu ditutup dengan kode 4401 dan tidak menerima data\", async () => {\n  const k = await klien();\n  k.ws.send(JSON.stringify({ type: \"auth\", token: \"palsu.palsu\" }));\n  assert.equal(await k.tutup, 4401);\n  assert.equal(k.pesan.length, 0);\n});\n\ntest(\"klien tanpa autentikasi tidak menerima siaran\", async () => {\n  const k = await klien();\n  await kirim(titikKota(2000, 0, -1));\n  await new Promise((r) => setTimeout(r, 400));\n  assert.equal(k.pesan.length, 0);\n  k.ws.close();\n});\n"
+        },
+        {
+          "id": "m-ar-node-test",
+          "kind": "tautan",
+          "name": "Node.js: test runner",
+          "url": "https://nodejs.org/api/test.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-ts-lulus",
+          "text": "npm test lulus: tes geofence, API, dan WebSocket semuanya hijau."
+        },
+        {
+          "id": "ar-ts-rusak",
+          "text": "Aku merusak debounce, ON CONFLICT, dan ::geography satu per satu dan melihat tes yang sesuai gagal."
+        },
+        {
+          "id": "ar-ts-bersih",
+          "text": "Tes membersihkan perangkat tes- dan tidak menyentuh bus-01, bus-02, van-01."
+        },
+        {
+          "id": "ar-ts-hari",
+          "text": "Aku bisa menjelaskan mengapa titik jam 23.30 hari sebelumnya tidak ikut ringkasan."
+        },
+        {
+          "id": "ar-ts-commit",
+          "text": "Tes sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tes-peta-dengan-playwright",
+      "title": "Uji 2: tes peta di Chrome headless dengan Playwright",
+      "est_minutes": 75,
+      "body": "## Menguji yang hanya bisa dilihat browser\n\nTes API tidak tahu apakah peta benar-benar tampil dan marker benar-benar bergerak. Untuk itu kamu memakai **Playwright**: ia mengendalikan Chrome sungguhan (tanpa jendela) dan menunggu elemen muncul.\n\nTes ini memeriksa tiga hal:\n\n1. **Alur utama**: login lewat formulir, status \"terhubung\", peta termuat, sebuah titik yang dikirim lewat API menghasilkan marker, marker bergeser ke timur setelah titik berikutnya, event masuk muncul di panel, dan kecepatan 0 mengubah marker menjadi \"berhenti\".\n2. **Playback**: riwayat hari ini dimuat, penggeser menggerakkan penanda, ringkasan tampil.\n3. **Tidak ada permintaan keluar.** Semua permintaan ke host selain `localhost` digagalkan dan dicatat; tes gagal bila ada satu saja. Karena peta kita tanpa tile, tes ini membuktikan proyek tidak membocorkan permintaan ke penyedia pihak ketiga. Kalau suatu hari kamu memakai peta dasar bertile, tambahkan pengecualian atau stub tile di `page.route` yang sama; jangan pernah mengakses server tile publik dari tes.\n\n## Langkah-langkah\n\n1. Buat `test/peta.test.js` dari bagian Bahan.\n2. Siapkan browser. Ada dua cara:\n   - unduh Chromium milik Playwright: `npx playwright install chromium`, **atau**\n   - pakai Chrome yang sudah terpasang dengan mengisi variabel `CHROME_PATH` saat menjalankan (contoh di bawah).\n3. Nyalakan aplikasi (tanpa simulator, supaya tidak bercampur) di terminal pertama: `npm run dev`. Pastikan `TES_ADMIN_SANDI` di `.env` sama dengan kata sandi admin yang kamu hash.\n4. Jalankan tes di terminal kedua:\n\n```bash\nnpm run test:peta\n# atau, memakai Chrome sistem:\nCHROME_PATH=/usr/bin/google-chrome npm run test:peta\n```\n\n   Tiga tes lulus. Tes pertama paling lama (sekitar 10-15 detik) karena Chrome tanpa GPU menggambar WebGL dengan perangkat lunak.\n5. Lihat tangkapan layar yang disimpan tes di `test-results/peta.png` (folder sudah ada di `.gitignore`).\n6. Rusakkan dengan sengaja: di `web/app.js` ganti `classList.add(s)` pada `segarkanStatus` dengan baris yang menimpa `className`. Tes harus gagal pada asersi kelas `maplibregl-marker`: marker yang kehilangan kelas bawaan MapLibre tidak lagi `position: absolute` dan keluar dari peta. Kembalikan.\n7. Commit dengan pesan `Tambah tes peta Playwright`.\n\n## Cara kerjanya\n\n- **`args: [\"--use-angle=swiftshader\", \"--enable-unsafe-swiftshader\"]`.** Server CI dan laptop tanpa GPU tidak punya WebGL perangkat keras; ini memaksa Chrome memakai renderer perangkat lunak supaya MapLibre bisa jalan.\n- **`window.peta`.** `web/app.js` menaruh peta di `window.peta`, sehingga tes dapat menunggu `window.peta.loaded()` daripada menebak dengan `waitForTimeout`.\n- **Asersi tentang kelas dan `position`.** Bug `className` dulu tidak tertangkap oleh pemeriksaan pergeseran saja (marker yang keluar dari peta tetap bergeser), jadi tes memeriksa langsung bahwa kelas MapLibre masih ada dan `position` terhitung `absolute`. Tes yang baik menjaga penyebab, bukan hanya gejala.\n- **Menunggu elemen, bukan waktu.** `locator(...).waitFor()` dan `waitForFunction` menunggu kondisi nyata. Satu-satunya `waitForTimeout` (1,3 detik) menunggu animasi interpolasi selesai karena posisinya memang berubah menurut waktu.\n- **Asersi pergeseran marker.** Marker pertama di x = -400 m, lalu di sekitar x = 10 m: peta digeser kira-kira 70 piksel ke timur pada tingkat zoom bawaan, dan tes meminta minimal 20 piksel supaya tidak rapuh terhadap ukuran layar.\n\n## Kalau gagal\n\n- `browserType.launch: Executable doesn't exist`: jalankan `npx playwright install chromium` atau isi `CHROME_PATH`.\n- Tes pertama kehabisan waktu menunggu `terhubung`: `TES_ADMIN_SANDI` tidak cocok dengan hash di `.env`, atau `npm run dev` tidak jalan.\n- `tidak ada permintaan ke luar localhost` gagal: baca isi array yang dicetak; biasanya ada tag pada `index.html` yang memuat font atau skrip dari CDN.\n",
+      "materials": [
+        {
+          "id": "m-ar-test-peta",
+          "kind": "kode",
+          "name": "test/peta.test.js",
+          "lang": "js",
+          "content": "// Tes peta di browser sungguhan (Chrome headless). Butuh tumpukan yang sedang jalan:\n//   BASE_URL (bawaan http://localhost:3000), kata sandi admin di TES_ADMIN_SANDI, dan zona sudah di-seed.\nimport { test, before, after } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { chromium } from \"playwright\";\nimport { pool } from \"../src/db.js\";\nimport { bersihkan, buatPerangkatTes, pastikanZona, titikKota } from \"./bantu.js\";\n\nconst BASE = process.env.BASE_URL ?? \"http://localhost:3000\";\nconst SANDI = process.env.TES_ADMIN_SANDI;\nlet browser, page, kunci;\nconst permintaanAsing = [];\n\nbefore(async () => {\n  assert.ok(SANDI, \"isi TES_ADMIN_SANDI di .env\");\n  await bersihkan();\n  await pastikanZona();\n  kunci = await buatPerangkatTes(\"tes-peta\");\n  browser = await chromium.launch({\n    executablePath: process.env.CHROME_PATH || undefined, // kosongkan jika memakai hasil `npx playwright install chromium`\n    args: [\"--use-angle=swiftshader\", \"--enable-unsafe-swiftshader\"], // WebGL tanpa GPU\n  });\n  page = await browser.newPage({ viewport: { width: 1200, height: 800 } });\n  // Tidak ada yang boleh keluar dari localhost: semua permintaan lain digagalkan dan dicatat.\n  await page.route(\"**/*\", (route) => {\n    const { hostname } = new URL(route.request().url());\n    if (hostname === \"localhost\" || hostname === \"127.0.0.1\" || route.request().url().startsWith(\"blob:\") || route.request().url().startsWith(\"data:\")) return route.continue();\n    permintaanAsing.push(route.request().url());\n    return route.abort();\n  });\n});\n\nafter(async () => {\n  await browser?.close();\n  await bersihkan();\n  await pool.end();\n});\n\nconst kirim = (body) =>\n  fetch(`${BASE}/api/posisi`, { method: \"POST\", headers: { \"content-type\": \"application/json\", \"x-api-key\": kunci }, body: JSON.stringify(body) });\n\ntest(\"login, peta termuat, marker bergerak, event geofence tampil di panel\", async () => {\n  await page.goto(BASE);\n  await page.fill(\"#sandi\", SANDI);\n  await page.click(\"#form-login button[type=submit]\");\n  await page.waitForFunction(() => document.querySelector(\"#status-koneksi\")?.textContent === \"terhubung\");\n  await page.waitForFunction(() => window.peta.loaded());\n\n  // Titik pertama di luar zona, lalu dua titik di Terminal Pusat (debounce 2 -> event masuk).\n  await kirim(titikKota(-400, 0, -3, 30));\n  const marker = page.locator('.marker[data-id=\"tes-peta\"]');\n  await marker.waitFor();\n  assert.match(await marker.getAttribute(\"class\"), /bergerak/);\n  // Kelas bawaan MapLibre harus tetap ada (kode tidak boleh menimpa className), kalau tidak marker keluar dari peta.\n  assert.match(await marker.getAttribute(\"class\"), /maplibregl-marker/);\n  assert.equal(await marker.evaluate((el) => getComputedStyle(el).position), \"absolute\");\n\n  const sebelum = await marker.boundingBox();\n  await kirim({ titik: [titikKota(0, 0, -2, 30), titikKota(10, 0, -1, 30)] });\n  await page.locator(\"#daftar-event li\", { hasText: \"tes-peta masuk Terminal Pusat\" }).waitFor();\n  await page.waitForTimeout(1300); // tunggu animasi interpolasi selesai\n  const sesudah = await marker.boundingBox();\n  assert.ok(sesudah.x > sebelum.x + 20, \"marker harus bergeser ke timur\");\n\n  // Berhenti: kecepatan 0 mengubah warna menjadi status \"berhenti\".\n  await kirim(titikKota(10, 0, 0, 0));\n  await page.waitForFunction(() => document.querySelector('.marker[data-id=\"tes-peta\"]').classList.contains(\"berhenti\"));\n  await page.screenshot({ path: \"test-results/peta.png\" });\n});\n\ntest(\"playback riwayat: slider menggerakkan penanda dan ringkasan tampil\", async () => {\n  // Isi riwayat hari ini (WIB) langsung lewat API: 5 titik bergerak ke timur.\n  const hari = new Date().toLocaleDateString(\"sv-SE\", { timeZone: \"Asia/Jakarta\" });\n  await page.selectOption(\"#pilih-perangkat\", \"tes-peta\");\n  await page.fill(\"#tanggal\", hari);\n  await page.click(\"#form-riwayat button[type=submit]\");\n  await page.locator(\"#playback\").waitFor();\n  const maks = Number(await page.getAttribute(\"#slider\", \"max\"));\n  assert.ok(maks >= 3, \"riwayat harus berisi beberapa titik\");\n  await page.locator(\"#slider\").fill(String(maks));\n  assert.match(await page.textContent(\"#waktu-playback\"), /km\\/j/);\n  assert.match(await page.textContent(\"#ringkasan\"), /Jarak/);\n});\n\ntest(\"tidak ada permintaan ke luar localhost\", () => {\n  assert.deepEqual(permintaanAsing, []);\n});\n"
+        },
+        {
+          "id": "m-ar-playwright",
+          "kind": "tautan",
+          "name": "Playwright: dokumentasi",
+          "url": "https://playwright.dev/docs/intro"
+        },
+        {
+          "id": "m-ar-playwright-route",
+          "kind": "tautan",
+          "name": "Playwright: mencegat permintaan jaringan",
+          "url": "https://playwright.dev/docs/network"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-tp-lulus",
+          "text": "npm run test:peta lulus tiga tes."
+        },
+        {
+          "id": "ar-tp-lokal",
+          "text": "Tes gagal bila ada permintaan ke host selain localhost, dan aku sudah memeriksanya tidak ada."
+        },
+        {
+          "id": "ar-tp-rusak",
+          "text": "Aku merusak penanganan kelas marker dan tes peta gagal, lalu mengembalikannya."
+        },
+        {
+          "id": "ar-tp-tunggu",
+          "text": "Aku bisa menjelaskan mengapa tes menunggu kondisi (waitFor) dan bukan waktu."
+        },
+        {
+          "id": "ar-tp-commit",
+          "text": "Tes peta sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "deploy-compose-caddy-vps",
+      "title": "Deploy: Compose penuh dengan Caddy, lalu ke VPS",
+      "est_minutes": 70,
+      "body": "## Dari laptop ke server sungguhan\n\nPelacakan armada harus hidup terus (kendaraan tidak menunggu laptopmu menyala), jadi tempat yang cocok adalah **VPS kecil dengan Docker Compose**: server virtual yang selalu menyala. Alasannya juga praktis: layanan gratis yang tidur saat sepi akan melewatkan titik dari perangkat dan memutus WebSocket.\n\n![Susunan di VPS: browser dan simulator masuk lewat HTTPS ke Caddy, Caddy meneruskan ke api, api bicara dengan db; hanya port 22, 80, dan 443 yang terbuka](/studio/pelacakan-armada-realtime/deploy-vps-caddy.svg)\n\n## Bagian A: tiga container di laptop\n\n1. Buat `Dockerfile` dan `Caddyfile` dari bagian Bahan.\n2. **Ganti isi** `compose.yaml` dengan versi akhir di bagian Bahan (menambah layanan `api` dan `web`).\n3. Hentikan `npm run dev` dan simulator (port 3000 akan dipakai container), lalu:\n\n```bash\ndocker compose up -d --build\ndocker compose ps\ncurl -s localhost:8080/api/health\n```\n\n   Tiga layanan berjalan, `api` berstatus `healthy`, dan `/api/health` membalas lewat Caddy di port 8080.\n4. Jalankan simulator ke alamat baru dan buka http://localhost:8080:\n\n```bash\nAPI_URL=http://localhost:8080 npm run sim\n```\n\n   Marker bergerak: WebSocket ikut lewat Caddy tanpa pengaturan tambahan.\n5. Jalankan tes peta terhadap susunan penuh:\n\n```bash\nBASE_URL=http://localhost:8080 npm run test:peta\n```\n6. Lihat pemakaian memori: `docker stats --no-stream`. Tiap layanan di bawah batasnya (`db` 256 MiB, `api` 192 MiB, `web` 96 MiB).\n7. Commit dengan pesan `Tambah Dockerfile, Caddy, dan layanan api`.\n\nBeberapa catatan:\n\n- `npm ci --omit=dev` memasang persis isi `package-lock.json` tanpa paket pengembangan (Playwright tidak ikut image). Pastikan `package-lock.json` di-commit.\n- `USER node` menjalankan aplikasi tanpa hak root.\n- Di dalam jaringan Compose, API menemukan database lewat `@db:5432`; port 5433 hanya untuk komputermu.\n- `healthcheck` pada `api` dan `depends_on: condition: service_healthy` membuat Caddy baru menyala setelah API siap.\n- `SITE_ADDRESS` kosong berarti `:80`: HTTP biasa tanpa sertifikat. Di server, kamu mengisinya dengan nama domain dan Caddy mengurus HTTPS sendiri.\n\n## Bagian B: di VPS\n\nButuh VPS (Ubuntu 24.04 atau lebih baru, 1 GB RAM cukup; tampilan panel penyedia berbeda-beda, ikuti dokumentasi mereka) dan sebuah **nama domain** yang record A-nya menunjuk ke IP server. Menurut dokumentasi Caddy, HTTPS otomatis butuh dua hal: DNS sudah mengarah ke server sebelum Caddy dinyalakan, dan port 80 serta 443 terjangkau dari internet.\n\n1. Masuk lewat SSH dan pasang Docker Engine mengikuti dokumentasi resmi (tautan di Bahan). Periksa `docker compose version`.\n2. Firewall: `sudo ufw allow OpenSSH`, `sudo ufw allow 80,443/tcp`, `sudo ufw enable`. Docker memasang aturan jaringannya sendiri yang **melewati ufw** untuk port yang dipublikasikan. Itu sebabnya database dan API hanya diikat ke `127.0.0.1` di `compose.yaml`, dan hanya `web` yang dipublikasikan ke dunia luar.\n3. `git clone` repomu ke server, lalu `cd` ke foldernya.\n4. Buat hash kata sandi admin tanpa memasang Node di server (pakai image Node sementara):\n\n```bash\ndocker run --rm -v \"$PWD/scripts:/s:ro\" node:24-alpine node /s/hash-admin.js \"kata-sandi-admin-yang-kuat\"\n```\n5. Buat `.env` di server. **Jangan** isi `TES_ADMIN_SANDI`. Tempel hash dari langkah 4:\n\n```bash\ncat > .env <<EOF\nPOSTGRES_PASSWORD=$(openssl rand -hex 16)\nTOKEN_SECRET=$(openssl rand -hex 32)\nADMIN_PASSWORD_HASH=tempel-hash-di-sini\nALLOWED_ORIGINS=https://armada.contoh.id\nSITE_ADDRESS=armada.contoh.id\nWEB_HTTP=80\nWEB_HTTPS=443\nEOF\n```\n\n   Ganti `armada.contoh.id` dengan domainmu. `WEB_HTTP` dan `WEB_HTTPS` mengubah port Caddy dari `127.0.0.1:8080/8443` (bawaan laptop) menjadi 80 dan 443 yang terbuka.\n6. `docker compose up -d --build`, lalu tunggu sampai ketiganya berjalan. Caddy meminta sertifikat saat pertama kali dipanggil.\n7. Isi zona dan buat perangkat **di dalam container api** (server tidak butuh Node):\n\n```bash\ndocker compose exec api node scripts/seed-zona.js\ndocker compose exec api node scripts/buat-perangkat.js bus-01 \"Bus 01\"\ndocker compose exec api node scripts/buat-perangkat.js bus-02 \"Bus 02\"\ndocker compose exec api node scripts/buat-perangkat.js van-01 \"Van 01\"\n```\n\n   Tiap perintah mencetak kunci API **sekali**. Salin ketiganya ke `sim-keys.json` di **laptopmu**:\n\n```json\n{ \"bus-01\": \"bus-01.…\", \"bus-02\": \"bus-02.…\", \"van-01\": \"van-01.…\" }\n```\n8. Dari laptop, jalankan simulator ke server dan buka peta:\n\n```bash\nAPI_URL=https://armada.contoh.id npm run sim\n```\n\n   Buka `https://armada.contoh.id`, masuk, dan lihat marker bergerak. Periksa gembok HTTPS di browser.\n9. Pastikan yang seharusnya tertutup memang tertutup: dari laptop, `nc -zv IP-SERVER 5433` dan `nc -zv IP-SERVER 3000` harus gagal tersambung.\n\nMemperbarui versi: `git pull` lalu `docker compose up -d --build`. Data aman di volume `pgdata`. **Jangan** menjalankan `docker compose down -v` di server: `-v` menghapus semua riwayat.\n\n## Kalau gagal\n\n- Caddy tidak mendapat sertifikat: lihat `docker compose logs web`. Biasanya DNS belum menunjuk ke IP server, atau port 80/443 tertutup.\n- `api` terus restart: `docker compose logs api`; biasanya `ADMIN_PASSWORD_HASH` kosong atau `POSTGRES_PASSWORD` di `.env` berbeda dari yang dipakai saat volume dibuat. Kata sandi database ditetapkan **saat volume pertama kali dibuat**; mengubah `.env` sesudahnya tidak mengubahnya.\n- Peta kosong tapi login berhasil: tabel `geofence` belum diisi (langkah 7) atau simulator belum berjalan.\n- WebSocket terus terputus di balik proxy lain (bukan Caddy): pastikan proxy itu meneruskan header `Upgrade` dan tidak memutus koneksi diam terlalu cepat; detak jantung server tiap 30 detik membantu menjaga koneksi.\n",
+      "materials": [
+        {
+          "id": "m-ar-dockerfile",
+          "kind": "kode",
+          "name": "Dockerfile",
+          "lang": "dockerfile",
+          "content": "FROM node:24-alpine\nWORKDIR /app\nENV NODE_ENV=production\n\nCOPY package.json package-lock.json ./\nRUN npm ci --omit=dev\n\nCOPY src ./src\nCOPY scripts ./scripts\nCOPY web ./web\n\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"src/index.js\"]\n"
+        },
+        {
+          "id": "m-ar-caddyfile",
+          "kind": "kode",
+          "name": "Caddyfile",
+          "lang": "text",
+          "content": "# SITE_ADDRESS: \":80\" di laptop (HTTP biasa), atau nama domain di server (HTTPS otomatis).\n{$SITE_ADDRESS} {\n\tencode zstd gzip\n\t# Satu pintu masuk: peta, API, dan WebSocket semuanya lewat api:3000.\n\t# Caddy meneruskan upgrade WebSocket tanpa pengaturan tambahan.\n\treverse_proxy api:3000\n}\n"
+        },
+        {
+          "id": "m-ar-compose-final",
+          "kind": "kode",
+          "name": "compose.yaml",
+          "lang": "yaml",
+          "content": "name: armada\n\nservices:\n  db:\n    image: postgis/postgis:18-3.7\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di berkas .env}\n      POSTGRES_DB: armada\n    ports:\n      - \"127.0.0.1:5433:5432\"\n    volumes:\n      - pgdata:/var/lib/postgresql\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n    mem_limit: 256m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -h 127.0.0.1 -U postgres -d armada\"]\n      interval: 5s\n      timeout: 3s\n      retries: 12\n\n  api:\n    build: .\n    environment:\n      PORT: \"3000\"\n      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/armada\n      TOKEN_SECRET: ${TOKEN_SECRET:?isi TOKEN_SECRET di berkas .env}\n      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?isi ADMIN_PASSWORD_HASH di berkas .env}\n      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}\n      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-120}\n      GEOFENCE_DEBOUNCE: ${GEOFENCE_DEBOUNCE:-2}\n      BERHENTI_MENIT: ${BERHENTI_MENIT:-5}\n    ports:\n      - \"127.0.0.1:3000:3000\"\n    depends_on:\n      db:\n        condition: service_healthy\n    mem_limit: 192m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD\", \"node\", \"-e\", \"fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"]\n      interval: 10s\n      timeout: 5s\n      retries: 6\n\n  web:\n    image: caddy:2.11-alpine\n    environment:\n      SITE_ADDRESS: ${SITE_ADDRESS:-:80}\n    ports:\n      - \"${WEB_HTTP:-127.0.0.1:8080}:80\"\n      - \"${WEB_HTTPS:-127.0.0.1:8443}:443\"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - caddy_data:/data\n    depends_on:\n      api:\n        condition: service_healthy\n    mem_limit: 96m\n    restart: unless-stopped\n\nvolumes:\n  pgdata:\n  caddy_data:\n"
+        },
+        {
+          "id": "m-ar-docker-install",
+          "kind": "tautan",
+          "name": "Docker Engine: pasang di Ubuntu",
+          "url": "https://docs.docker.com/engine/install/ubuntu/"
+        },
+        {
+          "id": "m-ar-caddy-https",
+          "kind": "tautan",
+          "name": "Caddy: HTTPS otomatis",
+          "url": "https://caddyserver.com/docs/automatic-https"
+        },
+        {
+          "id": "m-ar-caddy-rp",
+          "kind": "tautan",
+          "name": "Caddy: reverse_proxy",
+          "url": "https://caddyserver.com/docs/caddyfile/directives/reverse_proxy"
+        },
+        {
+          "id": "m-ar-caddy-env",
+          "kind": "tautan",
+          "name": "Caddy: variabel lingkungan di Caddyfile",
+          "url": "https://caddyserver.com/docs/caddyfile/concepts#environment-variables"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-dp-lokal",
+          "text": "docker compose ps menunjukkan db, api (healthy), dan web berjalan, dan peta di localhost:8080 bergerak."
+        },
+        {
+          "id": "ar-dp-tes",
+          "text": "test:peta lulus terhadap susunan penuh di port 8080."
+        },
+        {
+          "id": "ar-dp-mem",
+          "text": "Ketiga layanan punya mem_limit dan pemakaiannya di bawah batas."
+        },
+        {
+          "id": "ar-dp-tertutup",
+          "text": "Port 5433 dan 3000 tidak terjangkau dari luar laptop atau server."
+        },
+        {
+          "id": "ar-dp-vps",
+          "text": "Aplikasi berjalan di domain dengan HTTPS dan marker bergerak dari simulator (atau aku mencatat belum punya VPS)."
+        },
+        {
+          "id": "ar-dp-commit",
+          "text": "Dockerfile, Caddyfile, dan compose.yaml final sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-dan-catatan-skala",
+      "title": "Dokumentasi: README, catatan skala, dan kirim tautan",
+      "est_minutes": 40,
+      "body": "## README adalah pintu masuk proyekmu\n\nOrang yang membuka repositorimu (calon pemberi kerja, rekan, dirimu enam bulan lagi) akan membaca README dulu. Yang paling berharga di proyek ini bukan hanya \"bisa jalan\", tapi **keputusan** di baliknya: mengapa HTTP, mengapa debounce, kapan database ini tidak cukup lagi.\n\n## Langkah-langkah\n\n1. Salin `README.md` dari bagian Bahan ke akar repo.\n2. Ganti `GANTI-DENGAN-TAUTAN-DEMO-ATAU-REPO` dengan tautan nyata: alamat demo kalau sudah di-deploy, atau tautan repositori GitHub.\n3. Ambil sendiri satu GIF atau tangkapan layar peta dari aplikasi yang kamu jalankan, simpan sebagai `docs/armada-langsung.gif` (atau ubah nama berkasnya di README). Alat perekam layar apa pun boleh; jaga ukuran berkas di bawah 2 MB.\n4. Jalankan perintah di README **dari awal pada folder baru** (clone repomu ke tempat lain, ikuti README apa adanya) dan perbaiki setiap langkah yang tersandung. README yang belum pernah diikuti orang lain hampir pasti punya langkah yang terlewat.\n5. Tambahkan bagian \"Hal yang kupelajari\" di bawah README dengan tiga poin jujur: satu hal yang berjalan baik, satu bug yang menarik, satu hal yang ingin kamu ubah.\n6. Pastikan tidak ada rahasia di riwayat git: `git log -p | grep -iE \"password|secret|key\"` hanya boleh menemukan nama variabel dan contoh di `.env.example`, bukan nilai asli. Kalau ada yang bocor, ganti rahasianya, bukan hanya menghapus berkas.\n7. Commit dengan pesan `Tulis README` lalu `git push` ke GitHub.\n\n## Catatan skala di README\n\nBagian \"Batasan dan catatan skala\" menjawab pertanyaan yang pasti diajukan pewawancara: *\"Apa yang terjadi kalau perangkatnya seribu?\"* Jawabannya bukan \"pakai Kafka\", tapi **angka dan syarat**:\n\n- Hitung baris per hari (perangkat x 86.400 untuk satu titik per detik) dan perkirakan ukuran dengan `pg_total_relation_size('posisi')` setelah mengisi riwayat contoh.\n- **Partisi atau TimescaleDB** saat penghapusan data lama lewat `DELETE` mulai lambat: dengan partisi per hari, retensi menjadi `DROP` partisi.\n- **Kafka** saat beberapa layanan terpisah perlu membaca aliran yang sama, saat ingest melewati ribuan pesan per detik, atau saat kamu butuh memutar ulang aliran. Sebelum itu, satu database sudah cukup.\n- Batas laju dan hub WebSocket sekarang ada di memori satu proses; lebih dari satu instance API butuh Redis atau perantara siaran.\n\n## Kirim tautan proyekmu\n\nDi halaman ringkasan proyek ini, masukkan tautan **demo langsung** (kalau ada) atau **repositori GitHub** kamu pada kolom kirim. Pastikan tautannya bisa dibuka tanpa login.\n\n## Pemeriksaan akhir\n\n- README terbaca tanpa konteks: judul, apa itu, cara menjalankan, API, keputusan, batasan.\n- Perintah di README sudah diuji di folder baru.\n- Tidak ada rahasia di repo; `.env` dan `sim-keys.json` ada di `.gitignore`.\n- Semua tes lulus: `npm test` dan `npm run test:peta`.\n",
+      "materials": [
+        {
+          "id": "m-ar-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Pelacakan Armada Real-time\n\nSistem pelacakan kendaraan antar-jemput di kota fiktif \"Segara Jaya\": simulator perangkat GPS mengirim posisi tiap detik, API menyimpannya di PostgreSQL + PostGIS, mendeteksi masuk/keluar zona (geofence), lalu menyiarkannya lewat WebSocket ke peta MapLibre yang menggerakkan marker dengan halus. Ada juga playback riwayat dan ringkasan harian.\n\nDemo: GANTI-DENGAN-TAUTAN-DEMO-ATAU-REPO\n\n![Peta armada langsung](docs/armada-langsung.gif)\n\n## Fitur\n\n- Simulator 3 kendaraan di 2 rute (HTTP POST, kunci API per perangkat, titik tertahan dikirim ulang saat jaringan putus)\n- Ingest: validasi, batas laju, idempotensi (`device_id` + `ts` unik)\n- Geofence: `ST_Covers` + keadaan sebelumnya + debounce, event tersimpan\n- Peta real-time: interpolasi marker, jejak 60 titik, warna menurut status, panel event\n- Riwayat: playback dengan slider waktu; jarak tempuh (`ST_Length` geography), kecepatan rata-rata, berhenti lebih dari 5 menit\n- Keamanan: login admin (scrypt), kunci perangkat di-hash, CORS daftar putih, CSP, batas ukuran body\n\n## Menjalankan di laptop\n\nButuh Docker dan Node.js 22 atau lebih baru.\n\n```bash\ncp .env.example .env        # lalu isi nilai GANTI (lihat bagian Pengaturan)\nnpm install\ndocker compose up -d --build\nnpm run db:zona\nnpm run perangkat -- bus-01 \"Bus 01\" --simpan\nnpm run perangkat -- bus-02 \"Bus 02\" --simpan\nnpm run perangkat -- van-01 \"Van 01\" --simpan\nAPI_URL=http://localhost:8080 npm run sim\n```\n\nBuka http://localhost:8080 dan masuk dengan kata sandi admin. Untuk riwayat contoh: `npm run riwayat -- 2026-01-15` (tanggal maksimal 7 hari lalu, lalu pilih tanggal itu di panel Riwayat).\n\n## Pengaturan (`.env`)\n\n| Variabel | Arti |\n| --- | --- |\n| `POSTGRES_PASSWORD`, `DATABASE_URL` | kata sandi dan alamat database (harus cocok) |\n| `TOKEN_SECRET` | rahasia penanda tangan token admin |\n| `ADMIN_PASSWORD_HASH` | hasil `npm run admin:hash -- \"kata sandi\"` |\n| `ALLOWED_ORIGINS` | asal browser lain yang boleh memanggil API (CORS) |\n| `RATE_LIMIT_PER_MIN` | batas permintaan ingest per kunci per menit |\n| `GEOFENCE_DEBOUNCE` | jumlah pembacaan berturut-turut sebelum masuk/keluar dianggap benar |\n| `BERHENTI_MENIT` | berhenti sekurang-kurangnya ini dihitung \"berhenti lama\" |\n\n## API\n\n| Metode dan jalur | Auth | Fungsi |\n| --- | --- | --- |\n| `POST /api/posisi` | `X-API-Key` | satu titik atau `{titik: [...]}` (maks 100); balasan 202 |\n| `POST /api/login` | - | `{sandi}` menghasilkan token 8 jam |\n| `GET /api/armada` | admin | posisi terakhir semua perangkat |\n| `GET /api/zona`, `/api/jalan` | admin | GeoJSON zona dan jalan |\n| `GET /api/event?limit=` | admin | event geofence terbaru |\n| `GET /api/perangkat/:id/riwayat?tanggal=` | admin | titik satu hari (WIB) |\n| `GET /api/perangkat/:id/ringkasan?tanggal=` | admin | jarak, kecepatan rata-rata, berhenti |\n| `WS /ws` | pesan `auth` | siaran `posisi` dan `event` |\n\n## Tes\n\n```bash\nnpm test           # geofence (tanpa database), API, WebSocket\nnpm run test:peta  # Playwright, butuh tumpukan Compose berjalan dan BASE_URL=http://localhost:8080\n```\n\n## Keputusan desain\n\n- **HTTP, bukan MQTT.** Satu titik per detik per perangkat mudah ditangani HTTP; kunci API per perangkat, mudah diuji dengan curl. MQTT baru masuk akal untuk perangkat nyata dengan jaringan buruk atau ribuan perangkat.\n- **WebSocket, bukan SSE.** Kami memilih WebSocket supaya arah sebaliknya (perintah ke klien) terbuka kalau dibutuhkan.\n- **Tanpa tile peta.** Kota fiktif digambar dari data sendiri, jadi tidak ada ketergantungan pada penyedia tile. Mengganti ke peta dasar sungguhan cukup dengan mengubah `style` di `web/app.js` dan menambah asal tile ke CSP di `src/app.js`.\n- **`last_position` terpisah.** Peta tidak pernah memindai tabel riwayat.\n- **Debounce di server.** Perilaku zona sama untuk semua klien dan bisa diuji tanpa browser.\n\n## Batasan dan catatan skala\n\n- Batas laju disimpan di memori satu proses; dengan lebih dari satu instance API, pindahkan ke Redis.\n- Hub WebSocket juga per proses. Dengan banyak instance, siaran perlu perantara (Redis pub/sub atau NATS).\n- Tabel `posisi` belum dipartisi. Kira-kira satu baris memakan 150 byte termasuk indeks (ukur sendiri dengan `pg_total_relation_size`); 100 perangkat pada 1 titik/detik menghasilkan sekitar 8,6 juta baris per hari.\n- **Pindah ke partisi atau TimescaleDB** ketika menghapus data lama dengan `DELETE` mulai terasa lambat, atau tabel melewati ratusan juta baris: partisi per hari membuat retensi cukup `DROP` partisi, dan TimescaleDB menambah kompresi dan agregat kontinu.\n- **Pindah ke Kafka (atau sejenisnya)** ketika beberapa layanan terpisah perlu membaca aliran posisi yang sama, ingest melewati ribuan pesan per detik, atau kamu perlu memutar ulang aliran. Sebelum itu, antrean sederhana di depan database sudah cukup.\n- Simulator dan data adalah fiktif. Belum ada ekspor data, peran pengguna selain admin, atau pemberitahuan di luar peta.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ar-rd-tautan",
+          "text": "Tautan demo atau repositori di README sudah diganti dengan yang nyata."
+        },
+        {
+          "id": "ar-rd-gif",
+          "text": "README punya GIF atau tangkapan layar dari aplikasiku sendiri."
+        },
+        {
+          "id": "ar-rd-folder-baru",
+          "text": "Aku mengikuti README dari awal di folder baru dan memperbaiki langkah yang tersandung."
+        },
+        {
+          "id": "ar-rd-rahasia",
+          "text": "Tidak ada rahasia di repo atau riwayat git; .env dan sim-keys.json di .gitignore."
+        },
+        {
+          "id": "ar-rd-kirim",
+          "text": "Tautan proyek sudah dikirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
