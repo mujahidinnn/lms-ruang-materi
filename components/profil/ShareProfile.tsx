@@ -78,8 +78,6 @@ async function drawCard({ name, avatar, url, stats, awards }: Props, svg: SVGSVG
   spark(150, 330, 60);
   spark(950, 560, 45);
   spark(110, 780, 30);
-  spark(255, 835, 28, PAPER);
-  spark(825, 835, 26, MATCHA);
 
   const el = svg.cloneNode(true) as SVGSVGElement;
   el.setAttribute("width", "500");
