@@ -6,7 +6,7 @@ insert into auth.users (id, email, raw_user_meta_data)
 values
   ('00000000-0000-0000-0000-000000000001', 'murid@contoh.id', '{"role": "admin"}'),
   ('00000000-0000-0000-0000-000000000002', 'lain@contoh.id', '{}'),
-  ('00000000-0000-0000-0000-000000000003', 'admin@contoh.id', '{}');
+  ('00000000-0000-0000-0000-000000000003', 'dev-admin@ruangmateri.local', '{}');
 update public.profiles set role = 'admin' where user_id = '00000000-0000-0000-0000-000000000003';
 
 insert into public.topics (id, slug, title, status) values
@@ -452,7 +452,7 @@ reset role;
 
 -- Admin
 set local role authenticated;
-set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated"}';
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated", "email": "dev-admin@ruangmateri.local"}';
 
 select is(
   (select count(*)::int from public.topics where slug like 'uji-%'),
@@ -536,7 +536,7 @@ select results_eq(
 
 reset role;
 set local role authenticated;
-set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated"}';
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated", "email": "dev-admin@ruangmateri.local"}';
 
 select throws_ok(
   $$ select public.delete_own_account() $$,
@@ -670,7 +670,7 @@ select is(
 reset role;
 delete from public.import_jobs; -- the one-running-job trigger would fire first
 set local role authenticated;
-set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated"}';
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated", "email": "dev-admin@ruangmateri.local"}';
 select throws_ok(
   $$ insert into public.import_jobs (file_path, original_name, slug, provider, model, slide_count, created_by)
      values ('x/y.pptx', 'y.pptx', 'uji-palsu', 'gemini', 'gemini-3.7-flash', 3, '00000000-0000-0000-0000-000000000001') $$,
@@ -730,7 +730,7 @@ set local role authenticated;
 -- An earlier block set all constraints immediate; the position key is
 -- deferred in real use, where each swap is its own transaction.
 set constraints chapters_topic_id_status_position_key deferred;
-set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated"}';
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated", "email": "dev-admin@ruangmateri.local"}';
 select public.swap_chapters('60000000-0000-0000-0000-000000000003', '60000000-0000-0000-0000-000000000011');
 reset role;
 select is((select position from public.chapters where id = '60000000-0000-0000-0000-000000000003'), 0, 'an admin swaps two chapter positions');
@@ -867,7 +867,7 @@ select is((select count(*)::int from public.certificates), 0, 'another learner c
 reset role;
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated"}';
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-000000000003", "role": "authenticated", "email": "dev-admin@ruangmateri.local"}';
 select throws_ok($$ select public.publish_topic('uji-proyek-belum') $$,
   'P0001', 'Proyek akhir belum lolos uji solusi', 'a topic with an unverified project cannot be published');
 reset role;
