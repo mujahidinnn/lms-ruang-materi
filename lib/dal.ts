@@ -6,13 +6,13 @@ export type Role = "student" | "admin";
 // A hint for cached public pages (the "Admin" item in the account menu,
 // shown through the admin: variant). Never trusted: /admin checks the role.
 export const ADMIN_HINT = "rm-admin";
-// Records "last seen" for the admin Pengguna list, at most every 3 minutes
-// per browser (a cookie), and every 2 minutes per user (touch_seen()).
+// Records "last seen" for the admin Pengguna list, at most every 10 minutes
+// per browser (a cookie), and every 5 minutes per user (touch_seen()).
 const SEEN = "rm-seen";
 async function touchSeen(supabase: Awaited<ReturnType<typeof createClient>>) {
   const { cookies } = currentRequest();
   if (cookies.get(SEEN)) return;
-  cookies.set(SEEN, "1", { path: "/", maxAge: 180, httpOnly: true, sameSite: "lax", secure: import.meta.env.PROD });
+  cookies.set(SEEN, "1", { path: "/", maxAge: 600, httpOnly: true, sameSite: "lax", secure: import.meta.env.PROD });
   await supabase.rpc("touch_seen");
 }
 
@@ -27,18 +27,23 @@ export type CurrentUser = { id: string; email: string; role: Role };
 // Returns null when signed out. getClaims() verifies the JWT signature
 // (locally with the project's signing keys, else against the Auth server),
 // never trusting the cookie as getSession() would. is_admin() reads the role
-// from the same JWT, so both run at once instead of one after the other.
+// from the same JWT, so both run at once instead of one after the other, and
+// the last-seen write rides along instead of adding its own wait.
 export function getCurrentUser(): Promise<CurrentUser | null> {
   return perRequest("user", async () => {
     const supabase = await createClient();
-    const [{ data }, { data: admin }] = await Promise.all([supabase.auth.getClaims(), supabase.rpc("is_admin")]);
+    const session = supabase.auth.getClaims();
+    const [{ data }, { data: admin }] = await Promise.all([
+      session,
+      supabase.rpc("is_admin"),
+      session.then(({ data }) => (data?.claims?.sub ? touchSeen(supabase) : undefined)),
+    ]);
     const claims = data?.claims;
     if (!claims?.sub) {
       hintAdmin(false);
       return null;
     }
     hintAdmin(admin === true);
-    await touchSeen(supabase);
 
     return {
       id: claims.sub,

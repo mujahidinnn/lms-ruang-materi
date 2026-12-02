@@ -99,12 +99,43 @@ function toTopic(row: Row): Topic {
   };
 }
 
-export function getTopics(): Promise<Topic[]> {
+// What the lists (home, /kelas, sitemap) show. SELECT would send every slide,
+// tip and per-chapter count of every class: twice the bytes and the slowest
+// anon query.
+export type TopicSummary = Pick<Topic, "slug" | "title" | "description" | "slideCount" | "slides" | "practiceCount"> & {
+  chapters: Pick<ChapterSummary, "slug" | "estMinutes">[];
+};
+
+const LIST_SELECT =
+  "slug, title, description, cover:slides(index, path, width, height), slide_count:slides(count), practice_questions(count), chapters(slug, position, est_minutes)";
+
+type ListRow = Pick<Row, "slug" | "title" | "description" | "practice_questions"> & {
+  cover: Row["slides"];
+  slide_count: { count: number }[];
+  chapters: { slug: string; position: number; est_minutes: number }[];
+};
+
+export function getTopics(): Promise<TopicSummary[]> {
   return cached(`getTopics`, async () => {
-    const { data, error } = await publicClient.from("topics").select(SELECT).order("created_at");
+    const { data, error } = await publicClient
+      .from("topics")
+      .select(LIST_SELECT)
+      .order("created_at")
+      .order("index", { referencedTable: "cover" })
+      .limit(1, { referencedTable: "cover" });
     if (error) throw new Error(`getTopics: ${error.message}`);
-    // A topic without published slides cannot render, leave it out.
-    return (data as unknown as Row[]).map(toTopic).filter((t) => t.slideCount > 0);
+    return (data as unknown as ListRow[])
+      .map((row) => ({
+        slug: row.slug,
+        title: row.title,
+        description: row.description,
+        slideCount: row.slide_count[0]?.count ?? 0,
+        slides: row.cover.map(({ path, ...s }) => ({ ...s, src: slideUrl(path) })),
+        practiceCount: row.practice_questions[0]?.count ?? 0,
+        chapters: row.chapters.toSorted((a, b) => a.position - b.position).map((c) => ({ slug: c.slug, estMinutes: c.est_minutes })),
+      }))
+      // A topic without published slides cannot render, leave it out.
+      .filter((t) => t.slideCount > 0);
   });
 }
 
@@ -167,9 +198,10 @@ export function getChapter(topicSlug: string, chapterSlug: string): Promise<Chap
   });
 }
 
-// steps: the class titles in path order, for the card.
-export type TrackSummary = { slug: string; icon: string | null; title: string; description: string; nodeCount: number; steps: string[] };
-export type Track = Omit<TrackSummary, "nodeCount" | "steps" | "icon"> & { nodes: RoadmapNode[]; edges: RoadmapEdge[] };
+// steps: the class titles in path order, for the card. classes: for /kelas,
+// so it needs no getTrack() per roadmap.
+export type TrackSummary = { slug: string; icon: string | null; title: string; description: string; nodeCount: number; steps: string[]; classes: { slug: string; position: number }[] };
+export type Track = { slug: string; title: string; description: string; nodes: RoadmapNode[]; edges: RoadmapEdge[] };
 
 type TrackRow = {
   slug: string;
@@ -212,13 +244,13 @@ export function getTracks(): Promise<TrackSummary[]> {
   return cached(`getTracks`, async () => {
     const { data, error } = await publicClient
       .from("tracks")
-      .select("slug, icon, title, description, track_nodes(position, topics(title))")
+      .select("slug, icon, title, description, track_nodes(position, topics(slug, title))")
       .order("created_at");
     if (error) throw new Error(`getTracks: ${error.message}`);
     return data
       .map((t) => {
-        const nodes = (t.track_nodes as unknown as { position: number; topics: { title: string } | null }[]).filter((n) => n.topics).toSorted((a, b) => a.position - b.position);
-        return { slug: t.slug, icon: t.icon, title: t.title, description: t.description, nodeCount: nodes.length, steps: nodes.map((n) => n.topics!.title) };
+        const nodes = (t.track_nodes as unknown as { position: number; topics: { slug: string; title: string } | null }[]).filter((n) => n.topics).toSorted((a, b) => a.position - b.position);
+        return { slug: t.slug, icon: t.icon, title: t.title, description: t.description, nodeCount: nodes.length, steps: nodes.map((n) => n.topics!.title), classes: nodes.map((n) => ({ slug: n.topics!.slug, position: n.position })) };
       })
       .filter((t) => t.nodeCount > 0);
   });

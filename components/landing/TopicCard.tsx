@@ -2,10 +2,10 @@ import ArrowBadge from "@/components/ui/ArrowBadge";
 import { chip, tile } from "@/components/ui/styles";
 import { Clock } from "lucide-react";
 import { durasi, totalMinutes } from "@/lib/chapters";
-import type { Topic } from "@/lib/content";
+import type { TopicSummary } from "@/lib/content";
 import { coverSrc, retryWith } from "@/lib/slides";
 
-type CardTopic = Pick<Topic, "slug" | "title" | "description" | "slideCount" | "slides" | "chapters">;
+type CardTopic = Omit<TopicSummary, "practiceCount" | "chapters"> & { chapters: { estMinutes: number }[] };
 
 // A topic as a tile; the hue comes from its place in the list. A class with
 // chapters shows its chapters and minutes, a slides-only topic its slides.
