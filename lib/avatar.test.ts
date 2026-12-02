@@ -1,13 +1,24 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blocker, googlePhoto, parseAvatar, POINTS, PRICES, randomAvatar } from "./avatar";
+import { AVATAR_RE, blocker, googlePhoto, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomAvatar, tierOf } from "./avatar";
 
-const sql = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
+const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261202140000_avatar_peeps.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
     expect(parseAvatar("2-4-1")).toEqual([2, 4, 1]);
     for (const v of [null, "", "google", "9-0-0", "https://x"]) expect(parseAvatar(v)).toEqual([0, 0, 0]);
+  });
+  it("has a file for every character and rejects others", () => {
+    for (let i = 0; i < PEEPS; i++) {
+      expect(AVATAR_RE.test(`peep-${i}`)).toBe(true);
+      expect(existsSync(`public${peepSrc(`peep-${i}`)}`)).toBe(true);
+    }
+    for (const v of ["peep-12", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
+  });
+  it("gives pricier avatars a louder effect", () => {
+    expect(["0-0-0", "0-5-0", "0-0-4", "0-0-5", "peep-0", "peep-6", "peep-11", "google", null].map(tierOf)).toEqual([0, 1, 2, 3, 0, 1, 3, 0, 0]);
   });
   it("rolls only free or owned parts", () => {
     expect(randomAvatar([], () => 0.999)).toEqual([2, 2, 1]);
@@ -23,8 +34,8 @@ describe("avatar", () => {
     for (const v of ["http://lh3.googleusercontent.com/a", "https://lh3.googleusercontent.com.evil.test/a", "https://169.254.169.254/", "https://evil.test/?https://lh3.googleusercontent.com/"]) expect(googlePhoto(v)).toBeNull();
   });
   it("matches the prices and points in the database", () => {
-    const rows = [...sql.matchAll(/\('(\d-\d)', (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3])]);
+    const rows = [...prices.matchAll(/\('(\d-\d|peep-\d+)', (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3])]);
     expect(rows).toEqual(Object.entries(PRICES).map(([k, p]) => [k, p.price, p.badge ?? 0]));
-    for (const [table, n] of [["chapter_progress", POINTS.bab], ["exam_attempts", POINTS.ujian], ["badges", POINTS.badge]]) expect(sql).toMatch(new RegExp(`${n} \\* \\(select count\\([^)]*\\) from public\\.${table}`));
+    for (const [table, n] of [["chapter_progress", POINTS.bab], ["exam_attempts", POINTS.ujian], ["badges", POINTS.badge]]) expect(points).toMatch(new RegExp(`${n} \\* \\(select count\\([^)]*\\) from public\\.${table}`));
   });
 });

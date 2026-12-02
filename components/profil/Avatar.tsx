@@ -1,4 +1,4 @@
-import { parseAvatar } from "@/lib/avatar";
+import { parseAvatar, peepSrc, tierOf } from "@/lib/avatar";
 
 const INK = "#0f100d";
 export const COLORS = ["#c6e59a", "#ffffff", "#ffd3b8", "#fbe58c", "#c9dcff", "#f7c9de"];
@@ -25,13 +25,29 @@ const ACCS = [
   <path d="M27 28l-4-22 14 11 11-15 11 15 14-11-4 22z" fill="#f5c945" />,
 ];
 
-// value: "bg-face-acc", an https photo (the learner chose their Google
-// photo), or empty for the default face.
-export default function Avatar({ value, className = "size-11" }: { value?: string | null; className?: string }) {
-  if (value?.startsWith("https://")) return <img src={value} alt="" referrerPolicy="no-referrer" loading="lazy" className={`${className} shrink-0 rounded-full object-cover`} />;
+type Props = { value?: string | null; className?: string; fx?: boolean };
+
+// value: "bg-face-acc", "peep-N", an https photo (the learner chose their
+// Google photo), or empty for the default face. fx: false keeps it still
+// (small part tiles in the picker).
+export default function Avatar({ value, className = "size-11", fx = true }: Props) {
+  const tier = fx ? tierOf(value) : 0;
+  if (!tier) return <Face value={value} className={`${className} shrink-0`} />;
+  return (
+    <span aria-hidden="true" className={`avatar-fx avatar-fx-${tier} shrink-0 ${className}`}>
+      <Face value={value} className="size-full" />
+      {tier === 3 && [0, 1, 2].map((i) => <span key={i} className={`avatar-spark avatar-spark-${i}`} />)}
+    </span>
+  );
+}
+
+function Face({ value, className }: { value?: string | null; className: string }) {
+  if (value?.startsWith("https://")) return <img src={value} alt="" referrerPolicy="no-referrer" loading="lazy" className={`${className} rounded-full object-cover`} />;
+  const peep = peepSrc(value);
+  if (peep) return <img src={peep} alt="" loading="lazy" className={`${className} rounded-full`} />;
   const [bg, face, acc] = parseAvatar(value);
   return (
-    <svg viewBox="0 0 96 96" aria-hidden="true" fill="none" stroke={INK} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className={`${className} shrink-0`}>
+    <svg viewBox="0 0 96 96" aria-hidden="true" fill="none" stroke={INK} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className={className}>
       {/* A light disc keeps the ink lines readable on dark cards and dark mode. */}
       <circle cx="48" cy="48" r="48" fill="#eef4dc" stroke="none" />
       <circle cx="48" cy="54" r="36" fill={COLORS[bg]} />

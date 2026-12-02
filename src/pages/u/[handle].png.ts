@@ -3,8 +3,9 @@ import type { APIRoute } from "astro";
 import { createElement as h, type CSSProperties, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Avatar from "@/components/profil/Avatar";
-import { googlePhoto } from "@/lib/avatar";
+import { googlePhoto, peepSrc } from "@/lib/avatar";
 import { LOGO_SRC } from "@/lib/logo-svg";
+import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 
 // The link preview of a public profile (WhatsApp, Discord and friends),
@@ -13,12 +14,13 @@ const INK = "#0f100d";
 const box = (style: CSSProperties, ...children: ReactNode[]) => h("div", { style: { display: "flex", ...style } }, ...children);
 const card = { background: "#ffffff", border: `4px solid ${INK}`, borderRadius: 28, boxShadow: `8px 8px 0 ${INK}` };
 
-export const GET: APIRoute = async ({ params }) => {
+export const GET: APIRoute = async ({ params, url }) => {
   const { data } = await (await createClient()).rpc("public_profile", { p_handle: params.handle ?? "" });
   const p = data as { name: string; avatar: string | null; chapters: number; best_streak: number; certificates: unknown[]; badges: string[] } | null;
   if (!p) return new Response("Tidak ditemukan", { status: 404 });
   const photo = googlePhoto(p.avatar);
-  const face = photo ?? `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(h(Avatar, { value: p.avatar })).replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"'))}`;
+  const peep = peepSrc(p.avatar);
+  const face = photo ?? (peep ? new URL(peep, import.meta.env.DEV ? url.origin : SITE_URL).href : `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(h(Avatar, { value: p.avatar })).replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"'))}`);
   const stats: [number, string][] = [[p.chapters, "bab selesai"], [p.certificates.length, "sertifikat"], [p.badges.length, "badge"], [p.best_streak, "streak terbaik"]];
 
   const image = new ImageResponse(

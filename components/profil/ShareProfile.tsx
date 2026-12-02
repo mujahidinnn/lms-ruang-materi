@@ -3,6 +3,7 @@
 import { AtSign, Briefcase, Camera, Copy, Download, Gamepad2, Image as ImageIcon, Mail, MessageCircle, MessageSquare, MessagesSquare, Music2, Send, Share2, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
+import { peepSrc, tierOf } from "@/lib/avatar";
 import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
@@ -81,24 +82,40 @@ async function drawCard({ name, avatar, url, stats, awards }: Props, svg: SVGSVG
   g.arc(540, 575, 275, 0, Math.PI * 2);
   g.fillStyle = PAPER;
   g.fill();
+  // A still version of the avatar's effect: a colored ring, gold for legends.
+  const tier = tierOf(avatar);
+  if (tier) {
+    const ring = g.createConicGradient(0, 540, 575);
+    const colors = tier === 3 ? ["#f5c945", "#fff6cc", "#ff9f45", "#fff6cc", "#f5c945"] : tier === 2 ? ["#96bb45", "#c9dcff", "#f7c9de", "#fbe58c", "#96bb45"] : [MATCHA, "#96bb45", MATCHA];
+    colors.forEach((c, i) => ring.addColorStop(i / (colors.length - 1), c));
+    g.beginPath();
+    g.arc(540, 575, 262, 0, Math.PI * 2);
+    g.lineWidth = 26;
+    g.strokeStyle = ring;
+    g.stroke();
+    if (tier === 3) for (const [x, y, r] of [[290, 390, 46], [800, 470, 36], [330, 800, 30]]) spark(x, y, r, "#f5c945");
+  }
   spark(150, 330, 60);
   spark(950, 560, 45);
   spark(110, 780, 30);
 
-  const el = svg.cloneNode(true) as SVGSVGElement;
-  el.setAttribute("width", "500");
-  el.setAttribute("height", "500");
-  const drawn = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(el))}`;
-  // The Google photo falls back to the default face if it cannot be loaded.
-  const photo = avatar?.startsWith("https://") ? await load(avatar).catch(() => null) : null;
-  g.save();
-  if (photo) {
+  // A character file or the Google photo; otherwise the drawn face, which is
+  // also the fallback when the image cannot be loaded.
+  const src = peepSrc(avatar) ?? (avatar?.startsWith("https://") ? avatar : null);
+  const art = src ? await load(src).catch(() => null) : null;
+  if (art) {
+    g.save();
     g.beginPath();
-    g.arc(540, 580, 230, 0, Math.PI * 2);
+    g.arc(540, 575, 245, 0, Math.PI * 2);
     g.clip();
-    g.drawImage(photo, 310, 350, 460, 460);
-  } else g.drawImage(await load(drawn), 290, 325, 500, 500);
-  g.restore();
+    g.drawImage(art, 295, 330, 490, 490);
+    g.restore();
+  } else {
+    const el = svg.cloneNode(true) as SVGSVGElement;
+    el.setAttribute("width", "500");
+    el.setAttribute("height", "500");
+    g.drawImage(await load(`data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(el))}`), 290, 325, 500, 500);
+  }
 
   box(110, 850, 860, 150, PAPER, -2);
   text(name, 953, 76);
@@ -228,7 +245,7 @@ export default function ShareProfile(props: Props) {
       </div>
       <div className="grid content-center gap-3">
         <span ref={holder} hidden>
-          <Avatar value={props.avatar?.startsWith("https://") ? "" : props.avatar} />
+          <Avatar value={props.avatar?.startsWith("https://") || peepSrc(props.avatar) ? "" : props.avatar} />
         </span>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} onClick={share} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : "Pamerkan profil"}</button>

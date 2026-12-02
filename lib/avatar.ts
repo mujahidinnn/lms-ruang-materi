@@ -1,8 +1,12 @@
 // A learner's avatar is a short text: "bg-face-accessory" (drawn by
-// components/profil/Avatar), "google", or empty. No files are stored.
+// components/profil/Avatar), "peep-N" (a character in public/peeps, made by
+// scripts/peeps.mjs), "google", or empty. Nothing is uploaded.
 export const PARTS = 6;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5])$/;
-export const PART_RE = /^[0-2]-[0-5]$/; // "row-index": row 0 color, 1 face, 2 accessory
+export const PEEPS = 12;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|1[01]))$/;
+// A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|1[01]))$/;
+export const peepSrc = (v?: string | null) => (v && /^peep-([0-9]|1[01])$/.test(v) ? `/peeps/${v.slice(5)}.svg` : null);
 
 // The only remote photo ever shown or fetched: Google's image host.
 export const googlePhoto = (v?: string | null) => (v && /^https:\/\/lh[0-9]\.googleusercontent\.com\//.test(v) ? v : null);
@@ -23,9 +27,27 @@ export const PRICES: Record<string, { price: number; badge?: number }> = {
   "2-3": { price: 80 },
   "2-4": { price: 150 },
   "2-5": { price: 300, badge: 1 },
+  "peep-4": { price: 60 },
+  "peep-5": { price: 60 },
+  "peep-6": { price: 100 },
+  "peep-7": { price: 100 },
+  "peep-8": { price: 150 },
+  "peep-9": { price: 150 },
+  "peep-10": { price: 200 },
+  "peep-11": { price: 300 },
 };
 
-export const isOpen = (row: number, i: number, owned: string[]) => !PRICES[`${row}-${i}`] || owned.includes(`${row}-${i}`);
+// The pricier the part, the louder the effect: the avatar's tier is that of
+// its most expensive part. 0 still, 1 aura, 2 spinning ring, 3 legend.
+export const TIER_NAMES = ["", "Aura", "Cincin putar", "Legenda"];
+export const tierOfPrice = (price = 0) => (price >= 300 ? 3 : price >= 150 ? 2 : price >= 100 ? 1 : 0);
+export const tierOf = (v?: string | null) => {
+  if (!v || !AVATAR_RE.test(v) || v === "google") return 0;
+  const parts = peepSrc(v) ? [v] : v.split("-").map((i, row) => `${row}-${i}`);
+  return Math.max(...parts.map((p) => tierOfPrice(PRICES[p]?.price)));
+};
+
+export const isOpen = (part: string, owned: string[]) => !PRICES[part] || owned.includes(part);
 
 // Why a part cannot be bought yet, or "" when it can.
 export const blocker = (part: string, balance: number, badges: number) => {
@@ -40,6 +62,6 @@ export const parseAvatar = (v?: string | null): Combo => (v && /^[0-5]-[0-5]-[0-
 
 export const randomAvatar = (owned: string[], rnd = Math.random): Combo =>
   [0, 1, 2].map((row) => {
-    const open = Array.from({ length: PARTS }, (_, i) => i).filter((i) => isOpen(row, i, owned));
+    const open = Array.from({ length: PARTS }, (_, i) => i).filter((i) => isOpen(`${row}-${i}`, owned));
     return open[Math.floor(rnd() * open.length)];
   }) as Combo;
