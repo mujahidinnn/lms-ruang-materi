@@ -151,7 +151,7 @@ export default function CodeExercise({ ex, prompt, onPassed, project = false }: 
       <div className="mt-3">
         {mounted ? (
           <Suspense fallback={editorSkeleton}>
-            <CodeEditor key={`${part}-${version}`} value={files[part] ?? ""} onChange={(v) => edit(part, v)} language={ex.kind === "python" ? "python" : ex.kind === "mikrotik" || ex.kind === "php" ? "plain" : LANG[part]} label={editorLabel(ex.kind, part)} />
+            <CodeEditor key={`${part}-${version}`} value={files[part] ?? ""} onChange={(v) => edit(part, v)} language={ex.kind === "python" ? "python" : ex.kind === "php" ? "php" : ex.kind === "mikrotik" ? "plain" : LANG[part]} label={editorLabel(ex.kind, part)} />
           </Suspense>
         ) : editorSkeleton}
       </div>
