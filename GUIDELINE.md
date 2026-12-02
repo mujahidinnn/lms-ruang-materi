@@ -1066,7 +1066,7 @@ UI. The UI only hides actions the database would refuse.
   Dasbor. `node --env-file=.env.local scripts/email-templates.mjs --push`
   rewrites the files and pushes them with their subjects to the hosted
   project (Management API, `SUPABASE_ACCESS_TOKEN`). Auth mail goes out
-  through Resend SMTP from `noreply@ruang-materi.mujahidin.my.id`; the
+  through Resend SMTP from `noreply@ruang-materi.my.id`; the
   `RESEND_API_KEY` in `.env.local` is the SMTP password set in Supabase.
 - **Sessions**: `src/middleware.ts` refreshes the access token on every
   request. Cached public pages learn "signed in" only from the presence of

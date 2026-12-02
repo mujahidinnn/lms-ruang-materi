@@ -32,7 +32,7 @@ console.log(`${rows.length} murid perlu diingatkan.`);
 if (!send || !rows.length) process.exit(0);
 
 const mails = rows.map((r) => ({
-  from: "Ruang Materi <noreply@ruang-materi.mujahidin.my.id>",
+  from: "Ruang Materi <noreply@ruang-materi.my.id>",
   to: [r.email],
   subject: `Tinggal ${r.remaining} bab lagi di ${r.topic_title}`,
   html: emailLayout({

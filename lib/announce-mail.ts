@@ -1,7 +1,7 @@
 import { emailLayout } from "@/lib/email-layout.mjs";
 import { SITE_URL } from "@/lib/site";
 
-const FROM = "Ruang Materi <noreply@ruang-materi.mujahidin.my.id>";
+const FROM = "Ruang Materi <noreply@ruang-materi.my.id>";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
