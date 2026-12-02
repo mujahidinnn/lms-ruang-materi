@@ -906,9 +906,13 @@ select throws_ok(
 
 -- Points: three chapters buy the 30 point glasses and nothing more.
 update public.profiles set guardian_consent = true where user_id = '00000000-0000-0000-0000-0000000000a7';
+-- Its own chapters: earlier tests delete and move the shared ones.
+insert into public.topics (id, slug, title, status) values ('10000000-0000-0000-0000-0000000000a7', 'uji-poin', 'Poin', 'published');
+insert into public.chapters (id, topic_id, position, slug, title, body, status)
+select ('60000000-0000-0000-0000-0000000000a' || i)::uuid, '10000000-0000-0000-0000-0000000000a7', i, 'poin-' || i, 'Poin', 'Isi', 'published'
+from generate_series(1, 3) i;
 insert into public.chapter_progress (user_id, chapter_id)
-select '00000000-0000-0000-0000-0000000000a7', id from public.chapters
-where id in ('60000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000004');
+select '00000000-0000-0000-0000-0000000000a7', id from public.chapters where topic_id = '10000000-0000-0000-0000-0000000000a7';
 set local role authenticated;
 set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-0000000000a7", "role": "authenticated"}';
 select throws_ok(

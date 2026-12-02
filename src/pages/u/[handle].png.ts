@@ -4,6 +4,7 @@ import { createElement as h, type CSSProperties, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Avatar from "@/components/profil/Avatar";
 import { googlePhoto } from "@/lib/avatar";
+import { LOGO_SRC } from "@/lib/logo-svg";
 import { createClient } from "@/lib/supabase/server";
 
 // The link preview of a public profile (WhatsApp, Discord and friends),
@@ -26,7 +27,7 @@ export const GET: APIRoute = async ({ params }) => {
       box({ alignItems: "center", gap: 48 },
         h("img", { src: face, width: 280, height: 280, style: { borderRadius: photo ? 140 : 0 } }),
         box({ flexDirection: "column", gap: 20, width: 720 },
-          box({ fontSize: 34 }, "Ruang Materi"),
+          box({ alignItems: "center", gap: 14, fontSize: 34 }, h("img", { src: LOGO_SRC, width: 56, height: 56 }), "Ruang Materi"),
           box({ ...card, fontSize: p.name.length > 18 ? 52 : 72, padding: "16px 32px", transform: "rotate(-2deg)" }, p.name.slice(0, 40)),
           box({ fontSize: 32 }, "Lihat progres belajarku"),
         ),

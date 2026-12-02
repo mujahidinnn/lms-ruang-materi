@@ -1,8 +1,9 @@
 "use client";
 
-import { Copy, Download, MessageCircle, Share2 } from "lucide-react";
+import { Copy, Download, Image as ImageIcon, MessageCircle, Send, Share2, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
+import { LOGO_SRC } from "@/lib/logo-svg";
 import Avatar from "./Avatar";
 
 type Props = { name: string; avatar: string | null; url: string | null; stats: [label: string, value: number][]; awards: string[] };
@@ -62,8 +63,12 @@ async function drawCard({ name, avatar, url, stats, awards }: Props, svg: SVGSVG
   g.fillStyle = "rgba(15,16,13,0.12)";
   for (let y = 30; y < 1920; y += 60) for (let x = 30; x < 1080; x += 60) g.fillRect(x, y, 6, 6);
 
-  box(290, 90, 500, 100, INK, -2);
-  text("Ruang Materi", 157, 48, MATCHA);
+  box(250, 90, 580, 110, PAPER, -2);
+  g.drawImage(await load(LOGO_SRC), 285, 106, 78, 78);
+  g.textAlign = "left";
+  g.font = `800 52px ${family}`;
+  g.fillStyle = INK;
+  g.fillText("Ruang Materi", 385, 163, 410);
 
   // The avatar on a dark arch, with sparkles around it.
   g.beginPath();
@@ -147,29 +152,55 @@ export default function ShareProfile(props: Props) {
   }, [key]);
   const caption = `Progres belajarku di Ruang Materi${props.url ? `: ${props.url}` : ""}`;
 
-  // Instagram, TikTok, WhatsApp and Discord take the image through the
-  // phone's share sheet; where there is none the image is downloaded.
-  async function card(share: boolean) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const makeFile = async () => new File([await drawCard(props, holder.current!.querySelector("svg")!)], "profil-ruang-materi.png", { type: "image/png" });
+
+  async function run(job: () => Promise<void>) {
     setBusy(true);
     setNote("");
     try {
-      const file = new File([await drawCard(props, holder.current!.querySelector("svg")!)], "profil-ruang-materi.png", { type: "image/png" });
-      if (share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], text: caption });
-      } else {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(file);
-        a.download = file.name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        setNote("Gambar tersimpan. Unggah ke story atau chat kamu.");
-      }
+      await job();
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") setNote("Gagal membuat gambar. Coba lagi.");
+      if ((e as Error)?.name !== "AbortError") setNote("Gagal. Coba lagi atau pakai Unduh gambar.");
     } finally {
       setBusy(false);
     }
   }
+
+  // Phones hand the image to any app through their share sheet. Elsewhere a
+  // dialog offers the targets; sharing never downloads on its own.
+  const share = () =>
+    run(async () => {
+      const file = await makeFile();
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: caption });
+      else dialog.current?.showModal();
+    });
+
+  const download = () =>
+    run(async () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await makeFile());
+      a.download = "profil-ruang-materi.png";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setNote("Gambar tersimpan. Unggah ke story atau chat kamu.");
+    });
+
+  // The clipboard gets a promise, so Safari still counts it as this click.
+  const copyImage = () =>
+    run(async () => {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": makeFile() })]);
+      setNote("Gambar disalin. Tempel di chat Discord atau WhatsApp Web.");
+    });
+
+  const link = props.url ? encodeURIComponent(props.url) : "";
+  const targets = [
+    { label: "WhatsApp", Icon: MessageCircle, href: `https://wa.me/?text=${encodeURIComponent(caption)}` },
+    { label: "Telegram", Icon: Send, href: `https://t.me/share/url?url=${link}&text=${encodeURIComponent("Progres belajarku di Ruang Materi")}` },
+    { label: "Facebook", Icon: ThumbsUp, href: `https://www.facebook.com/sharer/sharer.php?u=${link}` },
+    { label: "X", Icon: X, href: `https://twitter.com/intent/tweet?text=${encodeURIComponent("Progres belajarku di Ruang Materi")}&url=${link}` },
+  ];
+  const feedback = <p aria-live="polite" className="text-sm text-accent empty:hidden">{note}</p>;
 
   return (
     <div className="grid justify-items-start gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
@@ -177,19 +208,38 @@ export default function ShareProfile(props: Props) {
         {preview && <img src={preview} alt="Pratinjau gambar profilmu" className="size-full" />}
       </div>
       <div className="grid content-center gap-3">
-      <span ref={holder} hidden>
-        <Avatar value={props.avatar?.startsWith("https://") ? "" : props.avatar} />
-      </span>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => card(true)} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : "Pamerkan profil"}</button>
-        <button type="button" disabled={busy} onClick={() => card(false)} className={secondaryButton}><Download aria-hidden className="size-4" />Unduh gambar</button>
-        {props.url && <a href={`https://wa.me/?text=${encodeURIComponent(caption)}`} target="_blank" rel="noopener noreferrer" className={secondaryButton}><MessageCircle aria-hidden className="size-4" />WhatsApp</a>}
-        {props.url && (
-          <button type="button" onClick={() => navigator.clipboard.writeText(props.url!).then(() => setNote("Tautan disalin. Tempel di Discord atau bio."), () => setNote(props.url!))} className={secondaryButton}><Copy aria-hidden className="size-4" />Salin tautan</button>
-        )}
+        <span ref={holder} hidden>
+          <Avatar value={props.avatar?.startsWith("https://") ? "" : props.avatar} />
+        </span>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={share} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : "Pamerkan profil"}</button>
+          <button type="button" disabled={busy} onClick={download} className={secondaryButton}><Download aria-hidden className="size-4" />Unduh gambar</button>
+        </div>
+        {feedback}
       </div>
-      <p aria-live="polite" className="text-sm text-accent empty:hidden">{note}</p>
-      </div>
+      <dialog ref={dialog} aria-labelledby="bagikan-judul" onClose={() => setNote("")} onClick={(e) => e.target === dialog.current && dialog.current?.close()} className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-noir bg-zinc-900 p-0 text-zinc-50 shadow-hard-lg backdrop:bg-black/50">
+        <div className="grid gap-4 p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="bagikan-judul" className="text-xl font-bold">Pamerkan profil</h2>
+            <button type="button" aria-label="Tutup" onClick={() => dialog.current?.close()} className="grid size-11 cursor-pointer place-items-center rounded-full bg-zinc-800 hover:bg-zinc-700"><X aria-hidden className="size-4" /></button>
+          </div>
+          {preview && <img src={preview} alt="" className="mx-auto h-64 rounded-xl border-2 border-noir" />}
+          <button type="button" disabled={busy} onClick={copyImage} className={`${primaryButton} justify-center`}><ImageIcon aria-hidden className="size-4" />Salin gambar</button>
+          {props.url ? (
+            <div className="grid grid-cols-2 gap-2">
+              {targets.map(({ label, Icon, href }) => (
+                <a key={label} href={href} target="_blank" rel="noopener noreferrer" className={`${secondaryButton} justify-center`}><Icon aria-hidden className="size-4" />{label}</a>
+              ))}
+              <button type="button" onClick={() => navigator.clipboard.writeText(props.url!).then(() => setNote("Tautan disalin. Tempel di Discord atau bio."), () => setNote(props.url!))} className={`${secondaryButton} col-span-2 justify-center`}><Copy aria-hidden className="size-4" />Salin tautan</button>
+            </div>
+          ) : (
+            <p className="text-sm text-zinc-400">Isi alamat profil publik di Data diri untuk membagikan tautan ke WhatsApp, Telegram, Facebook, atau X.</p>
+          )}
+          <p className="text-sm text-zinc-400">Instagram dan TikTok: unduh gambarnya, lalu unggah dari aplikasi.</p>
+          <button type="button" disabled={busy} onClick={download} className={`${secondaryButton} justify-center`}><Download aria-hidden className="size-4" />Unduh gambar</button>
+          {feedback}
+        </div>
+      </dialog>
     </div>
   );
 }
