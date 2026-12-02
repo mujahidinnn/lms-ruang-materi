@@ -909,7 +909,7 @@ update public.profiles set guardian_consent = true where user_id = '00000000-000
 -- Its own chapters: earlier tests delete and move the shared ones.
 insert into public.topics (id, slug, title, status) values ('10000000-0000-0000-0000-0000000000a7', 'uji-poin', 'Poin', 'published');
 insert into public.chapters (id, topic_id, position, slug, title, body, status)
-select ('60000000-0000-0000-0000-0000000000a' || i)::uuid, '10000000-0000-0000-0000-0000000000a7', i, 'poin-' || i, 'Poin', 'Isi', 'published'
+select ('60000000-0000-0000-0000-00000000a70' || i)::uuid, '10000000-0000-0000-0000-0000000000a7', i, 'poin-' || i, 'Poin', 'Isi', 'published'
 from generate_series(1, 3) i;
 insert into public.chapter_progress (user_id, chapter_id)
 select '00000000-0000-0000-0000-0000000000a7', id from public.chapters where topic_id = '10000000-0000-0000-0000-0000000000a7';
