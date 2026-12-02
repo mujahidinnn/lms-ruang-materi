@@ -1,5 +1,5 @@
 begin;
-select plan(137);
+select plan(138);
 
 -- Setup as postgres. Murid asks for admin in its metadata.
 insert into auth.users (id, email, raw_user_meta_data)
@@ -924,6 +924,10 @@ select throws_ok($$ select public.buy_avatar_part('0-3') $$, 'P0001', 'poin_kura
 select throws_ok(
   $$ update public.profiles set avatar = 'peep-11' where user_id = auth.uid() $$,
   '23514', 'avatar_locked', 'a priced character stays locked until bought'
+);
+select throws_ok(
+  $$ update public.profiles set avatar = 'r-39-0-0-0-0-0' where user_id = auth.uid() $$,
+  '23514', 'avatar_locked', 'a priced builder part stays locked until bought'
 );
 reset role;
 

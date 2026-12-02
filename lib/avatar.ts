@@ -1,3 +1,5 @@
+import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
+
 // A learner's avatar is a short text: "bg-face-accessory" (drawn by
 // components/profil/Avatar), "peep-N" (a character in public/peeps, made by
 // scripts/peeps.mjs), "google", or empty. Nothing is uploaded.
@@ -5,10 +7,20 @@
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
 export const PEEPS = 42;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01]))$/;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|r(-(0|[1-9][0-9]?)){6})$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01]))$/;
-export const peepSrc = (v?: string | null) => (v && /^peep-([0-9]|[1-3][0-9]|4[01])$/.test(v) ? `/peeps/${v.slice(5)}.svg` : null);
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|[hfgbc]-(0|[1-9][0-9]?))$/;
+// The image of a character or a built avatar, null for anything else.
+export const peepSrc = (v?: string | null) => {
+  if (v && /^peep-([0-9]|[1-3][0-9]|4[01])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
+  return parseRakit(v) ? `/peeps/r/${v}.svg` : null;
+};
+// The priced part ids a value is made of.
+export const partsOf = (v: string) => {
+  const built = parseRakit(v);
+  if (built) return SLOTS.map((s, i) => `${s.key}-${built[i]}`);
+  return v.startsWith("peep-") ? [v] : v.split("-").map((i, row) => `${row}-${i}`);
+};
 
 // The only remote photo ever shown or fetched: Google's image host.
 export const googlePhoto = (v?: string | null) => (v && /^https:\/\/lh[0-9]\.googleusercontent\.com\//.test(v) ? v : null);
@@ -69,9 +81,10 @@ export const TIER_NAMES = ["", "Aura", "Cincin putar", "Legenda"];
 export const tierOfPrice = (price = 0) => (price >= 300 ? 3 : price >= 150 ? 2 : price >= 100 ? 1 : 0);
 export const tierOf = (v?: string | null) => {
   if (!v || !AVATAR_RE.test(v) || v === "google") return 0;
-  const parts = peepSrc(v) ? [v] : v.split("-").map((i, row) => `${row}-${i}`);
-  return Math.max(...parts.map((p) => tierOfPrice(PRICES[p]?.price)));
+  return Math.max(...partsOf(v).map((p) => tierOfPrice(PRICES[p]?.price)));
 };
+
+for (const s of SLOTS) for (const [first, last, price] of s.ranges) for (let i = first; i <= last; i++) PRICES[`${s.key}-${i}`] = { price };
 
 export const isOpen = (part: string, owned: string[]) => !PRICES[part] || owned.includes(part);
 
@@ -86,8 +99,9 @@ export const blocker = (part: string, balance: number, badges: number) => {
 export type Combo = [bg: number, face: number, acc: number];
 export const parseAvatar = (v?: string | null): Combo => (v && /^[0-5]-[0-5]-[0-5]$/.test(v) ? (v.split("-").map(Number) as Combo) : [0, 0, 0]);
 
-export const randomAvatar = (owned: string[], rnd = Math.random): Combo =>
-  [0, 1, 2].map((row) => {
-    const open = Array.from({ length: PARTS }, (_, i) => i).filter((i) => isOpen(`${row}-${i}`, owned));
-    return open[Math.floor(rnd() * open.length)];
-  }) as Combo;
+// A random built avatar out of the free and owned parts.
+export const randomRakit = (owned: string[], rnd = Math.random) => {
+  const any = <T,>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const slots = SLOTS.map((s) => any(s.names.map((_, i) => i).filter((i) => isOpen(`${s.key}-${i}`, owned))));
+  return toRakit([...slots, Math.floor(rnd() * BACKGROUNDS.length)]);
+};

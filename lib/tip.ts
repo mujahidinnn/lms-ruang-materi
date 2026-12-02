@@ -17,7 +17,8 @@ export function installTips() {
     el.setAttribute("role", "tooltip");
     el.className = "pointer-events-none fixed z-50 w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-lg bg-noir px-3 py-1.5 text-xs font-medium text-on-noir shadow-soft";
     el.textContent = text;
-    document.body.append(el);
+    // A modal dialog sits in the top layer, above anything in the body.
+    (target.closest("dialog") ?? document.body).append(el);
     const r = target.getBoundingClientRect();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
