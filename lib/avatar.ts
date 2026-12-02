@@ -1,6 +1,8 @@
 // A learner's avatar is a short text: "bg-face-accessory" (drawn by
 // components/profil/Avatar), "peep-N" (a character in public/peeps, made by
 // scripts/peeps.mjs), "google", or empty. Nothing is uploaded.
+// Window event that opens the avatar picker; detail: a part to try on.
+export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
 export const PEEPS = 12;
 export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|1[01]))$/;

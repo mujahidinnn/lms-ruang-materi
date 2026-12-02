@@ -1,10 +1,10 @@
 "use client";
 
 import { Dices, Lock, Pencil, Sparkles, Star, X } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import ActionForm from "@/components/admin/ActionForm";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
-import { blocker, isOpen, parseAvatar, peepSrc, PEEPS, POINTS, PRICES, randomAvatar, TIER_NAMES, tierOfPrice, type Combo } from "@/lib/avatar";
+import { blocker, isOpen, OPEN_AVATAR, parseAvatar, peepSrc, PEEPS, POINTS, PRICES, randomAvatar, TIER_NAMES, tierOfPrice, type Combo } from "@/lib/avatar";
 import { rpc } from "@/lib/rpc";
 import Avatar, { ACC_NAMES, COLOR_NAMES, COLORS, FACE_NAMES } from "./Avatar";
 
@@ -71,6 +71,20 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
       setBuying(false);
     }
   }
+
+  // Other parts of the page open the dialog, optionally trying on a part.
+  const open = useRef<(part?: string) => void>(() => {});
+  useEffect(() => {
+    open.current = (part) => {
+      dialog.current?.showModal();
+      if (part) pick(part);
+    };
+  });
+  useEffect(() => {
+    const onOpen = (e: Event) => open.current((e as CustomEvent<string | undefined>).detail);
+    window.addEventListener(OPEN_AVATAR, onOpen);
+    return () => window.removeEventListener(OPEN_AVATAR, onOpen);
+  }, []);
 
   // One tile in a row of parts or characters.
   const option = (part: string, active: boolean, art: ReactNode) => {

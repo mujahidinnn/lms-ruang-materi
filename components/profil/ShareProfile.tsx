@@ -3,12 +3,12 @@
 import { AtSign, Briefcase, Camera, Copy, Download, Gamepad2, Image as ImageIcon, Mail, MessageCircle, MessageSquare, MessagesSquare, Music2, Send, Share2, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
-import { peepSrc, tierOf } from "@/lib/avatar";
+import { OPEN_AVATAR, peepSrc, PRICES, TIER_NAMES, tierOf } from "@/lib/avatar";
 import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
 
-type Props = { name: string; avatar: string | null; url: string | null; stats: [label: string, value: number][]; awards: string[] };
+type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats: [label: string, value: number][]; awards: string[] };
 
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
@@ -236,6 +236,7 @@ export default function ShareProfile(props: Props) {
     { label: "TikTok", Icon: Music2, href: "https://www.tiktok.com/upload", copy: false },
   ];
   const tile = "grid min-h-16 cursor-pointer place-items-center content-center gap-1 rounded-xl bg-zinc-800 p-2 text-xs font-semibold hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-accent";
+  const tryOn = (part?: string) => window.dispatchEvent(new CustomEvent(OPEN_AVATAR, { detail: part }));
   const feedback = <p aria-live="polite" className="text-sm text-accent empty:hidden">{note}</p>;
 
   return (
@@ -243,7 +244,7 @@ export default function ShareProfile(props: Props) {
       <div className="aspect-[9/16] w-44 -rotate-2 justify-self-center overflow-hidden rounded-2xl border-2 border-noir bg-matcha-300 shadow-hard-lg">
         {preview && <img src={preview} alt="Pratinjau gambar profilmu" className="size-full" />}
       </div>
-      <div className="grid content-center gap-3">
+      <div className="grid w-full content-center gap-3">
         <span ref={holder} hidden>
           <Avatar value={props.avatar?.startsWith("https://") || peepSrc(props.avatar) ? "" : props.avatar} />
         </span>
@@ -252,6 +253,22 @@ export default function ShareProfile(props: Props) {
           <button type="button" disabled={busy} onClick={download} className={secondaryButton}><Download aria-hidden className="size-4" />Unduh gambar</button>
         </div>
         {feedback}
+        <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
+          <p className="font-bold">Bikin kartumu lebih mencolok</p>
+          <p className="text-sm text-on-noir/70">Ketuk untuk mencoba. Poinmu {props.balance}, tambah lagi dengan menyelesaikan bab.</p>
+          <ul className="flex flex-wrap gap-4">
+            {["peep-6", "peep-9", "peep-11"].map((part) => (
+              <li key={part}>
+                <button type="button" onClick={() => tryOn(part)} className="grid cursor-pointer justify-items-center gap-2 rounded-xl p-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-matcha-300">
+                  <Avatar value={part} className="size-16" />
+                  <span>{TIER_NAMES[tierOf(part)]}</span>
+                  <span className="tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => tryOn()} className="min-h-11 cursor-pointer justify-self-start rounded-full bg-matcha-300 px-5 text-sm font-bold text-noir">Atur avatar</button>
+        </div>
       </div>
       <dialog ref={dialog} aria-labelledby="bagikan-judul" onClose={() => setNote("")} onClick={(e) => e.target === dialog.current && dialog.current?.close()} className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-noir bg-zinc-900 p-0 text-zinc-50 shadow-hard-lg backdrop:bg-black/50">
         <div className="grid max-h-[90dvh] gap-3 overflow-y-auto p-5">
