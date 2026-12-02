@@ -377,6 +377,32 @@ export const Video = (p: P) => (
   </Svg>
 );
 
+export const Router = (p: P) => (
+  <Svg {...p}>
+    <path d="M13 27V15M35 27V15" />
+    <path d="M18.500 14a8 8 0 0 1 11 0M13.500 8a15 15 0 0 1 21 0" />
+    <circle cx="24" cy="20" r="2" style={{ fill: "currentColor" }} />
+    <rect x="4" y="27" width="40" height="15" rx="5" style={tint} />
+    <path d="M12 34.500h.01M19 34.500h.01" strokeWidth={4} /><path d="M27 34.500h9" />
+  </Svg>
+);
+export const Toko = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 21v22h32V21" style={paper} />
+    <path d="M10 5h28l6 12H4z" style={paper} />
+    <path d="M4 17a5 5 0 0 0 10 0 5 5 0 0 0 10 0 5 5 0 0 0 10 0 5 5 0 0 0 10 0z" style={tint} />
+    <path d="M14 43V30h9v13" style={tint} /><rect x="28" y="30" width="7" height="6" rx="1.500" />
+  </Svg>
+);
+export const Peta = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 16l13-5 14 5 13-5v27l-13 5-14-5-13 5z" style={paper} />
+    <path d="M17 11v27M31 16v27" strokeWidth={2.500} />
+    <path d="M24 31c-6-7-10-11-10-16a10 10 0 0 1 20 0c0 5-4 9-10 16z" style={tint} />
+    <circle cx="24" cy="15" r="3.500" style={paper} />
+  </Svg>
+);
+
 // One icon per roadmap track. A track picks a preset key, or inline <svg> markup
 // (shown through <img>, so scripts in it never run); with neither, a word in
 // its slug decides, and anything else gets the route icon.
@@ -410,9 +436,15 @@ export const TRACK_PRESETS = {
   uji: ["Pengujian", Uji],
   palet: ["Desain", Palet],
   game: ["Game", Game],
+  router: ["Router", Router],
+  toko: ["Toko online", Toko],
+  peta: ["Peta", Peta],
 } as const;
 export type PresetKey = keyof typeof TRACK_PRESETS;
 const BY_SLUG: [RegExp, PresetKey][] = [
+  [/webgis|peta/, "peta"],
+  [/wordpress|bisnis/, "toko"],
+  [/komputer/, "router"],
   [/frontend|web/, "frontend"],
   [/git/, "git"],
   [/backend|api/, "backend"],
