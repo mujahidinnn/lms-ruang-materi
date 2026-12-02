@@ -3,6 +3,7 @@ import type { APIRoute } from "astro";
 import { createElement as h, type CSSProperties, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Avatar from "@/components/profil/Avatar";
+import { googlePhoto } from "@/lib/avatar";
 import { createClient } from "@/lib/supabase/server";
 
 // The link preview of a public profile (WhatsApp, Discord and friends),
@@ -15,7 +16,7 @@ export const GET: APIRoute = async ({ params }) => {
   const { data } = await (await createClient()).rpc("public_profile", { p_handle: params.handle ?? "" });
   const p = data as { name: string; avatar: string | null; chapters: number; best_streak: number; certificates: unknown[]; badges: string[] } | null;
   if (!p) return new Response("Tidak ditemukan", { status: 404 });
-  const photo = p.avatar?.startsWith("https://") ? p.avatar : null;
+  const photo = googlePhoto(p.avatar);
   const face = photo ?? `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(h(Avatar, { value: p.avatar })).replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"'))}`;
   const stats: [number, string][] = [[p.chapters, "bab selesai"], [p.certificates.length, "sertifikat"], [p.badges.length, "badge"], [p.best_streak, "streak terbaik"]];
 

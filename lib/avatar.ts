@@ -3,6 +3,9 @@
 export const PARTS = 6;
 export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5])$/;
 
+// The only remote photo ever shown or fetched: Google's image host.
+export const googlePhoto = (v?: string | null) => (v && /^https:\/\/lh[0-9]\.googleusercontent\.com\//.test(v) ? v : null);
+
 // What a learner has earned: chapters done, final exams passed, badges.
 export type Earned = { bab: number; ujian: number; badge: number };
 

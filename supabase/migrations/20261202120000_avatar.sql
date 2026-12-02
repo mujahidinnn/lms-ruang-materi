@@ -46,10 +46,17 @@ create function public.shown_avatar(p_user uuid)
 returns text
 language sql stable security definer set search_path = ''
 as $$
+  -- The photo comes from the Google identity, never from user metadata (a
+  -- learner can write that), and only from Google's image host.
   select case when p.avatar = 'google'
-    then coalesce(u.raw_user_meta_data ->> 'avatar_url', u.raw_user_meta_data ->> 'picture')
+    then (
+      select i.identity_data ->> 'avatar_url' from auth.identities i
+      where i.user_id = p.user_id and i.provider = 'google'
+        and i.identity_data ->> 'avatar_url' ~ '^https://lh[0-9]\.googleusercontent\.com/'
+      limit 1
+    )
     else p.avatar end
-  from public.profiles p join auth.users u on u.id = p.user_id
+  from public.profiles p
   where p.user_id = p_user
 $$;
 revoke execute on function public.shown_avatar(uuid) from public, anon, authenticated;
