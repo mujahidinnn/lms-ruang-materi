@@ -1,0 +1,881 @@
+{
+  "slug": "pipeline-peta-tematik-nasional",
+  "title": "Pipeline Peta Tematik Nasional",
+  "summary": "Sajikan peta kepadatan penduduk skala nasional sebagai vector tiles: data fiktif dibersihkan dan digeneralisasi di PostGIS, diubah jadi tile lewat ST_AsMVT, disajikan sebagai PMTiles statis dan Martin, digambar dengan MapLibre (choropleth, hover, popup), diukur terhadap anggaran, diuji dengan node:test dan Playwright, lalu di-deploy dengan Compose, Caddy, dan R2.",
+  "level": "pro",
+  "est_hours": 15,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "brief-peta-tematik-nusantara-raya",
+      "title": "Brief: peta kepadatan penduduk yang tidak membuat ponsel macet",
+      "est_minutes": 20,
+      "body": "## Masalahnya\n\nDinas perencanaan di **Republik Nusantara Raya** (negara fiktif: 9 provinsi, 99 kabupaten, 2.394 kecamatan) ingin menaruh peta kepadatan penduduk di situs publik. Percobaan pertama memakai satu berkas GeoJSON 4 MB. Di ponsel halaman macet, dan setiap kali data diperbarui seluruh berkas diunduh ulang walau hanya satu kecamatan yang berubah.\n\nPeta tematik skala nasional bukan masalah menggambar; itu masalah **menyajikan**. Kamu akan membangun pipeline-nya dari ujung ke ujung: data mentah, pembersihan, generalisasi, vector tiles, PMTiles dan Martin, peta MapLibre, cache, tes, dan deploy.\n\n> Datanya **fiktif** dan dibuat oleh skrip buatanmu sendiri (deterministik, tanpa unduhan). Tidak ada akun layanan yang dibutuhkan; semuanya berjalan di laptop. Bagian deploy ke object storage hanya dibahas langkahnya, karena butuh akun.\n\n## Langkah-langkah\n\n1. Buat folder proyek `peta-tematik` dan jalankan `git init` di dalamnya.\n2. Salin brief di bagian Bahan menjadi `docs/brief.md`.\n3. Isi bagian \"Yang TIDAK dibangun\" dengan kata-katamu sendiri. Batasan ini yang menjaga proyekmu tetap selesai.\n4. Commit dengan pesan `Tambah brief`.\n\n## Hasil akhir yang dibayangkan\n\n![Peta provinsi dengan warna matcha berkelas, legenda enam kelas di panel kiri](/studio/pipeline-peta-tematik-nasional/peta-provinsi.webp)\n\nZoom jauh menampilkan sembilan provinsi. Saat kamu mendekat, provinsi memudar dan kabupaten muncul, lalu kecamatan:\n\n![Peta kecamatan di zoom dekat, satu kecamatan disorot dengan garis oranye](/studio/pipeline-peta-tematik-nasional/peta-kecamatan.webp)\n\n## Bacaan pendukung\n\n- [Vector Tiles dan Tile Server](/belajar/vector-tiles-dan-tile-server): format MVT, ST_AsMVT, PMTiles, Martin, Tippecanoe (inti proyek ini).\n- [MapLibre GL JS](/belajar/maplibre-gl-js): sumber vector, style, expressions, feature-state.\n- [PostGIS](/belajar/postgis): tipe geometry, indeks GiST, validitas geometri.\n",
+      "materials": [
+        {
+          "id": "m-ptn-brief",
+          "kind": "kode",
+          "name": "docs/brief.md",
+          "lang": "markdown",
+          "content": "# Brief: peta kepadatan penduduk yang ringan\n\n## Pemakai dan masalah\n\nDinas perencanaan di Republik Nusantara Raya (negara fiktif, sembilan provinsi, 99 kabupaten, 2.394 kecamatan) ingin menaruh peta kepadatan penduduk di situs publik. Percobaan pertama memakai satu berkas GeoJSON 4 MB: halaman macet di ponsel, dan setiap kali data diperbarui seluruh berkas harus diunduh ulang.\n\n## Yang dibangun\n\n- Pipeline yang mengubah data kecamatan mentah menjadi **vector tiles**: pembersihan, penggabungan ke kabupaten dan provinsi, generalisasi, lalu tile.\n- Dua cara menyajikan tile: **PMTiles** (satu berkas statis) dan **Martin** (tile server dari PostGIS).\n- Peta MapLibre GL JS dengan choropleth, legenda, hover, popup, dan detail yang bertambah saat zoom.\n- Tes otomatis untuk isi tile, ukuran, header cache, dan peta di browser.\n- Deploy: Docker Compose dengan Caddy, dan PMTiles statis di object storage.\n\n## Yang TIDAK dibangun\n\n(Tulis di sini dengan kata-katamu sendiri. Contoh yang masuk akal: tidak ada peta dasar jalan, tidak ada label teks di peta karena butuh server font, tidak ada data waktu, tidak ada login.)\n\n## Kriteria selesai\n\n1. Tile terbesar tidak lebih dari 64 KB setelah gzip.\n2. Peta menampilkan provinsi saat zoom jauh dan kecamatan saat zoom dekat.\n3. Tidak satu pun permintaan keluar dari localhost saat tes peta berjalan.\n4. Berkas PMTiles dilayani dengan Range, ETag, dan header cache yang benar.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-brief-folder",
+          "text": "Folder peta-tematik sudah dibuat dengan git init."
+        },
+        {
+          "id": "ptn-brief-batas",
+          "text": "docs/brief.md memuat daftar hal yang tidak akan dibangun, ditulis dengan kataku sendiri."
+        },
+        {
+          "id": "ptn-brief-latar",
+          "text": "Aku bisa menjelaskan mengapa satu GeoJSON besar tidak cocok untuk peta nasional."
+        },
+        {
+          "id": "ptn-brief-commit",
+          "text": "Brief sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "keputusan-tile-statis-atau-dinamis",
+      "title": "Lima keputusan sebelum menulis kode",
+      "est_minutes": 30,
+      "body": "## Keputusan yang membentuk semua kode berikutnya\n\nKualitas peta tile ditentukan oleh keputusan tentang **data, zoom, dan cara menyajikan**, bukan oleh library peta. Tuliskan lima keputusan ini di `docs/keputusan.md`, lengkap dengan alasanmu.\n\n### 1. Tile dibuat sebelumnya atau saat diminta?\n\n| | Pra-generate (PMTiles) | On-demand (Martin) |\n|---|---|---|\n| Server | tidak ada, cukup file statis | proses + database harus hidup |\n| Biaya | penyimpanan + transfer | CPU + database |\n| Data berubah | bangun ulang, unggah ulang | langsung terlihat (setelah cache habis) |\n| Beban saat ramai | CDN yang menanggung | database yang menanggung |\n\nData kependudukan berubah setahun sekali, jadi proyek ini memilih **pra-generate sebagai jalur utama**. Martin tetap dibangun untuk membandingkan, dan karena banyak tim memulai dengannya. Tulis satu kalimat: kapan keputusanmu berbalik?\n\n### 2. Berapa tingkat detail?\n\nSatu layer \"kecamatan\" di semua zoom berarti tile z4 berisi ribuan poligon yang tidak terlihat. Pilihan proyek ini: tiga layer (provinsi, kabupaten, kecamatan), masing-masing hanya di rentang zoom yang masuk akal. Tulis rentangmu sendiri sebelum membaca rancangan di langkah berikutnya.\n\n### 3. Atribut apa yang ikut ke tile?\n\nSetiap atribut dikirim ke **setiap tile** tempat wilayah itu muncul. Aturan: hanya yang dipakai peta (warna, popup, hover). Luas, kode provinsi, dan metadata lain tinggal di database. Daftarkan atributmu dan tandai satu per satu untuk apa dipakai.\n\n### 4. Bagaimana menyederhanakan batas wilayah?\n\nMenyederhanakan tiap poligon sendiri-sendiri meninggalkan **celah dan tumpang tindih** di batas bersama. Ada dua jalan: sederhanakan seluruh peta sebagai satu **coverage** (`ST_CoverageSimplify`), atau minta alat tile mendeteksi batas bersama (`--detect-shared-borders` di Tippecanoe). Kamu akan mencoba keduanya.\n\n### 5. Kelas warna choropleth\n\nKepadatan penduduk sangat miring: median 165 jiwa/km2, tetapi kota besar di atas 3.000. Kelas dengan lebar sama (0-1.000, 1.000-2.000, ...) membuat 90 persen peta berwarna sama. Pakai batas yang mengikuti sebaran (kuantil atau logaritmis). Tentukan enam batasmu, lalu bandingkan dengan yang dipakai proyek ini nanti.\n\n## Langkah-langkah\n\n1. Buat `docs/keputusan.md` dengan lima judul di atas, masing-masing 2-4 kalimat berisi **pilihan** dan **alasan**.\n2. Tambahkan satu paragraf \"Risiko\": apa yang paling mungkin salah? Contoh: tile terlalu besar di zoom menengah, atau peta tampak berlubang setelah generalisasi.\n3. Commit dengan pesan `Tambah keputusan`.\n",
+      "materials": [],
+      "checks": [
+        {
+          "id": "ptn-keputusan-lima",
+          "text": "docs/keputusan.md memuat lima keputusan, masing-masing dengan pilihan dan alasan."
+        },
+        {
+          "id": "ptn-keputusan-balik",
+          "text": "Aku menulis kondisi yang akan membuatku pindah dari tile statis ke on-demand atau sebaliknya."
+        },
+        {
+          "id": "ptn-keputusan-atribut",
+          "text": "Setiap atribut yang ikut ke tile punya alasan pemakaian."
+        },
+        {
+          "id": "ptn-keputusan-risiko",
+          "text": "Ada paragraf risiko, dan aku menyebut satu cara mengukurnya."
+        },
+        {
+          "id": "ptn-keputusan-commit",
+          "text": "Keputusan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-alat-mvt-pmtiles-martin",
+      "title": "Pilih alat: PostGIS MVT, PMTiles, Martin, Tippecanoe",
+      "est_minutes": 25,
+      "body": "## Peta alat\n\n![Alur dari GeoJSON ke PostGIS, fungsi tile_tematik, lalu PMTiles statis atau Martin, ke MapLibre; Tippecanoe sebagai jalur kedua](/studio/pipeline-peta-tematik-nasional/alur-pipeline.svg)\n\nLihat bahwa semuanya berpusat pada **satu fungsi SQL**, `tile_tematik(z, x, y)`. Ia dipakai skrip pra-generate dan Martin, sehingga dua jalur itu dijamin menghasilkan tile yang sama (kamu akan mengujinya).\n\n| Alat | Versi yang dipakai | Kegunaan |\n|---|---|---|\n| PostgreSQL + PostGIS | 18 + 3.7 (image `postgis/postgis:18-3.7-alpine`) | pembersihan, `ST_CoverageSimplify`, `ST_AsMVT` |\n| go-pmtiles | 1.31.2 | `convert`, `show`, `verify`, `extract` |\n| Martin | 1.16.1 | tile server dari fungsi PostGIS |\n| Tippecanoe | 2.79.0 (dibangun dari sumber) | jalur kedua: GeoJSON ke PMTiles |\n| MapLibre GL JS | 6.20.0 | peta; `addProtocol` untuk `pmtiles://` |\n| pmtiles (npm) | 4.5.0 | pembaca PMTiles di browser dan Node |\n| @mapbox/vector-tile + pbf | 3.0.0 + 5.2.1 | decode tile di tes |\n| Node.js | 22.5 atau lebih baru (`node:sqlite`, `node:test`) | skrip dan tes |\n| Playwright | 1.65.2 | tes peta di Chrome headless |\n| Caddy | 2.11 | web server + reverse proxy |\n\n## Mengapa begini\n\n- **PostGIS sebagai jalur utama.** `ST_AsMVT` dan `ST_AsMVTGeom` membuat tile langsung di database, tanpa alat tambahan. Hanya itu yang dibutuhkan untuk memulai, dan mudah diuji dengan SQL.\n- **MBTiles lalu PMTiles.** Node 22.5+ membawa `node:sqlite`, jadi menulis MBTiles tidak butuh paket. `pmtiles convert` mengubahnya menjadi PMTiles. Pemisahan ini membuat skrip kita pendek.\n- **Tippecanoe tidak punya image resmi dan tidak ada di paket Alpine stabil.** Kamu akan membangunnya dari kode sumber rilis dengan `make -j1` dan batas memori. Ini jalur kedua, jadi proyek tetap utuh bila kamu melewatinya.\n- **Martin** menutup kebutuhan \"data sering berubah\". Ia membaca fungsi yang sama.\n- **Tanpa peta dasar dan tanpa label.** Label butuh glyph (font) yang harus dilayani juga. Itu pekerjaan terpisah dan dicatat sebagai batasan.\n\n## Langkah-langkah\n\n1. Buka tiap tautan di bagian Bahan. Cari jawabannya sebelum langkah berikutnya:\n   - Apa beda argumen `extent` dan `buffer` di `ST_AsMVTGeom`?\n   - Apa isi 127 byte pertama arsip PMTiles?\n   - Fungsi seperti apa yang dikenali Martin sebagai sumber tile?\n2. Di `docs/keputusan.md`, tambah bagian \"Alat\" yang menuliskan versi persis tiap alat. Versi yang tertulis adalah versi yang bisa kamu ulangi.\n3. Periksa bahwa mesinmu siap: `node --version` (22.5 atau lebih), `docker --version`, dan ruang kosong sekitar 2 GB untuk image.\n4. Commit dengan pesan `Catat alat`.\n",
+      "materials": [
+        {
+          "id": "m-ptn-postgis-asmvt",
+          "kind": "tautan",
+          "name": "PostGIS: ST_AsMVT",
+          "url": "https://postgis.net/docs/ST_AsMVT.html"
+        },
+        {
+          "id": "m-ptn-postgis-asmvtgeom",
+          "kind": "tautan",
+          "name": "PostGIS: ST_AsMVTGeom",
+          "url": "https://postgis.net/docs/ST_AsMVTGeom.html"
+        },
+        {
+          "id": "m-ptn-postgis-coverage",
+          "kind": "tautan",
+          "name": "PostGIS: ST_CoverageSimplify",
+          "url": "https://postgis.net/docs/ST_CoverageSimplify.html"
+        },
+        {
+          "id": "m-ptn-mvt-spec",
+          "kind": "tautan",
+          "name": "Spesifikasi Mapbox Vector Tile",
+          "url": "https://github.com/mapbox/vector-tile-spec"
+        },
+        {
+          "id": "m-ptn-pmtiles-docs",
+          "kind": "tautan",
+          "name": "Dokumentasi PMTiles (Protomaps)",
+          "url": "https://docs.protomaps.com/pmtiles/"
+        },
+        {
+          "id": "m-ptn-go-pmtiles",
+          "kind": "tautan",
+          "name": "go-pmtiles: rilis",
+          "url": "https://github.com/protomaps/go-pmtiles/releases"
+        },
+        {
+          "id": "m-ptn-martin",
+          "kind": "tautan",
+          "name": "Martin: dokumentasi",
+          "url": "https://maplibre.org/martin/"
+        },
+        {
+          "id": "m-ptn-martin-fn",
+          "kind": "tautan",
+          "name": "Martin: sumber fungsi PostgreSQL",
+          "url": "https://maplibre.org/martin/sources-pg-functions/"
+        },
+        {
+          "id": "m-ptn-tippecanoe",
+          "kind": "tautan",
+          "name": "Tippecanoe (Felt)",
+          "url": "https://github.com/felt/tippecanoe"
+        },
+        {
+          "id": "m-ptn-maplibre-protocol",
+          "kind": "tautan",
+          "name": "MapLibre: addProtocol",
+          "url": "https://maplibre.org/maplibre-gl-js/docs/API/functions/addProtocol/"
+        },
+        {
+          "id": "m-ptn-node-sqlite",
+          "kind": "tautan",
+          "name": "Node.js: node:sqlite",
+          "url": "https://nodejs.org/api/sqlite.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-alat-baca",
+          "text": "Aku menjawab tiga pertanyaan dari dokumentasi (extent vs buffer, header PMTiles, fungsi Martin)."
+        },
+        {
+          "id": "ptn-alat-versi",
+          "text": "docs/keputusan.md mencatat versi persis tiap alat."
+        },
+        {
+          "id": "ptn-alat-siap",
+          "text": "Node 22.5 atau lebih dan Docker siap di mesinku."
+        },
+        {
+          "id": "ptn-alat-commit",
+          "text": "Catatan alat sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-layer-zoom-dan-anggaran",
+      "title": "Rancang skema, layer per zoom, dan anggaran ukuran",
+      "est_minutes": 50,
+      "body": "## Rancangan sebelum kode\n\nTile punya **anggaran**: batas yang kamu tetapkan sebelum membangun, lalu kamu uji. Tanpa anggaran, \"terasa agak berat\" baru ketahuan setelah rilis.\n\nSalin `docs/rancangan.md` dari bagian Bahan, baca, lalu bandingkan dengan `docs/keputusan.md` milikmu. Bagian yang berbeda adalah bahan diskusi, bukan kesalahan.\n\n## Layer per zoom\n\n![Tiga batang: provinsi zoom 0-5, kabupaten zoom 4-8, kecamatan zoom 7 dan seterusnya, tepinya memudar](/studio/pipeline-peta-tematik-nasional/layer-per-zoom.svg)\n\nRentang layer sengaja **tumpang tindih**. Di rentang itu, dua layer ada di tile dan peta memudarkan satu sambil menguatkan yang lain, sehingga tidak ada lompatan mendadak. Perhatikan dua hal yang terpisah:\n\n- **zoom tile** (di fungsi `tile_tematik` dan metadata arsip): layer apa yang *ada* di tile.\n- **zoom style** (`minzoom`/`maxzoom`/`fill-opacity` di style MapLibre): layer apa yang *digambar*.\n\nKeduanya harus konsisten. Tes di langkah uji akan memeriksa bagian tile.\n\n## Tiga angka yang diukur nanti\n\n1. Tile terbesar setelah gzip: **64 KB**. Itu batas yang nyaman untuk jaringan lambat, dan jauh di bawah batas praktis 500 KB.\n2. Fitur per layer per tile: **1.500**.\n3. Arsip PMTiles total: **5 MB**.\n\n## Atribut dan id\n\nSetiap fitur membawa `id` bilangan bulat (kode wilayah). Id ini yang membuat **feature-state** (hover) bekerja: MapLibre memerlukan id numerik pada fitur vector tile. Karena kode wilayah tersusun hierarkis (2 digit provinsi, 4 digit kabupaten, 6 digit kecamatan), id tidak bentrok antar layer.\n\n## Langkah-langkah\n\n1. Salin `docs/rancangan.md` dari bagian Bahan.\n2. Bandingkan dengan `docs/keputusan.md`. Di akhir `rancangan.md`, tulis \"Perbedaan dengan keputusanku\" dan alasan bila kamu memilih lain.\n3. Jawab dalam satu kalimat di berkas itu: mengapa pemudaran layer kecamatan di style baru boleh dimulai di zoom 7, tidak lebih rendah?\n4. Tulis tiga baris pertama rencana uji: apa yang akan kamu ukur untuk membuktikan setiap anggaran terpenuhi?\n5. Commit dengan pesan `Tambah rancangan`.\n\n## Kalau macet\n\n- Bingung memilih toleransi generalisasi? Aturan kasar: sekitar setengah ukuran piksel di zoom terendah layer itu. Kamu akan menyetelnya dengan melihat peta, bukan dengan menebak.\n",
+      "materials": [
+        {
+          "id": "m-ptn-rancangan",
+          "kind": "kode",
+          "name": "docs/rancangan.md",
+          "lang": "markdown",
+          "content": "# Rancangan\n\n## Data\n\n| Tabel | Isi | Kunci | Geometri |\n|---|---|---|---|\n| kecamatan_mentah | data sumber apa adanya | kode | Polygon 4326, boleh tak valid |\n| kecamatan | bersih | id (= kode) | MultiPolygon, geom + geom_g |\n| kabupaten | gabungan kecamatan | id | MultiPolygon, geom + geom_g |\n| provinsi | gabungan kabupaten | id | MultiPolygon, geom + geom_g |\n\nAtribut di tile (sama untuk tiga layer): id, kode, nama, induk, penduduk, kepadatan.\nAtribut lain (luas, kode provinsi, dll.) tinggal di database.\n\n## Layer per zoom\n\n| Layer | zoom tile | toleransi generalisasi |\n|---|---|---|\n| provinsi | 0-5 | 0,08 derajat |\n| kabupaten | 4-8 | 0,03 derajat |\n| kecamatan | 7-9 (di atas 9 diperbesar oleh peta) | 0,015 derajat |\n\n## Anggaran\n\n- Tile terbesar <= 64 KB (gzip). Fitur per layer per tile <= 1.500.\n- Total arsip PMTiles <= 5 MB.\n- Atribut per fitur: 6 saja.\n\n## Kelas warna (jiwa/km2)\n\n< 25, 25-100, 100-250, 250-600, 600-1.500, >= 1.500, ditambah \"tanpa data\".\n\n## URL\n\n- `/tiles/tematik.pmtiles` : PMTiles statis (Range).\n- `/martin/tile_tematik/{z}/{x}/{y}` : tile on-demand.\n- `/?sumber=martin` atau `/?berkas=mentah` memilih sumber di peta.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-rancang-salin",
+          "text": "docs/rancangan.md ada dan sudah kubandingkan dengan keputusanku."
+        },
+        {
+          "id": "ptn-rancang-zoom",
+          "text": "Aku bisa menjelaskan beda zoom tile dan zoom style."
+        },
+        {
+          "id": "ptn-rancang-anggaran",
+          "text": "Tiga anggaran (64 KB, 1.500 fitur, 5 MB) tercatat dan aku tahu cara mengukur masing-masing."
+        },
+        {
+          "id": "ptn-rancang-id",
+          "text": "Aku bisa menjelaskan mengapa fitur butuh id bilangan bulat."
+        },
+        {
+          "id": "ptn-rancang-commit",
+          "text": "Rancangan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "siapkan-data-fiktif-dan-postgis",
+      "title": "Data fiktif Nusantara Raya dan database PostGIS",
+      "est_minutes": 70,
+      "body": "## Fondasi: data yang bisa dibuat ulang kapan saja\n\nKamu membuat datanya sendiri dengan skrip deterministik. Hasilnya 2.394 kecamatan berbentuk kisi yang digoyang, dengan batas liku yang **dipakai bersama** oleh dua tetangga (jadi tidak ada celah). Skrip itu juga menyisipkan kotoran nyata: poligon dengan \"duri\" (tidak valid), titik ganda, penduduk kosong, dan penduduk negatif. Pembersihan di langkah berikutnya punya pekerjaan sungguhan.\n\n## Langkah-langkah\n\n1. Di folder proyek, buat berkas dari bagian Bahan: `package.json`, `.gitignore`, `.env.example`, `compose.yaml`, `db/init/01-skema.sql` (buat folder `db/init`), `scripts/buat-data.mjs`, `scripts/muat.mjs`, `scripts/sql.mjs` (folder `scripts`).\n2. Buat `.env` dengan sandi acak, lalu pasang dependensi:\n\n```bash\ncp .env.example .env\nsed -i \"s/GANTI-sandi-db/$(openssl rand -hex 16)/g\" .env\nPLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install\n```\n\n   Heksadesimal dipilih supaya sandi tidak merusak URL koneksi. Di macOS ganti `sed -i` dengan `sed -i ''`. `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` mencegah unduhan browser; tes peta nanti memakai Chrome yang sudah ada.\n3. Nyalakan database. Pertama kali Docker mengunduh image sekitar 530 MB:\n\n```bash\ndocker compose up -d\ndocker compose ps\n```\n\n   Tunggu sampai `db` berstatus `healthy`. Berkas di `db/init` hanya dijalankan **sekali**, saat volume masih baru.\n4. Buat data dan muat ke database:\n\n```bash\nnpm run data\nnpm run muat\n```\n\n   Keluaran pertama: `2394 kecamatan, 99 kabupaten, 9 provinsi -> data/kecamatan.geojson` (berkas sekitar 4 MB, tidak di-commit). Keluaran kedua: `2394 kecamatan dimuat`.\n5. Periksa kotorannya dengan SQL. Simpan sebagai `sql/diagnosa.sql` (folder `sql`) lalu jalankan:\n\n```sql\nSELECT count(*) AS total,\n       count(*) FILTER (WHERE NOT ST_IsValid(geom)) AS tak_valid,\n       count(*) FILTER (WHERE penduduk IS NULL) AS tanpa_penduduk,\n       count(*) FILTER (WHERE penduduk < 0) AS negatif,\n       sum(ST_NPoints(geom)) AS titik\nFROM kecamatan_mentah;\n```\n\n```bash\nnpm run sql -- sql/diagnosa.sql\n```\n\n   Hasilnya: `2394` total, sekitar **30** (di datamu 32) tidak valid (angka persisnya tetap karena datanya deterministik; catat angka milikmu), sekitar **50** tanpa penduduk, sekitar **25** negatif, dan sekitar **165 ribu** titik.\n6. Commit dengan pesan `Tambah data fiktif dan database`. Periksa dengan `git status` bahwa `.env` dan `data/kecamatan.geojson` tidak ikut.\n\n## Mengapa begini\n\n- **Batas sisi dibuat sekali.** `buat-data.mjs` menyimpan deretan titik tiap sisi kisi dan membaliknya untuk tetangga. Ini meniru data nyata yang berasal dari peta tunggal (topologi bersama), dan syaratnya agar `ST_CoverageSimplify` nanti bekerja.\n- **`kecamatan_mentah` tanpa pengaman.** Kolom geometri hanya mengunci tipe dan SRID, bukan validitas. Data sumber nyata juga datang begitu; pembersihan adalah langkah tersendiri yang bisa diulang.\n- **`muat.mjs` memasukkan seluruh GeoJSON sebagai satu parameter** dan membongkarnya di SQL (`jsonb_array_elements`). Tanpa loop per baris, 2.394 baris selesai dalam hitungan detik, dan `TRUNCATE` membuat muat ulang aman.\n- **`sql.mjs`** hanya pembungkus kecil agar semua langkah memakai `npm run`, tanpa `psql` di laptopmu. `client_min_messages = warning` menahan ribuan NOTICE dari `ST_IsValid`.\n\n## Kalau gagal\n\n- `variable is not set` saat `docker compose up`: `.env` belum ada atau kosong.\n- `ECONNREFUSED` saat `npm run muat`: database belum healthy, atau port 5435 terpakai. Ubah angka 5435 di `compose.yaml` **dan** `DATABASE_URL`.\n- `relation \"kecamatan_mentah\" does not exist`: volume lama dibuat sebelum `01-skema.sql` ada. `docker compose down -v` (aman di tahap ini), lalu `up -d` lagi.\n",
+      "materials": [
+        {
+          "id": "m-ptn-package",
+          "kind": "kode",
+          "name": "package.json",
+          "lang": "json",
+          "content": "{\n  \"name\": \"pipeline-peta-tematik\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=22.5\"\n  },\n  \"scripts\": {\n    \"data\": \"node scripts/buat-data.mjs\",\n    \"sql\": \"node --env-file=.env scripts/sql.mjs\",\n    \"muat\": \"node --env-file=.env scripts/muat.mjs\",\n    \"tile\": \"node --env-file=.env scripts/buat-tile.mjs\",\n    \"ekspor\": \"node --env-file=.env scripts/ekspor-geojson.mjs\",\n    \"ukur\": \"node scripts/ukur-tile.mjs\",\n    \"vendor\": \"node scripts/salin-vendor.mjs\",\n    \"pasang:pmtiles\": \"sh scripts/pasang-pmtiles.sh\",\n    \"start\": \"node src/server.mjs\",\n    \"test\": \"node --test test/tile.test.js test/server.test.js\",\n    \"test:martin\": \"node --test test/martin.test.js\",\n    \"test:peta\": \"node --test test/peta.test.js\"\n  },\n  \"dependencies\": {\n    \"maplibre-gl\": \"6.20.0\",\n    \"pg\": \"8.23.1\",\n    \"pmtiles\": \"4.5.0\"\n  },\n  \"devDependencies\": {\n    \"@mapbox/vector-tile\": \"3.0.0\",\n    \"pbf\": \"5.2.1\",\n    \"playwright\": \"1.65.2\"\n  }\n}\n"
+        },
+        {
+          "id": "m-ptn-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "",
+          "content": "node_modules\n.env\ndata/*.geojson\nout\nbin\nweb/vendor\ntest-results\n"
+        },
+        {
+          "id": "m-ptn-env",
+          "kind": "kode",
+          "name": ".env.example",
+          "lang": "",
+          "content": "# Salin menjadi .env. Berkas .env tidak di-commit.\nPOSTGRES_PASSWORD=GANTI-sandi-db\nDATABASE_URL=postgres://postgres:GANTI-sandi-db@127.0.0.1:5435/tematik\n"
+        },
+        {
+          "id": "m-ptn-compose-db",
+          "kind": "kode",
+          "name": "compose.yaml",
+          "lang": "yaml",
+          "content": "name: tematik\n\nservices:\n  db:\n    image: postgis/postgis:18-3.7-alpine\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di berkas .env}\n      POSTGRES_DB: tematik\n    ports:\n      - \"127.0.0.1:5435:5432\"\n    volumes:\n      - pgdata:/var/lib/postgresql\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n    mem_limit: 384m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -h 127.0.0.1 -U postgres -d tematik\"]\n      interval: 5s\n      timeout: 3s\n      retries: 12\n\nvolumes:\n  pgdata:\n"
+        },
+        {
+          "id": "m-ptn-skema",
+          "kind": "kode",
+          "name": "db/init/01-skema.sql",
+          "lang": "sql",
+          "content": "CREATE EXTENSION IF NOT EXISTS postgis;\n\n-- Bahan mentah, persis seperti berkas sumber: geometri belum tentu valid, penduduk bisa NULL atau negatif.\nCREATE TABLE kecamatan_mentah (\n  kode      text PRIMARY KEY,\n  nama      text NOT NULL,\n  kode_kab  text NOT NULL,\n  nama_kab  text NOT NULL,\n  kode_prov text NOT NULL,\n  nama_prov text NOT NULL,\n  penduduk  bigint,\n  geom      geometry(Polygon, 4326) NOT NULL\n);\n"
+        },
+        {
+          "id": "m-ptn-buat-data",
+          "kind": "kode",
+          "name": "scripts/buat-data.mjs",
+          "lang": "javascript",
+          "content": "// Membuat data FIKTIF \"Republik Nusantara Raya\": 90 x 54 kisi kecamatan -> data/kecamatan.geojson.\n// Deterministik (seed tetap): menjalankannya dua kali menghasilkan berkas yang sama.\nimport { mkdirSync, writeFileSync } from \"node:fs\";\n\nconst KOL = 90, BARIS = 54; // kisi kecamatan\nconst KAB = 6; // 6 x 6 kecamatan per kabupaten\nconst PROV_K = 5, PROV_B = 3; // 5 x 3 kabupaten per provinsi\nconst [LON0, LAT0, LON1, LAT1] = [95, -11, 141, 6];\nconst dx = (LON1 - LON0) / KOL, dy = (LAT1 - LAT0) / BARIS;\n\n// Pengacak deterministik (mulberry32) dan hash dari string -> bilangan\nfunction mulberry(a) {\n  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };\n}\nconst hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };\nconst acak = (kunci) => mulberry(hash(kunci));\n\n// Simpul kisi digoyang sedikit; sisi antar-simpul diberi liku. Sisi dibuat SEKALI per pasangan simpul,\n// jadi dua kecamatan bertetangga memakai deretan titik yang persis sama (tanpa celah / tumpang tindih).\nconst simpul = (i, j) => { const r = acak(`s${i},${j}`); return [LON0 + (i + (r() - 0.5) * 0.5) * dx, LAT0 + (j + (r() - 0.5) * 0.5) * dy]; };\nconst cacheSisi = new Map();\nfunction sisi(a, b) { // a -> b, titik-titik antara (tanpa a dan b)\n  const k = `${a}|${b}`;\n  if (!cacheSisi.has(k)) {\n    const [i1, j1] = a, [i2, j2] = b;\n    const p = simpul(i1, j1), q = simpul(i2, j2), r = acak(`e${k}`);\n    const n = 16, nx = -(q[1] - p[1]), ny = q[0] - p[0];\n    let goyang = 0; const out = [];\n    for (let t = 1; t <= n; t++) {\n      goyang = goyang * 0.6 + (r() - 0.5) * 0.3; // jalan acak teredam -> liku mulus\n      const f = t / (n + 1), g = goyang * Math.sin(Math.PI * f) * 0.7; // mengecil di ujung sisi\n      out.push([p[0] + (q[0] - p[0]) * f + nx * g, p[1] + (q[1] - p[1]) * f + ny * g]);\n    }\n    cacheSisi.set(k, out);\n  }\n  return cacheSisi.get(k);\n}\nfunction jalur(a, b) { // titik antara a -> b, otomatis dibalik bila sisi disimpan arah sebaliknya\n  const maju = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);\n  return maju ? sisi(a, b) : sisi(b, a).slice().reverse();\n}\n\n// \"Daratan\": gabungan beberapa pulau elips (+ gangguan kecil). Sel di luar daratan dibuang -> kepulauan.\nconst pulau = [[27, 21, 22, 14], [46, 32, 9, 12], [64, 36, 16, 10], [75, 14, 12, 9], [12, 39, 9, 7], [40, 10, 10, 6], [83, 42, 6, 6]];\nfunction darat(i, j) {\n  const r = acak(`d${i},${j}`);\n  return pulau.some(([ci, cj, ri, rj]) => ((i - ci) / ri) ** 2 + ((j - cj) / rj) ** 2 < 1 + (r() - 0.5) * 0.35);\n}\n\n// Pusat keramaian (kota besar fiktif) -> kepadatan tinggi di sekitarnya\nconst kota = [[28, 22, 1], [47, 32, 0.7], [66, 36, 0.8], [76, 14, 0.5], [13, 39, 0.4], [41, 11, 0.45]];\nconst silabel = [\"su\", \"ma\", \"ra\", \"ka\", \"ta\", \"li\", \"no\", \"ba\", \"wa\", \"ke\", \"ti\", \"sa\", \"pu\", \"ja\", \"lo\", \"mi\", \"da\", \"re\", \"ni\", \"gu\"];\nconst nama = (kunci, n) => { const r = acak(kunci); let s = \"\"; for (let k = 0; k < n; k++) s += silabel[Math.floor(r() * silabel.length)]; return s[0].toUpperCase() + s.slice(1); };\n\nconst fitur = [];\nfor (let j = 0; j < BARIS; j++) for (let i = 0; i < KOL; i++) {\n  if (!darat(i, j)) continue;\n  const r = acak(`k${i},${j}`);\n  const cincin = [simpul(i, j), ...jalur([i, j], [i + 1, j]), simpul(i + 1, j), ...jalur([i + 1, j], [i + 1, j + 1]), simpul(i + 1, j + 1),\n    ...jalur([i + 1, j + 1], [i, j + 1]), simpul(i, j + 1), ...jalur([i, j + 1], [i, j]), simpul(i, j)];\n  const kab = `${Math.floor(i / KAB)}-${Math.floor(j / KAB)}`;\n  const prov = `${Math.floor(i / KAB / PROV_K)}-${Math.floor(j / KAB / PROV_B)}`;\n  const ken = Math.max(...kota.map(([ci, cj, w]) => w * Math.exp(-(((i - ci) ** 2 + (j - cj) ** 2) / 60))));\n  const luasKm2 = dx * dy * 111.32 * 111.32 * Math.cos(((simpul(i, j)[1]) * Math.PI) / 180);\n  const kepadatan = (15 + 3500 * ken ** 2) * Math.exp((r() - 0.5) * 1.4); // jiwa/km2, lognormal\n  fitur.push({ i, j, kab, prov, cincin, kepadatan, luasKm2, r });\n}\n\n// Kode & nama: provinsi 2 digit, kabupaten 4, kecamatan 6 (kode kabupaten berurutan per provinsi)\nconst provDaftar = [...new Set(fitur.map((f) => f.prov))].sort();\nconst kabDaftar = [...new Set(fitur.map((f) => f.kab))].sort();\nconst kodeProv = new Map(provDaftar.map((p, n) => [p, String(11 + n)]));\nconst kodeKab = new Map(), nomorKec = new Map(), perProv = new Map();\nfor (const k of kabDaftar) {\n  const p = kodeProv.get(fitur.find((f) => f.kab === k).prov);\n  const n = (perProv.get(p) ?? 0) + 1; perProv.set(p, n);\n  kodeKab.set(k, `${p}${String(n).padStart(2, \"0\")}`);\n}\n\nconst out = { type: \"FeatureCollection\", name: \"kecamatan_fiktif\", features: [] };\nfor (const f of fitur) {\n  const kk = kodeKab.get(f.kab);\n  const n = (nomorKec.get(kk) ?? 0) + 1; nomorKec.set(kk, n);\n  const kode = `${kk}${String(n).padStart(2, \"0\")}`;\n  const penduduk = Math.round(f.kepadatan * f.luasKm2);\n  let cincin = f.cincin.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);\n  const props = { kode, nama: `Kec. ${nama(`n${kode}`, 3)}`, kode_kab: kk, nama_kab: `Kab. ${nama(`b${kk}`, 3)}`, kode_prov: kk.slice(0, 2), nama_prov: `Prov. ${nama(`p${kk.slice(0, 2)}`, 4)}`, penduduk };\n  // Kotoran sengaja, supaya langkah pembersihan punya pekerjaan nyata:\n  if (f.r() < 0.012) { const k = 3 + Math.floor(f.r() * 20); cincin.splice(k + 1, 0, [cincin[k][0] + 0.9 * dx, cincin[k][1] + 0.9 * dy], cincin[k]); } // \"duri\": ring menyentuh dirinya sendiri\n  if (f.r() < 0.02) props.penduduk = null; // data hilang\n  if (f.r() < 0.01) props.penduduk = -props.penduduk; // data salah tanda\n  if (f.r() < 0.02) cincin.splice(5, 0, cincin[4]); // titik ganda berurutan\n  out.features.push({ type: \"Feature\", properties: props, geometry: { type: \"Polygon\", coordinates: [cincin] } });\n}\nmkdirSync(\"data\", { recursive: true });\nwriteFileSync(\"data/kecamatan.geojson\", JSON.stringify(out));\nconsole.log(`${out.features.length} kecamatan, ${kabDaftar.length} kabupaten, ${provDaftar.length} provinsi -> data/kecamatan.geojson`);\n"
+        },
+        {
+          "id": "m-ptn-muat",
+          "kind": "kode",
+          "name": "scripts/muat.mjs",
+          "lang": "javascript",
+          "content": "// Memuat data/kecamatan.geojson ke tabel kecamatan_mentah (isi lama dibuang).\nimport { readFileSync } from \"node:fs\";\nimport pg from \"pg\";\n\nconst geojson = readFileSync(\"data/kecamatan.geojson\", \"utf8\");\nconst klien = new pg.Client({ connectionString: process.env.DATABASE_URL });\nawait klien.connect();\ntry {\n  await klien.query(\"BEGIN\");\n  await klien.query(\"TRUNCATE kecamatan_mentah\");\n  const { rowCount } = await klien.query(\n    `INSERT INTO kecamatan_mentah (kode, nama, kode_kab, nama_kab, kode_prov, nama_prov, penduduk, geom)\n     SELECT p->>'kode', p->>'nama', p->>'kode_kab', p->>'nama_kab', p->>'kode_prov', p->>'nama_prov',\n            (p->>'penduduk')::bigint, ST_SetSRID(ST_GeomFromGeoJSON(f->>'geometry'), 4326)\n     FROM jsonb_array_elements($1::jsonb -> 'features') AS f, LATERAL (SELECT f -> 'properties' AS p) AS q`,\n    [geojson],\n  );\n  await klien.query(\"COMMIT\");\n  console.log(`${rowCount} kecamatan dimuat`);\n} catch (e) {\n  await klien.query(\"ROLLBACK\");\n  throw e;\n} finally {\n  await klien.end();\n}\n"
+        },
+        {
+          "id": "m-ptn-sql",
+          "kind": "kode",
+          "name": "scripts/sql.mjs",
+          "lang": "javascript",
+          "content": "// Menjalankan satu atau lebih berkas SQL ke database: npm run sql -- sql/02-olah.sql\nimport { readFileSync } from \"node:fs\";\nimport pg from \"pg\";\n\nconst klien = new pg.Client({ connectionString: process.env.DATABASE_URL });\nawait klien.connect();\nawait klien.query(\"SET client_min_messages = warning\"); // ST_IsValid menulis NOTICE untuk tiap geometri rusak\ntry {\n  for (const berkas of process.argv.slice(2)) {\n    console.log(`> ${berkas}`);\n    const hasil = await klien.query(readFileSync(berkas, \"utf8\")); // beberapa pernyataan sekaligus: hasil berupa larik\n    for (const h of [hasil].flat()) if (h.command === \"SELECT\" && h.rows.length) console.table(h.rows);\n  }\n} finally {\n  await klien.end();\n}\n"
+        },
+        {
+          "id": "m-ptn-postgis-validity",
+          "kind": "tautan",
+          "name": "PostGIS: ST_MakeValid",
+          "url": "https://postgis.net/docs/ST_MakeValid.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-db-up",
+          "text": "docker compose ps menunjukkan db healthy."
+        },
+        {
+          "id": "ptn-db-data",
+          "text": "npm run data membuat data/kecamatan.geojson (2394 kecamatan)."
+        },
+        {
+          "id": "ptn-db-muat",
+          "text": "npm run muat menjawab 2394 kecamatan dimuat."
+        },
+        {
+          "id": "ptn-db-diagnosa",
+          "text": "Diagnosa menunjukkan geometri tak valid, penduduk kosong, dan negatif; angkanya kucatat."
+        },
+        {
+          "id": "ptn-db-commit",
+          "text": "Commit selesai, .env dan GeoJSON tidak ikut."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "bersihkan-gabung-dan-generalisasi",
+      "title": "Bersihkan, gabung ke kabupaten dan provinsi, lalu generalisasi",
+      "est_minutes": 90,
+      "body": "## Dari data mentah ke tiga tingkat wilayah\n\nSemua pekerjaan data ada di SQL, dan **bisa dijalankan ulang** (tabel hasil dibuat ulang). Dua berkas:\n\n- `sql/02-olah.sql`: validasi, penggabungan, kepadatan.\n- `sql/03-generalisasi.sql`: kolom `geom_g` yang disederhanakan, dan indeks.\n\n## Langkah-langkah\n\n1. Buat `sql/02-olah.sql`, `sql/03-generalisasi.sql`, dan `sql/laporan.sql` dari bagian Bahan.\n2. Jalankan:\n\n```bash\nnpm run sql -- sql/02-olah.sql sql/03-generalisasi.sql sql/laporan.sql\n```\n\n3. Laporan terakhir berbentuk tabel tiga baris. Dengan data deterministik ini kamu akan melihat kira-kira:\n\n| tingkat | jumlah | tak_valid | tanpa_penduduk | titik_asli | titik_g | persen |\n|---|---|---|---|---|---|---|\n| kecamatan | 2394 | 0 | 78 | 165 ribu | 106 ribu | 64 |\n| kabupaten | 99 | 0 | 0 | 35 ribu | 12 ribu | 35 |\n| provinsi | 9 | 0 | 0 | 15 ribu | 2 ribu | 13 |\n\n   Yang penting: `tak_valid` nol di semua tingkat, `tanpa_penduduk` 78 di kecamatan (kosong + negatif yang dijadikan NULL), dan `selisih_luas_persen` di kolom terakhir di bawah **0,02 persen**: generalisasi tidak mengubah luas wilayah secara berarti.\n4. Lihat satu kabupaten dan kepadatannya:\n\n```bash\ncat > /tmp/cek.sql <<'SQL'\nSELECT kode, nama, penduduk, round(luas_km2::numeric) AS luas, kepadatan FROM kabupaten ORDER BY kepadatan DESC NULLS LAST LIMIT 5;\nSQL\nnpm run sql -- /tmp/cek.sql\n```\n\n5. Commit dengan pesan `Tambah pembersihan dan generalisasi`.\n\n## Membaca SQL-nya\n\n- **`ST_MakeValid(ST_RemoveRepeatedPoints(geom))`**: titik ganda dibuang dulu, lalu \"duri\" diperbaiki. `ST_CollectionExtract(..., 3)` memastikan hasilnya poligon saja; `ST_MakeValid` kadang mengembalikan koleksi campuran.\n- **Penduduk negatif menjadi NULL**, bukan dibalik tandanya. Kita tidak tahu angka benarnya; menebak membuat peta berbohong dengan percaya diri. NULL berarti \"tanpa data\" dan berwarna abu-abu di peta.\n- **Kepadatan kabupaten** dibagi luas kecamatan yang punya data saja (`FILTER (WHERE penduduk IS NOT NULL)`). Kalau tidak, satu kecamatan tanpa data menurunkan kepadatan seluruh kabupaten.\n- **`ST_Union` dari kecamatan** menjamin batas kabupaten persis berimpit dengan batas kecamatan.\n- **`ST_CoverageSimplify(geom, toleransi) OVER ()`** adalah fungsi *window*: ia melihat **seluruh tabel sebagai satu peta**, lalu menyederhanakan setiap batas bersama satu kali. Dua wilayah bertetangga selalu mendapat garis batas yang sama. Bandingkan dengan `ST_SimplifyPreserveTopology` per baris: setiap poligon disederhanakan sendiri, dan di batas bersama lahirlah celah atau tumpang tindih tipis yang tampak sebagai garis putih di peta.\n- **Toleransi dalam derajat**: 0,015 derajat kira-kira 1,6 km di khatulistiwa. Kabupaten dan provinsi memakai toleransi lebih besar karena mereka hanya tampak di zoom rendah.\n- **Dua kolom geometri** (`geom` asli, `geom_g` sederhana) membuat perbandingan sebelum/sesudah gratis di langkah ukuran.\n\n## Eksperimen kecil\n\nSimpan sebagai `sql/eksperimen.sql` dan jalankan untuk melihat masalah generalisasi per baris dengan matamu sendiri. Pasangan kabupaten dihitung bertumpuk bila luas irisannya lebih dari `1e-6` derajat persegi (`ST_Overlaps` saja menghitung serpihan sebesar 1e-18 akibat pembulatan, jadi tidak berguna di sini):\n\n```sql\nSELECT count(*) AS pasangan_bertumpuk\nFROM kabupaten a JOIN kabupaten b ON a.id < b.id\nWHERE ST_Area(ST_Intersection(ST_SimplifyPreserveTopology(a.geom, 0.03), ST_SimplifyPreserveTopology(b.geom, 0.03))) > 1e-6;\n\nSELECT count(*) AS pasangan_bertumpuk_coverage\nFROM kabupaten a JOIN kabupaten b ON a.id < b.id\nWHERE a.geom_g && b.geom_g AND ST_Area(ST_Intersection(a.geom_g, b.geom_g)) > 1e-6;\n```\n\n```bash\nnpm run sql -- sql/eksperimen.sql\n```\n\nDi data ini, simplifikasi per baris menghasilkan **103** pasangan kabupaten bertumpuk, versi coverage **0**. Itu 103 garis putih atau tumpang tindih tipis yang akan kamu lihat di peta.\n\n## Kalau gagal\n\n- `function st_coveragesimplify does not exist`: image database lebih lama dari PostGIS 3.6. Pakai `postgis/postgis:18-3.7-alpine` seperti di `compose.yaml`.\n- Pasangan bertumpuk versi coverage tidak nol: tabel `kabupaten` dibuat dari `kecamatan` yang belum bersih, atau toleransi diubah menjadi sangat besar.\n- Jumlah `tak_valid` tidak nol setelah `02-olah.sql`: pastikan kamu menjalankan berkas **sesudah** `muat`.\n",
+      "materials": [
+        {
+          "id": "m-ptn-olah",
+          "kind": "kode",
+          "name": "sql/02-olah.sql",
+          "lang": "sql",
+          "content": "-- Pembersihan, agregasi, dan generalisasi. Aman dijalankan berulang (semua tabel hasil dibuat ulang).\nDROP TABLE IF EXISTS kecamatan, kabupaten, provinsi CASCADE;\n\n-- 1. Kecamatan bersih: geometri valid, titik ganda dibuang, penduduk negatif jadi NULL.\nCREATE TABLE kecamatan AS\nSELECT kode::int AS id, kode, nama, nama_kab AS induk, kode_kab, nama_kab, kode_prov, nama_prov,\n       CASE WHEN penduduk > 0 THEN penduduk END AS penduduk,\n       ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_RemoveRepeatedPoints(geom)), 3))::geometry(MultiPolygon, 4326) AS geom\nFROM kecamatan_mentah;\nALTER TABLE kecamatan ADD PRIMARY KEY (id), ADD COLUMN luas_km2 real, ADD COLUMN kepadatan real;\nUPDATE kecamatan SET luas_km2 = ST_Area(geom::geography) / 1e6;\nUPDATE kecamatan SET kepadatan = round((penduduk / luas_km2)::numeric, 1) WHERE penduduk IS NOT NULL;\n\n-- 2. Agregasi: kabupaten = gabungan kecamatan, provinsi = gabungan kabupaten.\n--    Kepadatan dihitung dari penduduk dibagi luas kecamatan yang punya data saja, supaya data hilang tidak menurunkan angka.\nCREATE TABLE kabupaten AS\nSELECT kode_kab::int AS id, kode_kab AS kode, min(nama_kab) AS nama, min(nama_prov) AS induk, min(kode_prov) AS kode_prov,\n       sum(penduduk) AS penduduk, sum(luas_km2) AS luas_km2,\n       round((sum(penduduk) / nullif(sum(luas_km2) FILTER (WHERE penduduk IS NOT NULL), 0))::numeric, 1)::real AS kepadatan,\n       ST_Multi(ST_Union(geom))::geometry(MultiPolygon, 4326) AS geom\nFROM kecamatan GROUP BY kode_kab;\nALTER TABLE kabupaten ADD PRIMARY KEY (id);\n\nCREATE TABLE provinsi AS\nSELECT kode_prov::int AS id, kode_prov AS kode, min(induk) AS nama, NULL::text AS induk,\n       sum(penduduk) AS penduduk, sum(luas_km2) AS luas_km2,\n       round((sum(penduduk) / nullif(sum(luas_km2), 0))::numeric, 1)::real AS kepadatan,\n       ST_Multi(ST_Union(geom))::geometry(MultiPolygon, 4326) AS geom\nFROM kabupaten GROUP BY kode_prov;\nALTER TABLE provinsi ADD PRIMARY KEY (id);\n"
+        },
+        {
+          "id": "m-ptn-generalisasi",
+          "kind": "kode",
+          "name": "sql/03-generalisasi.sql",
+          "lang": "sql",
+          "content": "-- Generalisasi: geom_g = versi yang disederhanakan per tingkat. Geometri asli (geom) tidak diubah.\n-- ST_CoverageSimplify menyederhanakan seluruh tingkat sebagai SATU peta: batas bersama dua wilayah\n-- disederhanakan sama persis di kedua sisi, jadi tidak muncul celah atau tumpang tindih.\n-- Toleransi dalam derajat: 0.01 derajat kira-kira 1 km.\nALTER TABLE kecamatan ADD COLUMN IF NOT EXISTS geom_g geometry(MultiPolygon, 4326);\nALTER TABLE kabupaten ADD COLUMN IF NOT EXISTS geom_g geometry(MultiPolygon, 4326);\nALTER TABLE provinsi  ADD COLUMN IF NOT EXISTS geom_g geometry(MultiPolygon, 4326);\n\nUPDATE kecamatan t SET geom_g = ST_Multi(s.g) FROM\n  (SELECT id, ST_CoverageSimplify(geom, 0.015) OVER () AS g FROM kecamatan) s WHERE s.id = t.id;\nUPDATE kabupaten t SET geom_g = ST_Multi(s.g) FROM\n  (SELECT id, ST_CoverageSimplify(geom, 0.03) OVER () AS g FROM kabupaten) s WHERE s.id = t.id;\nUPDATE provinsi t SET geom_g = ST_Multi(s.g) FROM\n  (SELECT id, ST_CoverageSimplify(geom, 0.08) OVER () AS g FROM provinsi) s WHERE s.id = t.id;\n\nCREATE INDEX IF NOT EXISTS kecamatan_geom_g ON kecamatan USING gist (geom_g);\nCREATE INDEX IF NOT EXISTS kabupaten_geom_g ON kabupaten USING gist (geom_g);\nCREATE INDEX IF NOT EXISTS provinsi_geom_g  ON provinsi  USING gist (geom_g);\nCREATE INDEX IF NOT EXISTS kecamatan_geom ON kecamatan USING gist (geom);\nCREATE INDEX IF NOT EXISTS kabupaten_geom ON kabupaten USING gist (geom);\nCREATE INDEX IF NOT EXISTS provinsi_geom  ON provinsi  USING gist (geom);\nANALYZE kecamatan; ANALYZE kabupaten; ANALYZE provinsi;\n"
+        },
+        {
+          "id": "m-ptn-laporan",
+          "kind": "kode",
+          "name": "sql/laporan.sql",
+          "lang": "sql",
+          "content": "SELECT 'kecamatan' AS tingkat, count(*) AS jumlah,\n       count(*) FILTER (WHERE NOT ST_IsValid(geom)) AS tak_valid,\n       count(*) FILTER (WHERE penduduk IS NULL) AS tanpa_penduduk,\n       sum(ST_NPoints(geom)) AS titik_asli, sum(ST_NPoints(geom_g)) AS titik_g,\n       round(100.0 * sum(ST_NPoints(geom_g)) / sum(ST_NPoints(geom))) AS persen,\n       round(abs(sum(ST_Area(geom)) - sum(ST_Area(geom_g)))::numeric / sum(ST_Area(geom))::numeric * 100, 3) AS selisih_luas_persen\nFROM kecamatan\nUNION ALL SELECT 'kabupaten', count(*), count(*) FILTER (WHERE NOT ST_IsValid(geom)), count(*) FILTER (WHERE penduduk IS NULL),\n       sum(ST_NPoints(geom)), sum(ST_NPoints(geom_g)), round(100.0 * sum(ST_NPoints(geom_g)) / sum(ST_NPoints(geom))),\n       round(abs(sum(ST_Area(geom)) - sum(ST_Area(geom_g)))::numeric / sum(ST_Area(geom))::numeric * 100, 3) FROM kabupaten\nUNION ALL SELECT 'provinsi', count(*), count(*) FILTER (WHERE NOT ST_IsValid(geom)), count(*) FILTER (WHERE penduduk IS NULL),\n       sum(ST_NPoints(geom)), sum(ST_NPoints(geom_g)), round(100.0 * sum(ST_NPoints(geom_g)) / sum(ST_NPoints(geom))),\n       round(abs(sum(ST_Area(geom)) - sum(ST_Area(geom_g)))::numeric / sum(ST_Area(geom))::numeric * 100, 3) FROM provinsi;\n"
+        },
+        {
+          "id": "m-ptn-coverage-docs",
+          "kind": "tautan",
+          "name": "PostGIS: ST_CoverageSimplify",
+          "url": "https://postgis.net/docs/ST_CoverageSimplify.html"
+        },
+        {
+          "id": "m-ptn-coverage-invalid",
+          "kind": "tautan",
+          "name": "PostGIS: ST_CoverageInvalidEdges",
+          "url": "https://postgis.net/docs/ST_CoverageInvalidEdges.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-olah-valid",
+          "text": "Laporan menunjukkan tak_valid = 0 di tiga tingkat."
+        },
+        {
+          "id": "ptn-olah-null",
+          "text": "Penduduk kosong dan negatif menjadi NULL, dan aku bisa menjelaskan mengapa tidak ditebak."
+        },
+        {
+          "id": "ptn-olah-gabung",
+          "text": "Kabupaten dan provinsi terbentuk lewat ST_Union dengan kepadatan yang benar."
+        },
+        {
+          "id": "ptn-olah-coverage",
+          "text": "Aku bisa menjelaskan beda ST_CoverageSimplify (window) dan simplifikasi per poligon."
+        },
+        {
+          "id": "ptn-olah-eksperimen",
+          "text": "Eksperimen pasangan bertumpuk: per baris 103, versi coverage 0."
+        },
+        {
+          "id": "ptn-olah-commit",
+          "text": "Pembersihan dan generalisasi sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "fungsi-tile-dan-pmtiles",
+      "title": "Fungsi tile_tematik, MBTiles, dan PMTiles",
+      "est_minutes": 100,
+      "body": "## Satu fungsi, satu tile\n\nSekarang dari tabel ke tile. Intinya satu fungsi SQL: diberi `z, x, y`, ia mengembalikan satu tile MVT. Kerangka yang mengelilinginya (`buat-tile.mjs`) hanya memanggilnya untuk semua tile dan menyimpannya.\n\n## Langkah-langkah\n\n1. Buat `sql/04-tile.sql` dari bagian Bahan, lalu jalankan dan coba beberapa tile:\n\n```bash\nnpm run sql -- sql/04-tile.sql\ncat > /tmp/tile.sql <<'SQL'\nSELECT z, length(tile_tematik(z, x, y)) AS byte FROM (VALUES (3,6,4),(5,24,16),(7,100,64),(9,420,260)) v(z,x,y);\nSQL\nnpm run sql -- /tmp/tile.sql\n```\n\n   Tile z3/6/4 sekitar 3,5 KB (hanya provinsi), z7/100/64 sekitar 11 KB (dua layer).\n2. Pasang go-pmtiles. `scripts/pasang-pmtiles.sh` mengunduh biner Linux x86_64 versi 1.31.2 ke `bin/` (folder ini di `.gitignore`). Di macOS atau Windows, unduh arsip yang sesuai dari halaman rilis dan taruh biner di `bin/pmtiles`.\n\n```bash\nnpm run pasang:pmtiles\n```\n\n3. Buat `src/pmtiles-node.mjs`, `scripts/buat-tile.mjs`, dan `scripts/ukur-tile.mjs` dari bagian Bahan (folder `src`). Lalu bangun dua arsip: yang tergeneralisasi dan yang memakai data asli (untuk perbandingan):\n\n```bash\nnpm run tile\nnpm run tile -- --mentah\nls -l out/*.pmtiles\n```\n\n   `npm run tile` memakan sekitar 20 detik dan menulis `1379 tile -> out/tematik.pmtiles`. Karena `node:sqlite` masih bertanda eksperimental di sebagian versi Node, kamu mungkin melihat peringatan `ExperimentalWarning`; itu wajar.\n4. Periksa arsipnya dengan alat resmi. Tiga perintah ini wajib kamu kenal:\n\n```bash\nbin/pmtiles show out/tematik.pmtiles\nbin/pmtiles verify out/tematik.pmtiles\nbin/pmtiles extract out/tematik.pmtiles out/sub.pmtiles --bbox=110,-9,120,-3\nbin/pmtiles show out/sub.pmtiles | grep -E \"addressed|bounds\"\nbin/pmtiles tile out/tematik.pmtiles 5 24 16 | wc -c\n```\n\n   - `show` menampilkan `tile type: mvt`, `min zoom: 0`, `max zoom: 9`, `addressed tiles count: 1379`, `internal compression: gzip`.\n   - `verify` menutup dengan `Completed verify in ...`; jika arsip rusak ia gagal.\n   - `extract` memotong arsip menurut kotak (bbox) tanpa membangun ulang: hasilnya sekitar 200 tile dan 410 KB. Di server nyata, `extract` bisa membaca arsip besar **dari URL** hanya dengan permintaan Range, jadi kamu bisa memotong wilayah dari arsip puluhan GB tanpa mengunduhnya.\n   - `tile` mencetak isi satu tile (sekitar 3.562 byte untuk z5/24/16, sudah dibuka dari gzip).\n5. Ukur arsipnya:\n\n```bash\nnpm run ukur -- out/tematik.pmtiles\nnpm run ukur -- out/mentah.pmtiles\n```\n\n   Tabel per zoom mencetak jumlah tile, total KB, dan tile terbesar. Bagian bawahnya: `out/tematik.pmtiles: 2007 KB di disk ... terbesar 12.4 KB di z4/13/8`, sedangkan versi mentah sekitar 2.410 KB dengan tile terbesar 19,4 KB.\n\n![Grafik batang ukuran total tile per zoom, data asli dibanding tergeneralisasi](/studio/pipeline-peta-tematik-nasional/ukuran-per-zoom.svg)\n\n6. Commit dengan pesan `Tambah tile dan PMTiles`.\n\n## Membaca fungsinya\n\n- **Tiga layer dalam satu loop** dari daftar `(tabel, zmin, zmaks)`. Layer di luar rentang zoom dilewati, jadi tile z3 tidak memuat kecamatan.\n- **Dua kotak**: `kotak` (EPSG:3857) untuk `ST_AsMVTGeom`, dan `cari` (EPSG:4326, ditambah margin 64/4096) untuk filter `&&` supaya **indeks GiST** terpakai. `ST_Transform` pada geometri sebanyak tabel akan menghancurkan performa; mentransformasi satu kotak murah.\n- **`ST_AsMVTGeom(..., 4096, 64, true)`**: ekstensi 4096, buffer 64 satuan (supaya garis dan isian tidak terpotong tepat di tepi tile), dan klip aktif.\n- **`ST_AsMVT(t, nama, 4096, 'geom', 'id')`**: argumen kelima menjadikan kolom `id` sebagai *feature id* MVT, bukan atribut biasa.\n- **Hasil digabung dengan `||`**: beberapa layer MVT boleh disambung langsung sebagai byte.\n- **`query_params json`**: Martin meneruskan query string (`?mentah=1`) ke argumen keempat. Skrip memakainya untuk membangun versi data asli.\n\n## Membaca `buat-tile.mjs`\n\n- Rentang tile dihitung dari batas data (`ST_Extent`), sehingga laut yang kosong tidak ditanyai. Tile yang menghasilkan 0 byte tidak disimpan.\n- **MBTiles memakai baris TMS**: `tile_row = 2^z - 1 - y`. Lupa membalik y adalah kesalahan paling umum; hasilnya peta yang terbalik atau kosong.\n- **Isi tile di-gzip** sendiri, dan metadata `json` memuat `vector_layers`. Tanpa `vector_layers`, banyak alat tidak mengenali nama layer.\n\n## Kalau gagal\n\n- `bin/pmtiles: not found`: `npm run pasang:pmtiles` belum dijalankan, atau kamu di OS lain.\n- `Cannot find module 'node:sqlite'`: Node lebih lama dari 22.5.\n- `function tile_tematik(...) does not exist`: `04-tile.sql` belum dijalankan, atau dijalankan di database lain.\n",
+      "materials": [
+        {
+          "id": "m-ptn-tile-sql",
+          "kind": "kode",
+          "name": "sql/04-tile.sql",
+          "lang": "sql",
+          "content": "-- Satu fungsi, satu tile. Dipakai dua pihak: skrip buat-tile.mjs (pra-generate ke PMTiles) dan Martin (on-demand).\n-- Layer per zoom: provinsi z0-5, kabupaten z4-8, kecamatan z7 ke atas. Rentang yang tumpang tindih\n-- dipakai peta untuk memudarkan layer (crossfade).\n-- Parameter query_params (JSON): {\"mentah\":\"1\"} memakai geometri asli tanpa generalisasi, untuk perbandingan ukuran.\nCREATE OR REPLACE FUNCTION tile_tematik(z integer, x integer, y integer, query_params json DEFAULT '{}')\nRETURNS bytea\nLANGUAGE plpgsql STABLE PARALLEL SAFE AS $$\nDECLARE\n  mentah boolean := coalesce(query_params ->> 'mentah', '0') = '1';\n  kotak  geometry := ST_TileEnvelope(z, x, y);                                    -- 3857, untuk ST_AsMVTGeom\n  cari   geometry := ST_Transform(ST_TileEnvelope(z, x, y, margin => 64.0 / 4096), 4326); -- 4326 + margin, untuk indeks\n  lapis  record;\n  satu   bytea;\n  hasil  bytea := ''::bytea;\nBEGIN\n  FOR lapis IN\n    SELECT * FROM (VALUES ('provinsi', 0, 5), ('kabupaten', 4, 8), ('kecamatan', 7, 24)) AS v(tabel, zmin, zmaks)\n    WHERE z BETWEEN zmin AND zmaks\n  LOOP\n    EXECUTE format($q$\n      SELECT ST_AsMVT(t, %1$L, 4096, 'geom', 'id') FROM (\n        SELECT id, kode, nama, induk, penduduk, kepadatan,\n               ST_AsMVTGeom(ST_Transform(%2$I, 3857), $1, 4096, 64, true) AS geom\n        FROM %1$I WHERE %2$I && $2\n      ) t WHERE geom IS NOT NULL\n    $q$, lapis.tabel, CASE WHEN mentah THEN 'geom' ELSE 'geom_g' END)\n    INTO satu USING kotak, cari;\n    hasil := hasil || coalesce(satu, ''::bytea);\n  END LOOP;\n  RETURN hasil;\nEND\n$$;\n"
+        },
+        {
+          "id": "m-ptn-pasang-pmtiles",
+          "kind": "kode",
+          "name": "scripts/pasang-pmtiles.sh",
+          "lang": "bash",
+          "content": "#!/bin/sh\n# Mengunduh go-pmtiles ke bin/pmtiles (Linux x86_64). Di macOS/Windows unduh arsip yang cocok dari halaman rilis.\nset -e\nVERSI=1.31.2\nmkdir -p bin\ncurl -fsSL \"https://github.com/protomaps/go-pmtiles/releases/download/v${VERSI}/go-pmtiles_${VERSI}_Linux_x86_64.tar.gz\" | tar -xz -C bin pmtiles\nbin/pmtiles version\n"
+        },
+        {
+          "id": "m-ptn-pmtiles-node",
+          "kind": "kode",
+          "name": "src/pmtiles-node.mjs",
+          "lang": "javascript",
+          "content": "// Pembaca PMTiles untuk Node: Source membaca rentang byte dari berkas lokal, persis seperti browser meminta Range lewat HTTP.\nimport { open } from \"node:fs/promises\";\nimport { gunzipSync } from \"node:zlib\";\nimport { PMTiles } from \"pmtiles\";\nimport { VectorTile } from \"@mapbox/vector-tile\";\nimport { PbfReader } from \"pbf\";\n\nclass BerkasSumber {\n  constructor(path) { this.path = path; }\n  getKey() { return this.path; }\n  async getBytes(offset, length) {\n    const fh = await open(this.path);\n    try {\n      const buf = Buffer.alloc(length);\n      await fh.read(buf, 0, length, offset);\n      return { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + length) };\n    } finally { await fh.close(); }\n  }\n}\n\nexport const bukaPmtiles = (path) => new PMTiles(new BerkasSumber(path));\n\n// Isi satu tile sebagai Buffer MVT (sudah dibuka dari gzip), atau null kalau tile tidak ada.\nexport async function bacaTile(pm, z, x, y) {\n  const r = await pm.getZxy(z, x, y);\n  if (!r) return null;\n  const buf = Buffer.from(r.data);\n  return buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf; // jaga-jaga bila belum terbuka\n}\n\nexport const dekode = (mvt) => new VectorTile(new PbfReader(mvt));\n\n// Semua koordinat tile (z, x, y) yang berisi data, dihitung dari batas di header.\nexport function* semuaTile(header, z) {\n  const n = 2 ** z;\n  const lonKeX = (lon) => Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));\n  const latKeY = (lat) => Math.min(n - 1, Math.max(0, Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * n)));\n  for (let x = lonKeX(header.minLon); x <= lonKeX(header.maxLon); x++)\n    for (let y = latKeY(header.maxLat); y <= latKeY(header.minLat); y++) yield [z, x, y];\n}\n"
+        },
+        {
+          "id": "m-ptn-buat-tile",
+          "kind": "kode",
+          "name": "scripts/buat-tile.mjs",
+          "lang": "javascript",
+          "content": "// Pra-generate semua tile dari fungsi tile_tematik() ke MBTiles, lalu ubah ke PMTiles dengan go-pmtiles.\n//   npm run tile                       -> out/tematik.pmtiles (geometri tergeneralisasi)\n//   npm run tile -- --mentah           -> out/mentah.pmtiles  (geometri asli, untuk perbandingan ukuran)\nimport { execFileSync } from \"node:child_process\";\nimport { mkdirSync, rmSync } from \"node:fs\";\nimport { gzipSync } from \"node:zlib\";\nimport { DatabaseSync } from \"node:sqlite\";\nimport pg from \"pg\";\n\nconst MAKS_Z = 9;\nconst mentah = process.argv.includes(\"--mentah\");\nconst nama = mentah ? \"mentah\" : \"tematik\";\nconst mbtiles = `out/${nama}.mbtiles`, pmtiles = `out/${nama}.pmtiles`;\nconst params = JSON.stringify(mentah ? { mentah: \"1\" } : {});\n\nconst lonKeX = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);\nconst latKeY = (lat, z) => Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z);\n\nconst klien = new pg.Client({ connectionString: process.env.DATABASE_URL });\nawait klien.connect();\nconst { rows: [b] } = await klien.query(\"SELECT ST_XMin(e) AS w, ST_YMin(e) AS s, ST_XMax(e) AS e, ST_YMax(e) AS n FROM (SELECT ST_Extent(geom) AS e FROM provinsi) q\");\n\nmkdirSync(\"out\", { recursive: true });\nrmSync(mbtiles, { force: true });\nconst db = new DatabaseSync(mbtiles);\ndb.exec(`CREATE TABLE metadata (name TEXT, value TEXT);\n         CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB);\n         CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);`);\nconst taruh = db.prepare(\"INSERT INTO tiles VALUES (?, ?, ?, ?)\");\n\nlet jumlah = 0;\ndb.exec(\"BEGIN\");\nfor (let z = 0; z <= MAKS_Z; z++) {\n  const [x0, x1, y0, y1] = [lonKeX(b.w, z), lonKeX(b.e, z), latKeY(b.n, z), latKeY(b.s, z)];\n  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {\n    const { rows: [{ t }] } = await klien.query(\"SELECT tile_tematik($1, $2, $3, $4::json) AS t\", [z, x, y, params]);\n    if (!t || t.length === 0) continue; // tile laut: kosong, tidak disimpan\n    taruh.run(z, x, 2 ** z - 1 - y, gzipSync(t)); // MBTiles memakai baris TMS (y terbalik); isi tile dikompres gzip\n    jumlah++;\n  }\n  console.log(`z${z}: sampai sekarang ${jumlah} tile`);\n}\ndb.exec(\"COMMIT\");\n\nconst lapisan = [[\"provinsi\", 0, 5], [\"kabupaten\", 4, 8], [\"kecamatan\", 7, MAKS_Z]].map(([id, minzoom, maxzoom]) => ({\n  id, minzoom, maxzoom,\n  fields: { nama: \"String\", induk: \"String\", kode: \"String\", penduduk: \"Number\", kepadatan: \"Number\" },\n}));\nconst meta = {\n  name: \"Peta tematik kepadatan penduduk (fiktif)\", format: \"pbf\", type: \"overlay\", version: \"1\",\n  description: \"Data fiktif. Dibuat dari PostGIS ST_AsMVT.\", minzoom: \"0\", maxzoom: String(MAKS_Z),\n  bounds: [b.w, b.s, b.e, b.n].map((v) => v.toFixed(4)).join(\",\"),\n  center: `${((b.w + b.e) / 2).toFixed(4)},${((b.s + b.n) / 2).toFixed(4)},4`,\n  json: JSON.stringify({ vector_layers: lapisan }), // tanpa ini, pengguna PMTiles tidak tahu nama layer\n};\nconst isi = db.prepare(\"INSERT INTO metadata VALUES (?, ?)\");\nfor (const [k, v] of Object.entries(meta)) isi.run(k, v);\ndb.close();\nawait klien.end();\n\nrmSync(pmtiles, { force: true });\nexecFileSync(\"bin/pmtiles\", [\"convert\", mbtiles, pmtiles], { stdio: \"inherit\" });\nconsole.log(`${jumlah} tile -> ${pmtiles}`);\n"
+        },
+        {
+          "id": "m-ptn-ukur-tile",
+          "kind": "kode",
+          "name": "scripts/ukur-tile.mjs",
+          "lang": "javascript",
+          "content": "// Mengukur arsip PMTiles: jumlah tile, total ukuran, dan tile terbesar per zoom.   npm run ukur -- out/tematik.pmtiles\nimport { gzipSync } from \"node:zlib\";\nimport { statSync } from \"node:fs\";\nimport { bukaPmtiles, bacaTile, semuaTile } from \"../src/pmtiles-node.mjs\";\n\nconst berkas = process.argv[2] ?? \"out/tematik.pmtiles\";\nconst pm = bukaPmtiles(berkas);\nconst h = await pm.getHeader();\nconst baris = [];\nlet total = 0, terbesar = { byte: 0 };\nfor (let z = h.minZoom; z <= h.maxZoom; z++) {\n  let n = 0, jumlah = 0, maks = 0;\n  for (const [zz, x, y] of semuaTile(h, z)) {\n    const mvt = await bacaTile(pm, zz, x, y);\n    if (!mvt) continue;\n    const byte = gzipSync(mvt).length; // ukuran yang dikirim lewat jaringan\n    n++; jumlah += byte; maks = Math.max(maks, byte);\n    if (byte > terbesar.byte) terbesar = { byte, z: zz, x, y };\n  }\n  total += jumlah;\n  baris.push({ zoom: z, tile: n, total_kb: +(jumlah / 1024).toFixed(1), terbesar_kb: +(maks / 1024).toFixed(1), rata_kb: n ? +(jumlah / n / 1024).toFixed(1) : 0 });\n}\nconsole.table(baris);\nconsole.log(`${berkas}: ${(statSync(berkas).size / 1024).toFixed(0)} KB di disk; jumlah isi tile ${(total / 1024).toFixed(0)} KB; terbesar ${(terbesar.byte / 1024).toFixed(1)} KB di z${terbesar.z}/${terbesar.x}/${terbesar.y}`);\n"
+        },
+        {
+          "id": "m-ptn-mbtiles-spec",
+          "kind": "tautan",
+          "name": "Spesifikasi MBTiles",
+          "url": "https://github.com/mapbox/mbtiles-spec/blob/master/1.3/spec.md"
+        },
+        {
+          "id": "m-ptn-pmtiles-spec",
+          "kind": "tautan",
+          "name": "Spesifikasi PMTiles v3",
+          "url": "https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-tile-fungsi",
+          "text": "tile_tematik menghasilkan tile berbeda untuk z3, z7, dan z9; z3 hanya berisi provinsi."
+        },
+        {
+          "id": "ptn-tile-pmtiles",
+          "text": "npm run tile menghasilkan out/tematik.pmtiles (1379 tile) dan out/mentah.pmtiles."
+        },
+        {
+          "id": "ptn-tile-cli",
+          "text": "pmtiles show, verify, extract, dan tile sudah kujalankan dan hasilnya kupahami."
+        },
+        {
+          "id": "ptn-tile-ukur",
+          "text": "npm run ukur mencetak tabel per zoom; versi tergeneralisasi lebih kecil dari yang mentah."
+        },
+        {
+          "id": "ptn-tile-tms",
+          "text": "Aku bisa menjelaskan mengapa MBTiles memakai tile_row yang dibalik."
+        },
+        {
+          "id": "ptn-tile-commit",
+          "text": "Fungsi tile dan skrip sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "martin-tippecanoe-dan-compose",
+      "title": "Martin sebagai tile server, Tippecanoe sebagai jalur kedua",
+      "est_minutes": 90,
+      "body": "## Dua jalur lain dari sumber yang sama\n\nKamu sudah punya PMTiles dari PostGIS. Sekarang dua hal lagi, dan keduanya memperkuat pemahamanmu tentang yang pertama:\n\n1. **Martin** melayani fungsi `tile_tematik` yang sama secara **on-demand**.\n2. **Tippecanoe** membangun PMTiles dari GeoJSON, tanpa PostGIS di tengah.\n\nCompose-nya bertambah menjadi tiga layanan: `db` (384 MB), `martin` (128 MB), dan `web` (Caddy, 64 MB, baru dinyalakan di langkah peta, setelah folder `web/` ada).\n\n## Bagian A: Martin\n\n1. Buat `config/martin.yaml`, `Caddyfile`, dan **ganti** `compose.yaml` dengan versi lengkap dari bagian Bahan (folder `config`).\n2. Nyalakan hanya `db` dan `martin`:\n\n```bash\ndocker compose up -d db martin\ndocker compose logs martin | tail -5\n```\n\n   Log memuat `Published source ... tile_tematik` dengan tanda tangan `public.tile_tematik(integer, integer, integer, json) -> bytea`. Kalau Martin melaporkan **tidak ada sumber**, fungsinya belum dibuat: jalankan `npm run sql -- sql/04-tile.sql` lalu `docker compose restart martin`. Martin hanya menemukan fungsi saat **mulai**.\n3. Periksa dari luar:\n\n```bash\ncurl -s localhost:3000/catalog\ncurl -s localhost:3000/tile_tematik\ncurl -s -D- -o /tmp/t.pbf -H \"Accept-Encoding: gzip\" localhost:3000/tile_tematik/7/100/64 | head -8\nls -l /tmp/t.pbf\n```\n\n   - `catalog` memuat sumber `tile_tematik`.\n   - TileJSON berisi `\"tiles\":[\".../martin/tile_tematik/{z}/{x}/{y}\"]` (awalan `/martin` datang dari `base_path`), `maxzoom` 9, dan `bounds`.\n   - Header tile: `Cache-Control: public, max-age=300`, `Content-Encoding: gzip`, dan `Etag: \"...\"`. Ukuran tile z7/100/64 sekitar 8 KB terkompres.\n4. ETag dan 304:\n\n```bash\nET=$(curl -sI localhost:3000/tile_tematik/5/24/16 | grep -i '^etag' | cut -d' ' -f2 | tr -d '\\r')\ncurl -s -o /dev/null -w '%{http_code}\\n' -H \"If-None-Match: $ET\" localhost:3000/tile_tematik/5/24/16\n```\n\n   Jawabannya `304`: browser yang sudah punya tile itu tidak mengunduhnya lagi.\n5. Parameter query diteruskan ke fungsi:\n\n```bash\ncurl -s -H \"Accept-Encoding: identity\" \"localhost:3000/tile_tematik/4/13/8\" | wc -c\ncurl -s -H \"Accept-Encoding: identity\" \"localhost:3000/tile_tematik/4/13/8?mentah=1\" | wc -c\n```\n\n   Yang kedua lebih besar: geometri asli, tanpa generalisasi.\n\n### Membaca konfigurasi\n\n- **`auto_publish: false`** dan daftar `functions`: hanya sumber yang kamu tulis yang dilayani. Penemuan otomatis menerbitkan setiap tabel dan fungsi di database, tidak cocok untuk server publik.\n- **`cache_control`** mengatur header untuk tile dari fungsi. Tanpa nilai ini Martin tidak mengirim `max-age` untuk tile PostgreSQL. 300 detik berarti perubahan data terlihat paling lambat lima menit.\n- **`cache.size_mb`** adalah cache tile di memori Martin. Permintaan kedua untuk tile yang sama tidak menyentuh database.\n- **`base_path: /martin`** hanya mengubah alamat di TileJSON, karena Caddy meneruskan `/martin/*` dengan awalan dibuang.\n- Kata sandi tidak ditulis di berkas: `${MARTIN_DB}` diisi dari variabel lingkungan yang disusun Compose. (Variabel bernama `DATABASE_URL` masih dibaca Martin tetapi sudah usang dan memunculkan peringatan.)\n\n## Bagian B: Tippecanoe\n\nTippecanoe tidak punya image resmi dan tidak ada di paket Alpine stabil, jadi kita bangun dari kode sumber rilis. **Waspadai memori.** Kompilasi C++ bisa menelan ratusan MB per berkas. `Dockerfile.tippecanoe` memakai `make -j1` (satu kompiler sekaligus) dan hanya membangun target `install`, melewati berkas uji internal yang paling rakus (itu yang dimatikan OOM-killer saat dicoba dengan `make` biasa).\n\n1. Cek memori: `free -m`. Butuh kira-kira 800 MB tersedia. Kalau kurang, **lewati bagian B**; proyek tetap lengkap tanpanya.\n2. Buat `Dockerfile.tippecanoe` dan `scripts/ekspor-geojson.mjs`. Ekspor GeoJSON Lines dari tabel bersih (geometri **asli**; biarkan Tippecanoe yang menyederhanakan):\n\n```bash\nnpm run ekspor\n```\n\n3. Bangun image dengan builder klasik, karena hanya ia yang menerima batas memori (BuildKit mengabaikannya). Sekitar 10 menit; Docker mencetak peringatan bahwa builder klasik usang, abaikan:\n\n```bash\nDOCKER_BUILDKIT=0 docker build --memory=1g --memory-swap=1g -f Dockerfile.tippecanoe -t tematik-tippecanoe .\n```\n\n4. Jalankan dengan batas memori juga:\n\n```bash\ndocker run --rm --memory=512m --user \"$(id -u):$(id -g)\" -v \"$PWD/out:/data\" tematik-tippecanoe \\\n  -o /data/tippecanoe.pmtiles --force -Z0 -z9 \\\n  --detect-shared-borders --no-feature-limit --no-tile-size-limit --use-attribute-for-id=id \\\n  -L provinsi:/data/provinsi.geojsonl -L kabupaten:/data/kabupaten.geojsonl -L kecamatan:/data/kecamatan.geojsonl\nbin/pmtiles verify out/tippecanoe.pmtiles\nbin/pmtiles show out/tippecanoe.pmtiles | head -12\nnpm run ukur -- out/tippecanoe.pmtiles\n```\n\n   - `--detect-shared-borders` adalah padanan `ST_CoverageSimplify`: batas bersama disederhanakan identik di kedua poligon.\n   - `--no-feature-limit --no-tile-size-limit`: pada choropleth, membuang fitur demi ukuran tile berarti membuang wilayah dari peta. Kita mengatur ukuran lewat generalisasi dan anggaran, bukan dengan membiarkan alat memotong diam-diam.\n   - `-L nama:berkas` memberi tiap berkas nama layernya. Rentang zoom tiap layer **tidak** diatur di sini: `ekspor-geojson.mjs` menulisnya ke setiap fitur lewat kunci `\"tippecanoe\": {\"minzoom\": ..., \"maxzoom\": ...}`, itulah cara Tippecanoe mengenal zoom per fitur. (Percobaan pertama yang menaruh `minzoom` di JSON `-L` diam-diam diabaikan: kecamatan muncul di semua zoom dan tile z3 membengkak jadi 157 KB. Tes isi tile menangkapnya.)\n   - `--use-attribute-for-id=id` memindahkan atribut `id` menjadi feature id.\n5. Bandingkan hasilnya dengan jalur PostGIS. Pada data ini: sekitar 1.385 tile (PostGIS 1.379), arsip sekitar 2,4 MB (PostGIS 2,0 MB), tile terbesar sekitar 16 KB. Kamu akan menjalankan tes yang sama terhadap kedua arsip di langkah uji.\n6. Commit dengan pesan `Tambah Martin, Compose, dan jalur Tippecanoe`.\n\n## Kalau gagal\n\n- `docker build` mati dengan `Killed signal terminated program cc1plus`: memori habis. Tutup aplikasi berat, naikkan `--memory` bila mesin punya, atau lewati bagian B.\n- Martin: `password authentication failed`: sandi di `.env` berubah setelah volume dibuat. Volume menyimpan sandi pertama; `docker compose down -v` lalu naik lagi (data diulang dari `muat` dan `olah`).\n- Martin menyala tetapi katalog kosong: lihat butir langkah A2.\n",
+      "materials": [
+        {
+          "id": "m-ptn-martin-yaml",
+          "kind": "kode",
+          "name": "config/martin.yaml",
+          "lang": "yaml",
+          "content": "# Martin 1.x: tile server yang membaca fungsi tile_tematik() dari PostGIS.\nlisten_addresses: 0.0.0.0:3000\nbase_path: /martin # awalan URL di TileJSON, karena Caddy meneruskan /martin/* ke Martin\nworker_processes: 2\n# Header yang dikirim Martin untuk tile dari fungsi PostgreSQL. Tile boleh dipakai ulang 5 menit oleh browser dan CDN.\ncache_control: public, max-age=300\ncache:\n  size_mb: 32 # cache tile di memori Martin\npostgres:\n  connection_string: ${MARTIN_DB}\n  pool_size: 4\n  auto_publish: false # hanya sumber yang ditulis di bawah ini yang dilayani\n  functions:\n    tile_tematik:\n      schema: public\n      function: tile_tematik\n      minzoom: 0\n      maxzoom: 9\n      bounds: [96.4, -9.9, 141.1, 4.6]\n"
+        },
+        {
+          "id": "m-ptn-caddyfile",
+          "kind": "kode",
+          "name": "Caddyfile",
+          "lang": "",
+          "content": "# SITE_ADDRESS: \":80\" di laptop (HTTP biasa), atau nama domain di server (HTTPS otomatis).\n{$SITE_ADDRESS:\":80\"} {\n\t# Tile dari Martin: Martin sendiri sudah mengatur Cache-Control dan ETag.\n\thandle_path /martin/* {\n\t\treverse_proxy martin:3000\n\t}\n\n\t# PMTiles: berkas statis. file_server sudah mendukung Range (206), ETag, dan 304.\n\t# Tidak diberi `encode`: isi tile sudah gzip, dan kompresi ulang merusak byte range.\n\thandle_path /tiles/* {\n\t\troot * /srv/tiles\n\t\theader Cache-Control \"public, max-age=3600, must-revalidate\"\n\t\theader Access-Control-Allow-Origin \"*\"\n\t\theader Access-Control-Expose-Headers \"ETag, Content-Range, Content-Length, Accept-Ranges\"\n\t\t@preflight method OPTIONS\n\t\thandle @preflight {\n\t\t\theader Access-Control-Allow-Methods \"GET, HEAD, OPTIONS\"\n\t\t\theader Access-Control-Allow-Headers \"Range, If-Match, If-None-Match\"\n\t\t\theader Access-Control-Max-Age \"86400\"\n\t\t\trespond 204\n\t\t}\n\t\tfile_server\n\t}\n\n\thandle {\n\t\troot * /srv/web\n\t\theader Cache-Control \"no-cache\"\n\t\tencode zstd gzip\n\t\tfile_server\n\t}\n}\n"
+        },
+        {
+          "id": "m-ptn-compose",
+          "kind": "kode",
+          "name": "compose.yaml",
+          "lang": "yaml",
+          "content": "name: tematik\n\nservices:\n  db:\n    image: postgis/postgis:18-3.7-alpine\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di berkas .env}\n      POSTGRES_DB: tematik\n    ports:\n      - \"127.0.0.1:5435:5432\"\n    volumes:\n      - pgdata:/var/lib/postgresql\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n    mem_limit: 384m\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -h 127.0.0.1 -U postgres -d tematik\"]\n      interval: 5s\n      timeout: 3s\n      retries: 12\n\n  martin:\n    image: ghcr.io/maplibre/martin:1.16.1\n    command: [\"--config\", \"/config/martin.yaml\"]\n    environment:\n      MARTIN_DB: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/tematik\n    ports:\n      - \"127.0.0.1:3000:3000\" # akses langsung untuk debug; pengguna lewat Caddy di /martin\n    volumes:\n      - ./config/martin.yaml:/config/martin.yaml:ro\n    depends_on:\n      db:\n        condition: service_healthy\n    mem_limit: 128m\n    restart: unless-stopped\n\n  web:\n    image: caddy:2.11-alpine\n    environment:\n      SITE_ADDRESS: ${SITE_ADDRESS:-:80}\n    ports:\n      - \"${WEB_HTTP:-127.0.0.1:8080}:80\"\n      - \"${WEB_HTTPS:-127.0.0.1:8443}:443\"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - ./web:/srv/web:ro\n      - ./out:/srv/tiles:ro\n      - caddy_data:/data\n    depends_on:\n      - martin\n    mem_limit: 64m\n    restart: unless-stopped\n\nvolumes:\n  pgdata:\n  caddy_data:\n"
+        },
+        {
+          "id": "m-ptn-dockerfile-tippecanoe",
+          "kind": "kode",
+          "name": "Dockerfile.tippecanoe",
+          "lang": "dockerfile",
+          "content": "# Tippecanoe tidak punya image resmi dan tidak ada di apk stabil, jadi dibangun dari kode sumber rilis.\n# make -j1 (satu kompiler sekaligus) menjaga puncak memori tetap rendah; build pertama sekitar 5-10 menit.\nFROM alpine:3.23 AS bangun\nARG TIPPECANOE_VERSI=2.79.0\nRUN apk add --no-cache g++ make bash curl tar sqlite-dev zlib-dev\nWORKDIR /src\nRUN curl -fsSL \"https://github.com/felt/tippecanoe/archive/refs/tags/${TIPPECANOE_VERSI}.tar.gz\" | tar -xz --strip-components=1\n# `make install` (bukan `make` saja) melewati target `unit`: berkas uji itu paling rakus memori dan sempat dimatikan OOM-killer.\nRUN make -j1 install PREFIX=/opt/tippecanoe\n\nFROM alpine:3.23\nRUN apk add --no-cache libstdc++ sqlite-libs zlib\nCOPY --from=bangun /opt/tippecanoe/bin/ /usr/local/bin/\nWORKDIR /data\nENTRYPOINT [\"tippecanoe\"]\n"
+        },
+        {
+          "id": "m-ptn-ekspor",
+          "kind": "kode",
+          "name": "scripts/ekspor-geojson.mjs",
+          "lang": "javascript",
+          "content": "// Mengekspor tabel bersih (geometri asli, belum digeneralisasi) ke GeoJSONSeq untuk Tippecanoe: out/provinsi.geojsonl, dst.\nimport { mkdirSync, createWriteStream } from \"node:fs\";\nimport pg from \"pg\";\n\nmkdirSync(\"out\", { recursive: true });\nconst klien = new pg.Client({ connectionString: process.env.DATABASE_URL });\nawait klien.connect();\n// Rentang zoom tiap layer ditulis ke tiap fitur (kunci \"tippecanoe\"): begitulah Tippecanoe mengenal minzoom/maxzoom per fitur.\nconst ZOOM = { provinsi: [0, 5], kabupaten: [4, 8], kecamatan: [7, 9] };\nfor (const tabel of Object.keys(ZOOM)) {\n  const { rows } = await klien.query(\n    `SELECT jsonb_build_object('type', 'Feature', 'id', id,\n              'tippecanoe', jsonb_build_object('minzoom', ${ZOOM[tabel][0]}, 'maxzoom', ${ZOOM[tabel][1]}),\n              'properties', jsonb_build_object('id', id, 'kode', kode, 'nama', nama, 'induk', induk, 'penduduk', penduduk, 'kepadatan', kepadatan),\n              'geometry', ST_AsGeoJSON(geom, 6)::jsonb) AS f FROM ${tabel}`,\n  );\n  const out = createWriteStream(`out/${tabel}.geojsonl`);\n  for (const { f } of rows) out.write(JSON.stringify(f) + \"\\n\");\n  out.end();\n  console.log(`${tabel}: ${rows.length} fitur -> out/${tabel}.geojsonl`);\n}\nawait klien.end();\n"
+        },
+        {
+          "id": "m-ptn-martin-config",
+          "kind": "tautan",
+          "name": "Martin: berkas konfigurasi",
+          "url": "https://maplibre.org/martin/config-file/"
+        },
+        {
+          "id": "m-ptn-tippecanoe-readme",
+          "kind": "tautan",
+          "name": "Tippecanoe: opsi lengkap",
+          "url": "https://github.com/felt/tippecanoe#options"
+        },
+        {
+          "id": "m-ptn-compose-docs",
+          "kind": "tautan",
+          "name": "Docker: referensi berkas Compose",
+          "url": "https://docs.docker.com/reference/compose-file/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-martin-sumber",
+          "text": "Log Martin menyebut sumber tile_tematik dan /catalog memuatnya."
+        },
+        {
+          "id": "ptn-martin-etag",
+          "text": "Tile dari Martin punya Etag dan menjawab 304 pada permintaan ulang."
+        },
+        {
+          "id": "ptn-martin-param",
+          "text": "?mentah=1 menghasilkan tile lebih besar dari tanpa parameter."
+        },
+        {
+          "id": "ptn-tippe-memori",
+          "text": "Aku memeriksa free -m sebelum membangun Tippecanoe, atau sengaja melewatinya."
+        },
+        {
+          "id": "ptn-tippe-hasil",
+          "text": "out/tippecanoe.pmtiles lolos pmtiles verify dan npm run ukur mencetak tabelnya (atau bagian B kulewati)."
+        },
+        {
+          "id": "ptn-tippe-commit",
+          "text": "Martin, Compose, dan Tippecanoe sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "peta-maplibre-choropleth",
+      "title": "Peta MapLibre: choropleth, legenda, hover, dan protokol pmtiles",
+      "est_minutes": 130,
+      "body": "## Dari tile ke peta\n\nPeta ini tidak memuat GeoJSON apa pun. MapLibre meminta tile; untuk PMTiles, pustaka `pmtiles` mengubah permintaan tile menjadi permintaan **Range** ke satu berkas.\n\nTujuh berkas, dibagi supaya mudah diuji:\n\n- `web/kelas.js`: kelas kepadatan dan warna, satu sumber untuk peta **dan** legenda.\n- `web/gaya.js`: style MapLibre sebagai data murni (tanpa DOM, jadi bisa diimpor dari tes).\n- `web/app.js`: peta, legenda, hover, popup.\n- `web/index.html`, `web/style.css`.\n- `scripts/salin-vendor.mjs`: menyalin MapLibre dan pmtiles dari `node_modules` ke `web/vendor`.\n- `src/server.mjs`: server statis kecil dengan Range, ETag, dan header cache.\n\n## Langkah-langkah\n\n1. Buat berkas dari bagian Bahan (folder `web`).\n2. Salin pustaka dan jalankan server pada port 8090:\n\n```bash\nnpm run vendor\nPORT=8090 npm start\n```\n\n   `npm start` mencetak `http://localhost:8090`. Buka di browser. Kamu melihat sembilan provinsi berwarna matcha. Zoom dengan scroll: provinsi memudar, kabupaten muncul sekitar zoom 5, kecamatan sekitar zoom 8. Panel kiri menulis zoom dan tingkat yang aktif.\n3. Coba tiga hal di peta: arahkan kursor (wilayah diberi garis oranye dan nama muncul di panel), klik (popup), dan ganti \"Kontinu (interpolate)\" (warna berubah tanpa tile baru; lihat tab Network).\n4. Lihat permintaannya di tab Network: setiap permintaan ke `tematik.pmtiles` punya header `Range` dan dijawab `206`. Buktikan dengan curl (di terminal lain):\n\n```bash\ncurl -sI localhost:8090/tiles/tematik.pmtiles\ncurl -s -D- -o /dev/null -r 0-16383 localhost:8090/tiles/tematik.pmtiles\nET=$(curl -sI localhost:8090/tiles/tematik.pmtiles | grep -i '^etag' | cut -d' ' -f2 | tr -d '\\r')\ncurl -s -o /dev/null -w '%{http_code}\\n' -H \"If-None-Match: $ET\" localhost:8090/tiles/tematik.pmtiles\n```\n\n   Respons pertama: `200`, `Accept-Ranges: bytes`, `ETag`, `Cache-Control: public, max-age=3600, must-revalidate`, `Content-Length: 2055045` (angka persisnya sedikit berbeda di datamu; hanya tidak boleh nol). Kedua: `206 Partial Content` dengan `Content-Range: bytes 0-16383/<total>`. Ketiga: `304`.\n\n![Peta provinsi dengan legenda enam kelas](/studio/pipeline-peta-tematik-nasional/peta-provinsi.webp)\n\n5. Coba sumber lain lewat alamat: `http://localhost:8090/?berkas=mentah` memakai arsip data asli. (`?sumber=martin` baru bekerja di langkah deploy, lewat Caddy.)\n6. Commit dengan pesan `Tambah peta MapLibre`.\n\n## Membaca peta\n\n- **Protokol `pmtiles://`**: `new pmtiles.Protocol()` lalu `maplibregl.addProtocol(\"pmtiles\", protokol.tile)`. Sumber peta memakai `url: \"pmtiles://<alamat berkas>\"`; pustaka membaca header dan direktori, lalu meminta byte tile yang tepat. `pmtiles.js` dimuat dengan tag `<script>` biasa karena build-nya global (`pmtiles`).\n- **Ekspresi warna**: `step` menghasilkan kelas tegas (choropleth klasik), `interpolate` mencampur warna antar kelas. Keduanya dibungkus `[\"case\", [\"has\", \"kepadatan\"], ..., abu-abu]`: wilayah tanpa data penduduk **tidak punya atribut** `kepadatan` di tile (MVT tidak menyimpan NULL), dan tanpa pembungkus `step` akan mewarnainya seperti kelas terendah. Itu kebohongan visual.\n- **Detail bergantung zoom**: tiap layer punya `minzoom`/`maxzoom` dan `fill-opacity` berbentuk `interpolate` terhadap `[\"zoom\"]`. Batas `[\"zoom\"]` hanya boleh menjadi masukan `interpolate`/`step` paling luar; itulah mengapa opasitas maksimum garis ditulis **di dalam** stop, bukan dikalikan di luar (MapLibre menolak style yang mengalikannya, dan peta tidak termuat sama sekali).\n- **Hover dengan feature-state**: `setFeatureState({source, sourceLayer, id}, {hover: true})` tidak menyentuh tile atau menggambar ulang gaya; layer `*-sorot` membaca `[\"feature-state\",\"hover\"]` untuk lebar garis. Ini jalan hanya karena fitur punya `id` bilangan bulat (itu sebabnya `ST_AsMVT` diberi `'id'`).\n- **Popup memakai `setDOMContent`** dan `textContent`, bukan `setHTML`. Nama wilayah datang dari data; HTML mentah dari data adalah celah XSS.\n- **`window.peta`** membuka objek peta untuk tes Playwright dan konsol.\n\n## Membaca server\n\n- **`206` dan `Content-Range`**: tanpa ini `pmtiles` tidak bisa bekerja; server yang mengabaikan Range mengirim seluruh 2 MB untuk setiap tile.\n- **ETag kuat dan 304**: ETag dari ukuran + waktu ubah. Pustaka PMTiles mengirim `If-Match` supaya arsip yang diganti di tengah jalan tidak dibaca sebagian-sebagian.\n- **`Cache-Control: public, max-age=3600, must-revalidate`** untuk `.pmtiles`, `no-cache` (selalu validasi) untuk halaman dan skrip.\n- **CORS memperbolehkan `Range`** dan memaparkan `Content-Range` dan `ETag`. Di satu origin tidak terasa, tetapi begitu PMTiles pindah ke domain lain (R2, CDN), tanpa ini peta kosong.\n- Penjaga `..%2F`: jalur dinormalisasi dan harus tetap di dalam folder; kalau tidak, 403.\n\n## Kalau gagal\n\n- Peta kosong dan konsol berisi `layers[...]: \"zoom\" expression may only be used as input...`: ekspresi `zoom` dibungkus operator lain. Lihat penjelasan di atas.\n- `ReferenceError: pmtiles is not defined`: `npm run vendor` belum dijalankan, atau urutan tag `<script>` terbalik.\n- Peta muncul tetapi tanpa warna: `out/tematik.pmtiles` belum ada. Jalankan `npm run tile`.\n",
+      "materials": [
+        {
+          "id": "m-ptn-kelas",
+          "kind": "kode",
+          "name": "web/kelas.js",
+          "lang": "javascript",
+          "content": "// Satu sumber kebenaran untuk kelas kepadatan (jiwa/km2): dipakai gaya peta DAN legenda.\nexport const KELAS = [\n  { min: 0, warna: \"#f4f8e8\", label: \"< 25\" },\n  { min: 25, warna: \"#dcebb0\", label: \"25 - 100\" },\n  { min: 100, warna: \"#b5d36f\", label: \"100 - 250\" },\n  { min: 250, warna: \"#6fa34a\", label: \"250 - 600\" },\n  { min: 600, warna: \"#2f6f4e\", label: \"600 - 1.500\" },\n  { min: 1500, warna: \"#12372a\", label: \">= 1.500\" },\n];\nexport const TANPA_DATA = \"#d9d9d9\";\n"
+        },
+        {
+          "id": "m-ptn-gaya",
+          "kind": "kode",
+          "name": "web/gaya.js",
+          "lang": "javascript",
+          "content": "// Gaya MapLibre untuk peta tematik. Murni data (tanpa DOM), jadi bisa diimpor dari tes Node juga.\nimport { KELAS, TANPA_DATA } from \"./kelas.js\";\n\nexport const SUMBER = \"tematik\";\nexport const LAYER_SUMBER = [\"provinsi\", \"kabupaten\", \"kecamatan\"]; // nama layer di dalam tile\n\n// Warna tiap wilayah. \"step\": kelas tegas (choropleth klasik). \"interpolate\": warna mengalir antar kelas.\nexport function ekspresiWarna(mode) {\n  const nilai = [\"get\", \"kepadatan\"];\n  const warna = mode === \"interpolate\"\n    ? [\"interpolate\", [\"linear\"], nilai, ...KELAS.flatMap((k) => [k.min, k.warna])]\n    : [\"step\", nilai, KELAS[0].warna, ...KELAS.slice(1).flatMap((k) => [k.min, k.warna])];\n  return [\"case\", [\"has\", \"kepadatan\"], warna, TANPA_DATA]; // wilayah tanpa data penduduk tidak punya atribut kepadatan\n}\n\n// zoom: [mulai-muncul, penuh, mulai-memudar, hilang]. Layer berdekatan saling memudar, bukan berganti mendadak.\n// (\"zoom\" hanya boleh jadi masukan ekspresi interpolate/step paling luar, jadi opasitas maksimum dikalikan di dalam stop.)\nconst pudar = ([a, b, c, d], maks = 1) => [\"interpolate\", [\"linear\"], [\"zoom\"], a, 0, b, maks, c, maks, d, 0];\nconst ZOOM = { provinsi: [-1, 0, 4, 5.5], kabupaten: [4, 5, 7, 8], kecamatan: [7, 8, 24, 25] };\nconst GARIS = { provinsi: [1.2, 2], kabupaten: [0.5, 1.2], kecamatan: [0.2, 0.8] }; // lebar garis di zoom 4 dan 9\nconst MINMAX = { provinsi: [0, 6], kabupaten: [4, 9], kecamatan: [7, 24] };\n\nexport function buatGaya({ sumber, mode = \"step\" }) {\n  const layers = [{ id: \"laut\", type: \"background\", paint: { \"background-color\": \"#e7eef2\" } }];\n  for (const lap of LAYER_SUMBER) {\n    layers.push({\n      id: `${lap}-isi`, type: \"fill\", source: SUMBER, \"source-layer\": lap, minzoom: MINMAX[lap][0], maxzoom: MINMAX[lap][1],\n      paint: { \"fill-color\": ekspresiWarna(mode), \"fill-opacity\": pudar(ZOOM[lap]), \"fill-antialias\": false },\n    });\n  }\n  for (const lap of LAYER_SUMBER) {\n    layers.push({\n      id: `${lap}-garis`, type: \"line\", source: SUMBER, \"source-layer\": lap, minzoom: MINMAX[lap][0], maxzoom: MINMAX[lap][1],\n      paint: {\n        \"line-color\": lap === \"provinsi\" ? \"#0f100d\" : \"#ffffff\",\n        \"line-opacity\": pudar(ZOOM[lap], lap === \"provinsi\" ? 0.55 : 0.8),\n        \"line-width\": [\"interpolate\", [\"linear\"], [\"zoom\"], 4, GARIS[lap][0], 9, GARIS[lap][1]],\n      },\n    });\n  }\n  for (const lap of LAYER_SUMBER) { // garis tebal untuk wilayah yang sedang disorot (feature-state \"hover\")\n    layers.push({\n      id: `${lap}-sorot`, type: \"line\", source: SUMBER, \"source-layer\": lap, minzoom: MINMAX[lap][0], maxzoom: MINMAX[lap][1],\n      paint: { \"line-color\": \"#e8590c\", \"line-width\": [\"case\", [\"boolean\", [\"feature-state\", \"hover\"], false], 3, 0] },\n    });\n  }\n  return { version: 8, name: \"Peta tematik\", sources: { [SUMBER]: sumber }, layers };\n}\n"
+        },
+        {
+          "id": "m-ptn-app",
+          "kind": "kode",
+          "name": "web/app.js",
+          "lang": "javascript",
+          "content": "import * as maplibregl from \"/vendor/maplibre-gl/maplibre-gl.mjs\";\nimport { KELAS, TANPA_DATA } from \"./kelas.js\";\nimport { buatGaya, LAYER_SUMBER, SUMBER } from \"./gaya.js\";\n\n// ?sumber=pmtiles (bawaan) | martin ; ?berkas=tematik | mentah | tippecanoe (nama berkas di /tiles/)\nconst q = new URLSearchParams(location.search);\nconst asal = q.get(\"sumber\") ?? \"pmtiles\";\nconst berkas = q.get(\"berkas\") ?? \"tematik\";\n\n// Protokol pmtiles://: MapLibre meminta tile, pustaka PMTiles menerjemahkannya jadi permintaan HTTP Range ke satu berkas.\nconst protokol = new pmtiles.Protocol();\nmaplibregl.addProtocol(\"pmtiles\", protokol.tile);\n\nconst sumber = asal === \"martin\"\n  ? { type: \"vector\", url: `${location.origin}/martin/tile_tematik` } // TileJSON dari Martin: berisi alamat tile, zoom, dan batas\n  : { type: \"vector\", url: `pmtiles://${location.origin}/tiles/${berkas}.pmtiles` };\n\nconst peta = new maplibregl.Map({\n  container: \"peta\", style: buatGaya({ sumber, mode: \"step\" }), minZoom: 2, maxZoom: 12,\n  bounds: [[96.4, -9.9], [141.1, 4.6]], fitBoundsOptions: { padding: { top: 20, right: 20, bottom: 20, left: 290 } }, // sisakan tempat untuk panel\n  attributionControl: false, fadeDuration: 0,\n});\npeta.addControl(new maplibregl.NavigationControl({ showCompass: false }), \"top-right\");\nwindow.peta = peta; // untuk tes dan penjelajahan lewat konsol\n\n// Legenda dibangun dari KELAS yang sama dengan gaya peta\nconst ul = document.getElementById(\"legenda\");\nfor (const k of [...KELAS, { warna: TANPA_DATA, label: \"tanpa data\" }]) {\n  const li = document.createElement(\"li\");\n  const kotak = document.createElement(\"i\");\n  kotak.style.background = k.warna;\n  li.append(kotak, k.label);\n  ul.append(li);\n}\n\n// Ganti mode warna tanpa memuat ulang tile: hanya properti paint yang berubah.\ndocument.getElementById(\"mode\").addEventListener(\"change\", (e) => {\n  const gaya = buatGaya({ sumber, mode: e.target.value });\n  for (const l of gaya.layers) if (l.id.endsWith(\"-isi\")) peta.setPaintProperty(l.id, \"fill-color\", l.paint[\"fill-color\"]);\n});\n\n// Layer yang sedang tampak = layer dengan opasitas > 0 pada zoom sekarang\nconst aktif = () => {\n  const z = peta.getZoom();\n  return z < 5 ? \"provinsi\" : z < 7.5 ? \"kabupaten\" : \"kecamatan\";\n};\nwindow.lapisanAktif = aktif;\nconst status = document.getElementById(\"status\");\nconst tulisStatus = () => { status.textContent = `zoom ${peta.getZoom().toFixed(1)} · tingkat ${aktif()} · sumber ${asal === \"martin\" ? \"Martin\" : berkas + \".pmtiles\"}`; };\npeta.on(\"zoom\", tulisStatus);\npeta.on(\"load\", tulisStatus);\n\n// Hover: feature-state, tanpa memuat ulang tile atau menggambar ulang gaya.\nlet disorot = null;\nconst IDS = LAYER_SUMBER.map((l) => `${l}-isi`);\nconst sorotEl = document.getElementById(\"sorot\");\nconst lepas = () => { if (disorot) peta.setFeatureState(disorot, { hover: false }); disorot = null; };\npeta.on(\"mousemove\", IDS, (e) => {\n  const f = e.features?.find((x) => x.layer[\"source-layer\"] === aktif());\n  if (!f) return lepas();\n  peta.getCanvas().style.cursor = \"pointer\";\n  if (disorot?.id === f.id && disorot.sourceLayer === f.sourceLayer) return;\n  lepas();\n  disorot = { source: SUMBER, sourceLayer: f.sourceLayer, id: f.id };\n  peta.setFeatureState(disorot, { hover: true });\n  sorotEl.textContent = `${f.properties.nama}: ${f.properties.kepadatan != null ? Math.round(f.properties.kepadatan).toLocaleString(\"id-ID\") + \" jiwa/km²\" : \"tanpa data\"}`;\n});\npeta.on(\"mouseleave\", () => { lepas(); peta.getCanvas().style.cursor = \"\"; });\n\n// Klik: popup disusun dengan DOM + textContent (bukan HTML mentah), jadi nama dari data tidak bisa menyisipkan markup.\npeta.on(\"click\", IDS, (e) => {\n  const f = e.features?.find((x) => x.layer[\"source-layer\"] === aktif());\n  if (!f) return;\n  const p = f.properties, angka = (n) => (n == null ? \"tanpa data\" : Number(n).toLocaleString(\"id-ID\", { maximumFractionDigits: 0 }));\n  const isi = document.createElement(\"div\");\n  const h = document.createElement(\"h2\"); h.textContent = p.nama;\n  const dl = document.createElement(\"dl\");\n  for (const [k, v] of [[\"Induk\", p.induk ?? \"-\"], [\"Penduduk\", angka(p.penduduk)], [\"Kepadatan\", `${angka(p.kepadatan)} /km²`]]) {\n    const dt = document.createElement(\"dt\"), dd = document.createElement(\"dd\");\n    dt.textContent = k; dd.textContent = v; dl.append(dt, dd);\n  }\n  isi.append(h, dl);\n  new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setDOMContent(isi).addTo(peta);\n});\n"
+        },
+        {
+          "id": "m-ptn-index",
+          "kind": "kode",
+          "name": "web/index.html",
+          "lang": "html",
+          "content": "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Kepadatan Penduduk Nusantara Raya (fiktif)</title>\n  <link rel=\"icon\" href=\"data:,\">\n  <link rel=\"stylesheet\" href=\"/vendor/maplibre-gl/maplibre-gl.css\">\n  <link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n  <div id=\"peta\" aria-label=\"Peta kepadatan penduduk\"></div>\n  <aside id=\"panel\">\n    <h1>Kepadatan penduduk</h1>\n    <p class=\"kecil\">Data fiktif, jiwa per km&sup2;. Zoom untuk membuka kabupaten lalu kecamatan.</p>\n    <fieldset id=\"mode\">\n      <legend>Warna</legend>\n      <label><input type=\"radio\" name=\"mode\" value=\"step\" checked> Kelas (step)</label>\n      <label><input type=\"radio\" name=\"mode\" value=\"interpolate\"> Kontinu (interpolate)</label>\n    </fieldset>\n    <ul id=\"legenda\" aria-label=\"Legenda\"></ul>\n    <p id=\"status\" class=\"kecil\" aria-live=\"polite\"></p>\n    <p id=\"sorot\" class=\"kecil\">Arahkan kursor ke wilayah.</p>\n  </aside>\n  <script src=\"/vendor/pmtiles/pmtiles.js\"></script>\n  <script type=\"module\" src=\"/app.js\"></script>\n</body>\n</html>\n"
+        },
+        {
+          "id": "m-ptn-style",
+          "kind": "kode",
+          "name": "web/style.css",
+          "lang": "css",
+          "content": ":root { --tinta: #0f100d; --matcha: #b5d36f; --kertas: #fbfbf7; font-family: system-ui, sans-serif; }\n* { box-sizing: border-box; }\nhtml, body { height: 100%; margin: 0; color: var(--tinta); }\n#peta { position: absolute; inset: 0; }\n#panel { position: absolute; top: 12px; left: 12px; width: 250px; padding: 14px 16px; background: var(--kertas); border: 2px solid var(--tinta); border-radius: 14px; box-shadow: 4px 4px 0 var(--tinta); }\nh1 { margin: 0 0 4px; font-size: 1.1rem; }\n.kecil { margin: 0 0 10px; font-size: 0.8rem; color: #4a4d44; }\nfieldset { margin: 0 0 10px; padding: 6px 8px; border: 1px solid #c9ccc0; border-radius: 8px; font-size: 0.85rem; }\nfieldset label { display: block; padding: 2px 0; }\n#legenda { margin: 0 0 10px; padding: 0; list-style: none; font-size: 0.85rem; }\n#legenda li { display: flex; align-items: center; gap: 8px; padding: 1px 0; }\n#legenda i { width: 22px; height: 12px; border: 1px solid rgba(0, 0, 0, 0.25); }\n#sorot { min-height: 2.4em; color: var(--tinta); }\n.maplibregl-popup-content { font: 0.85rem system-ui, sans-serif; }\n.maplibregl-popup-content h2 { margin: 0 0 4px; font-size: 0.95rem; }\n.maplibregl-popup-content dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 0; }\n.maplibregl-popup-content dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }\n@media (max-width: 600px) { #panel { width: auto; right: 12px; } }\n"
+        },
+        {
+          "id": "m-ptn-vendor",
+          "kind": "kode",
+          "name": "scripts/salin-vendor.mjs",
+          "lang": "javascript",
+          "content": "// Menyalin MapLibre GL JS dan PMTiles dari node_modules ke web/vendor, supaya halaman tidak bergantung pada CDN.\nimport { cpSync, mkdirSync, rmSync } from \"node:fs\";\n\nrmSync(\"web/vendor\", { recursive: true, force: true });\nmkdirSync(\"web/vendor/maplibre-gl\", { recursive: true });\nmkdirSync(\"web/vendor/pmtiles\", { recursive: true });\nfor (const f of [\"maplibre-gl.css\", \"maplibre-gl.mjs\", \"maplibre-gl-shared.mjs\", \"maplibre-gl-worker.mjs\"])\n  cpSync(`node_modules/maplibre-gl/dist/${f}`, `web/vendor/maplibre-gl/${f}`);\ncpSync(\"node_modules/pmtiles/dist/pmtiles.js\", \"web/vendor/pmtiles/pmtiles.js\");\nconsole.log(\"web/vendor siap\");\n"
+        },
+        {
+          "id": "m-ptn-server",
+          "kind": "kode",
+          "name": "src/server.mjs",
+          "lang": "javascript",
+          "content": "// Server statis kecil untuk pengembangan dan tes: web/ di \"/\", out/ di \"/tiles/\".\n// Yang penting untuk PMTiles: dukungan Range (206), ETag + 304, Cache-Control, dan CORS yang memperbolehkan header Range.\nimport { createServer } from \"node:http\";\nimport { createReadStream } from \"node:fs\";\nimport { stat } from \"node:fs/promises\";\nimport { extname, join, normalize, sep } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst akar = join(fileURLToPath(import.meta.url), \"..\", \"..\");\nconst JENIS = { \".html\": \"text/html; charset=utf-8\", \".js\": \"text/javascript; charset=utf-8\", \".mjs\": \"text/javascript; charset=utf-8\", \".css\": \"text/css; charset=utf-8\", \".json\": \"application/json\", \".pmtiles\": \"application/octet-stream\", \".svg\": \"image/svg+xml\" };\n\n// Berkas .pmtiles tidak berubah isinya selama namanya sama -> boleh di-cache lama, tapi tetap divalidasi dengan ETag.\nconst cacheControl = (path) => (path.endsWith(\".pmtiles\") ? \"public, max-age=3600, must-revalidate\" : \"no-cache\");\n\nexport function buatServer({ web = join(akar, \"web\"), tiles = join(akar, \"out\") } = {}) {\n  return createServer(async (req, res) => {\n    try {\n      const url = new URL(req.url, \"http://localhost\");\n      const dariTiles = url.pathname.startsWith(\"/tiles/\");\n      const dasar = dariTiles ? tiles : web;\n      const rel = decodeURIComponent(dariTiles ? url.pathname.slice(7) : url.pathname);\n      let path = normalize(join(dasar, rel));\n      if (path !== dasar && !path.startsWith(dasar + sep)) return kirim(res, 403, \"dilarang\"); // cegah ../\n      let st = await stat(path).catch(() => null);\n      if (st?.isDirectory()) { path = join(path, \"index.html\"); st = await stat(path).catch(() => null); }\n      if (!st) return kirim(res, 404, \"tidak ada\");\n\n      const etag = `\"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}\"`;\n      const h = { \"Content-Type\": JENIS[extname(path)] ?? \"application/octet-stream\", \"Accept-Ranges\": \"bytes\", ETag: etag, \"Cache-Control\": cacheControl(path) };\n      if (dariTiles) Object.assign(h, { \"Access-Control-Allow-Origin\": \"*\", \"Access-Control-Allow-Headers\": \"Range, If-Match, If-None-Match\", \"Access-Control-Expose-Headers\": \"ETag, Content-Range, Content-Length, Accept-Ranges\", \"Access-Control-Max-Age\": \"86400\" });\n      if (req.method === \"OPTIONS\") { res.writeHead(204, h).end(); return; }\n      if (req.headers[\"if-none-match\"] === etag) { res.writeHead(304, h).end(); return; }\n\n      const m = /^bytes=(\\d*)-(\\d*)$/.exec(req.headers.range ?? \"\");\n      if (m && (m[1] || m[2])) {\n        const awal = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2]));\n        const akhir = m[1] && m[2] ? Math.min(Number(m[2]), st.size - 1) : st.size - 1;\n        if (awal > akhir || awal >= st.size) { res.writeHead(416, { ...h, \"Content-Range\": `bytes */${st.size}` }).end(); return; }\n        res.writeHead(206, { ...h, \"Content-Range\": `bytes ${awal}-${akhir}/${st.size}`, \"Content-Length\": akhir - awal + 1 });\n        if (req.method === \"HEAD\") return void res.end();\n        return void createReadStream(path, { start: awal, end: akhir }).pipe(res);\n      }\n      res.writeHead(200, { ...h, \"Content-Length\": st.size });\n      if (req.method === \"HEAD\") return void res.end();\n      createReadStream(path).pipe(res);\n    } catch (e) {\n      kirim(res, 500, String(e));\n    }\n  });\n}\n\nfunction kirim(res, kode, teks) {\n  res.writeHead(kode, { \"Content-Type\": \"text/plain; charset=utf-8\" }).end(teks);\n}\n\nif (process.argv[1] === fileURLToPath(import.meta.url)) {\n  const port = Number(process.env.PORT ?? 8090);\n  buatServer().listen(port, \"127.0.0.1\", () => console.log(`http://localhost:${port}`));\n}\n"
+        },
+        {
+          "id": "m-ptn-ml-expr",
+          "kind": "tautan",
+          "name": "MapLibre Style Spec: expressions",
+          "url": "https://maplibre.org/maplibre-style-spec/expressions/"
+        },
+        {
+          "id": "m-ptn-ml-featurestate",
+          "kind": "tautan",
+          "name": "MapLibre: setFeatureState",
+          "url": "https://maplibre.org/maplibre-gl-js/docs/API/classes/Map/#setfeaturestate"
+        },
+        {
+          "id": "m-ptn-mdn-range",
+          "kind": "tautan",
+          "name": "MDN: HTTP range requests",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Range_requests"
+        },
+        {
+          "id": "m-ptn-mdn-etag",
+          "kind": "tautan",
+          "name": "MDN: ETag",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-peta-tampil",
+          "text": "Peta menampilkan provinsi, lalu kabupaten, lalu kecamatan saat zoom mendekat."
+        },
+        {
+          "id": "ptn-peta-hover",
+          "text": "Hover menyorot wilayah dengan garis oranye dan popup muncul saat klik."
+        },
+        {
+          "id": "ptn-peta-range",
+          "text": "curl -r mengembalikan 206 dengan Content-Range, dan If-None-Match mengembalikan 304."
+        },
+        {
+          "id": "ptn-peta-nodata",
+          "text": "Wilayah tanpa data berwarna abu-abu, dan aku bisa menjelaskan mengapa perlu pembungkus case."
+        },
+        {
+          "id": "ptn-peta-xss",
+          "text": "Aku bisa menjelaskan mengapa popup memakai textContent, bukan HTML mentah."
+        },
+        {
+          "id": "ptn-peta-commit",
+          "text": "Peta dan server sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tes-tile-ukuran-dan-cache",
+      "title": "Tes otomatis: isi tile, anggaran ukuran, dan header cache",
+      "est_minutes": 90,
+      "body": "## Membuktikan, bukan percaya\n\nTiga kelompok tes dengan `node:test` (bawaan Node, tanpa framework):\n\n| Berkas | Memeriksa | Butuh |\n|---|---|---|\n| `test/tile.test.js` | isi tile di-decode: layer, jumlah fitur, tipe geometri, id, atribut, anggaran ukuran | hanya `out/tematik.pmtiles` |\n| `test/server.test.js` | `206`/`416`, ETag dan `304`, `Cache-Control`, CORS preflight, penjaga `..` | hanya berkas yang sama |\n| `test/martin.test.js` | tile Martin = tile PMTiles, ETag/304, `?mentah=1` | `docker compose up` |\n\n## Langkah-langkah\n\n1. Buat tiga berkas tes dari bagian Bahan (folder `test`).\n2. Jalankan tes yang tidak butuh Docker, lalu yang butuh Martin:\n\n```bash\nnpm test\nnpm run test:martin\n```\n\n   Hasil: `npm test` meloloskan 11 tes (5 isi tile, 6 header HTTP) dalam sekitar 5 detik. `test:martin` meloloskan 4 tes; pastikan `docker compose up -d db martin` menyala dan lihat catatan di bawah tentang alamatnya.\n3. **Uji tesnya sendiri.** Tes yang tidak pernah gagal belum terbukti. Lakukan tiga sabotase kecil, satu per satu, dan kembalikan:\n   - Di `test/tile.test.js` ubah `ANGGARAN_BYTE` menjadi `1024`. Tes anggaran harus gagal dan menyebut tile terbesar.\n   - Di `sql/04-tile.sql` ubah rentang `('kecamatan', 7, 24)` menjadi `('kecamatan', 3, 24)`, jalankan ulang SQL dan `npm run tile`. Tes \"zoom 3: sembilan provinsi\" harus gagal (kecamatan ikut muncul). Kembalikan dan bangun ulang.\n   - Di `src/server.mjs` hapus `Accept-Ranges`. Tes Range harus gagal.\n4. Ukur ulang dan catat angkanya di README nanti: `npm run ukur -- out/tematik.pmtiles` dan `npm run ukur -- out/mentah.pmtiles`.\n5. Jika kamu membangun jalur Tippecanoe, jalankan tes isi tile yang sama padanya:\n\n```bash\nPMTILES=out/tippecanoe.pmtiles npm test\n```\n\n   Perbedaan hasilnya adalah temuan, bukan kegagalan: catat di `docs/keputusan.md` apa yang berbeda (jumlah fitur di zoom rendah, atribut, ukuran).\n6. Commit dengan pesan `Tambah tes tile, cache, dan Martin`.\n\n## Membaca tesnya\n\n- **Decode, bukan sekadar \"file ada\".** `@mapbox/vector-tile` membuka setiap tile dan tes memeriksa `type === 3` (poligon), id bulat, dan atribut yang diperbolehkan. Tile rusak atau atribut yang bocor (misalnya kolom `geom_g`) langsung ketahuan.\n- **Jumlah unik, bukan jumlah mentah.** Satu kecamatan bisa muncul di beberapa tile (karena buffer), jadi tes menghitung **id unik** per layer di satu zoom: 9, 99, 2.394.\n- **Anggaran dihitung sesudah gzip**, karena itu yang melewati jaringan. Tes menghitung ulang `gzipSync(mvt)`.\n- **Tes Martin membandingkan id fitur per layer** dengan PMTiles di tiga tile. Dua jalur yang berbeda hasil berarti fungsi atau generalisasinya tidak sinkron.\n- **`?mentah=1` harus lebih besar.** Ini bukti bahwa generalisasi memang bekerja di jalur Martin juga.\n- Tes Martin **dilewati** (`skip`) bila Martin tidak menyala, supaya `npm test` biasa tidak bergantung Docker.\n\n## Catatan Martin\n\nTes Martin memakai `MARTIN_URL=http://localhost:8080/martin` (lewat Caddy, setelah langkah deploy) secara bawaan. Sebelum Caddy menyala, arahkan ke Martin langsung; Martin melayani sumbernya di akar port 3000:\n\n```bash\nMARTIN_URL=http://localhost:3000 npm run test:martin\n```\n\n## Kalau gagal\n\n- `tile.test.js` gagal di `kecamatan: ... fitur`: jumlah fitur dalam satu tile melewati 1.500. Naikkan generalisasi atau kurangi layer di zoom itu.\n- Jumlah kabupaten bukan 99: data digenerasi ulang dengan skrip yang berbeda; angka di `HARAPAN` harus diperbarui.\n- `Cannot read ... getZxy`: `out/tematik.pmtiles` belum ada.\n",
+      "materials": [
+        {
+          "id": "m-ptn-test-tile",
+          "kind": "kode",
+          "name": "test/tile.test.js",
+          "lang": "javascript",
+          "content": "// Tes isi tile: arsip PMTiles dibongkar dan setiap tile di-decode dengan @mapbox/vector-tile.\n// Memakai out/tematik.pmtiles; ganti dengan PMTILES=out/tippecanoe.pmtiles npm test untuk menguji jalur Tippecanoe.\nimport { test, before } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { gzipSync } from \"node:zlib\";\nimport { bukaPmtiles, bacaTile, dekode, semuaTile } from \"../src/pmtiles-node.mjs\";\n\nconst BERKAS = process.env.PMTILES ?? \"out/tematik.pmtiles\";\nconst ANGGARAN_BYTE = 64 * 1024; // anggaran: tiap tile maksimal 64 KB setelah gzip\nconst ANGGARAN_FITUR = 1500; // dan maksimal 1.500 fitur per layer per tile\nconst HARAPAN = { provinsi: 9, kabupaten: 99, kecamatan: 2394 };\nconst ATRIBUT = [\"induk\", \"kepadatan\", \"kode\", \"nama\", \"penduduk\"];\n\nlet pm, h;\nbefore(async () => { pm = bukaPmtiles(BERKAS); h = await pm.getHeader(); });\n\n// Kumpulkan id unik per layer di satu zoom, sambil memeriksa setiap tile.\nasync function sapu(z) {\n  const id = { provinsi: new Set(), kabupaten: new Set(), kecamatan: new Set() };\n  let terbesar = 0;\n  for (const [zz, x, y] of semuaTile(h, z)) {\n    const mvt = await bacaTile(pm, zz, x, y);\n    if (!mvt) continue;\n    terbesar = Math.max(terbesar, gzipSync(mvt).length);\n    const vt = dekode(mvt);\n    for (const [nama, layer] of Object.entries(vt.layers)) {\n      assert.ok(nama in id, `layer tak dikenal: ${nama}`);\n      assert.ok(layer.length <= ANGGARAN_FITUR, `${zz}/${x}/${y} ${nama}: ${layer.length} fitur`);\n      for (let i = 0; i < layer.length; i++) {\n        const f = layer.feature(i);\n        assert.equal(f.type, 3, \"semua fitur harus poligon\");\n        assert.ok(Number.isInteger(f.id), \"fitur harus punya id bilangan bulat (untuk feature-state)\");\n        for (const k of Object.keys(f.properties)) assert.ok(ATRIBUT.includes(k), `atribut tak diharapkan: ${k}`);\n        id[nama].add(f.id);\n      }\n    }\n  }\n  return { id, terbesar };\n}\n\ntest(\"header: tipe MVT, gzip, zoom 0-9, metadata menyebut tiga layer\", async () => {\n  assert.equal(h.tileType, 1); // 1 = MVT\n  assert.equal(h.tileCompression, 2); // 2 = gzip\n  assert.equal(h.minZoom, 0);\n  assert.equal(h.maxZoom, 9);\n  const meta = await pm.getMetadata();\n  assert.deepEqual(meta.vector_layers.map((l) => l.id).sort(), [\"kabupaten\", \"kecamatan\", \"provinsi\"]);\n});\n\ntest(\"zoom 3: sembilan provinsi, tidak ada layer lain\", async () => {\n  const { id } = await sapu(3);\n  assert.equal(id.provinsi.size, HARAPAN.provinsi);\n  assert.equal(id.kabupaten.size + id.kecamatan.size, 0);\n});\n\ntest(\"zoom 6: seratus kabupaten kurang satu, semuanya terwakili\", async () => {\n  const { id } = await sapu(6);\n  assert.equal(id.kabupaten.size, HARAPAN.kabupaten);\n  assert.equal(id.kecamatan.size, 0);\n});\n\ntest(\"zoom 9: semua kecamatan ada di tile, dan tak ada tile di atas anggaran ukuran\", async () => {\n  const { id, terbesar } = await sapu(9);\n  assert.equal(id.kecamatan.size, HARAPAN.kecamatan);\n  assert.ok(terbesar <= ANGGARAN_BYTE, `tile terbesar ${terbesar} byte`);\n});\n\ntest(\"anggaran ukuran berlaku di semua zoom\", async () => {\n  for (let z = 0; z <= h.maxZoom; z++) {\n    const { terbesar } = await sapu(z);\n    assert.ok(terbesar <= ANGGARAN_BYTE, `z${z}: tile terbesar ${terbesar} byte`);\n  }\n});\n"
+        },
+        {
+          "id": "m-ptn-test-server",
+          "kind": "kode",
+          "name": "test/server.test.js",
+          "lang": "javascript",
+          "content": "// Tes perilaku HTTP untuk PMTiles: Range, ETag/304, Cache-Control, CORS. Memakai server kecil di src/server.mjs.\nimport { test, before, after } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { statSync } from \"node:fs\";\nimport { buatServer } from \"../src/server.mjs\";\n\nconst BERKAS = \"out/tematik.pmtiles\";\nlet server, url;\nbefore(async () => {\n  server = buatServer().listen(0, \"127.0.0.1\");\n  await new Promise((r) => server.once(\"listening\", r));\n  url = `http://127.0.0.1:${server.address().port}/tiles/tematik.pmtiles`;\n});\nafter(() => server.close());\n\ntest(\"Range: 16 KB pertama dijawab 206 dengan Content-Range yang benar\", async () => {\n  const r = await fetch(url, { headers: { Range: \"bytes=0-16383\" } });\n  const ukuran = statSync(BERKAS).size;\n  assert.equal(r.status, 206);\n  assert.equal(r.headers.get(\"content-range\"), `bytes 0-16383/${ukuran}`);\n  const isi = Buffer.from(await r.arrayBuffer());\n  assert.equal(isi.length, 16384);\n  assert.equal(isi.subarray(0, 7).toString(), \"PMTiles\"); // 7 byte pertama arsip PMTiles\n});\n\ntest(\"Range di luar berkas dijawab 416, tanpa Range dijawab 200 penuh\", async () => {\n  assert.equal((await fetch(url, { headers: { Range: \"bytes=99999999-\" } })).status, 416);\n  const r = await fetch(url);\n  assert.equal(r.status, 200);\n  assert.equal(r.headers.get(\"accept-ranges\"), \"bytes\");\n});\n\ntest(\"ETag dan If-None-Match: permintaan ulang dijawab 304 tanpa isi\", async () => {\n  const pertama = await fetch(url, { method: \"HEAD\" });\n  const etag = pertama.headers.get(\"etag\");\n  assert.ok(etag);\n  const kedua = await fetch(url, { headers: { \"If-None-Match\": etag } });\n  assert.equal(kedua.status, 304);\n  assert.equal((await kedua.arrayBuffer()).byteLength, 0);\n});\n\ntest(\"Cache-Control boleh disimpan lama tapi wajib divalidasi, halaman web tidak di-cache mentah\", async () => {\n  assert.match((await fetch(url, { method: \"HEAD\" })).headers.get(\"cache-control\"), /max-age=3600.*must-revalidate/);\n  const halaman = await fetch(url.replace(\"/tiles/tematik.pmtiles\", \"/\"));\n  assert.equal(halaman.headers.get(\"cache-control\"), \"no-cache\");\n});\n\ntest(\"CORS: preflight mengizinkan header Range dan memaparkan Content-Range\", async () => {\n  const r = await fetch(url, { method: \"OPTIONS\", headers: { Origin: \"https://contoh.id\", \"Access-Control-Request-Method\": \"GET\", \"Access-Control-Request-Headers\": \"range\" } });\n  assert.equal(r.status, 204);\n  assert.equal(r.headers.get(\"access-control-allow-origin\"), \"*\");\n  assert.match(r.headers.get(\"access-control-allow-headers\"), /range/i);\n  assert.match(r.headers.get(\"access-control-expose-headers\"), /content-range/i);\n});\n\ntest(\"path traversal ditolak\", async () => {\n  const r = await fetch(url.replace(\"/tiles/tematik.pmtiles\", \"/tiles/..%2Fpackage.json\"));\n  assert.equal(r.status, 403);\n});\n"
+        },
+        {
+          "id": "m-ptn-test-martin",
+          "kind": "kode",
+          "name": "test/martin.test.js",
+          "lang": "javascript",
+          "content": "// Membandingkan tile dari Martin (on-demand) dengan tile di PMTiles (pra-generate). Butuh `docker compose up -d`.\n// Dilewati bila Martin tidak menyala:  MARTIN_URL=http://localhost:8080/martin npm run test:martin\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { gunzipSync } from \"node:zlib\";\nimport { bukaPmtiles, bacaTile, dekode } from \"../src/pmtiles-node.mjs\";\n\nconst MARTIN = process.env.MARTIN_URL ?? \"http://localhost:8080/martin\";\nconst hidup = await fetch(`${MARTIN}/catalog`).then((r) => r.ok, () => false);\n\ntest(\"sumber tile_tematik ada di katalog Martin dengan TileJSON yang benar\", { skip: !hidup && \"Martin tidak menyala\" }, async () => {\n  const katalog = await (await fetch(`${MARTIN}/catalog`)).json();\n  assert.ok(\"tile_tematik\" in katalog.tiles);\n  const tj = await (await fetch(`${MARTIN}/tile_tematik`)).json();\n  assert.equal(tj.maxzoom, 9);\n  assert.ok(tj.tiles[0].includes(\"/martin/tile_tematik/{z}/{x}/{y}\"), `alamat tile: ${tj.tiles[0]}`); // awalan dari base_path\n});\n\ntest(\"tile Martin dan tile PMTiles memuat fitur yang sama\", { skip: !hidup && \"Martin tidak menyala\" }, async () => {\n  const pm = bukaPmtiles(\"out/tematik.pmtiles\");\n  for (const [z, x, y] of [[3, 6, 4], [6, 51, 33], [8, 202, 130]]) {\n    const dariPm = await bacaTile(pm, z, x, y);\n    const r = await fetch(`${MARTIN}/tile_tematik/${z}/${x}/${y}`, { headers: { \"Accept-Encoding\": \"identity\" } });\n    if (!dariPm) { assert.ok(r.status === 204 || (await r.arrayBuffer()).byteLength === 0, `z${z}/${x}/${y} harus kosong`); continue; }\n    assert.equal(r.status, 200);\n    const dariMartin = Buffer.from(await r.arrayBuffer());\n    const ringkas = (mvt) => Object.entries(dekode(mvt).layers).map(([n, l]) => `${n}:${Array.from({ length: l.length }, (_, i) => l.feature(i).id).sort().join(\",\")}`).sort();\n    assert.deepEqual(ringkas(dariMartin), ringkas(dariPm), `fitur z${z}/${x}/${y}`);\n  }\n});\n\ntest(\"Martin mengirim ETag dan menjawab 304; header cache sesuai konfigurasi\", { skip: !hidup && \"Martin tidak menyala\" }, async () => {\n  const u = `${MARTIN}/tile_tematik/5/24/16`;\n  const a = await fetch(u);\n  assert.equal(a.headers.get(\"cache-control\"), \"public, max-age=300\");\n  const etag = a.headers.get(\"etag\");\n  assert.ok(etag);\n  assert.equal((await fetch(u, { headers: { \"If-None-Match\": etag } })).status, 304);\n});\n\ntest(\"parameter ?mentah=1 memakai geometri asli (tile lebih besar)\", { skip: !hidup && \"Martin tidak menyala\" }, async () => {\n  const ukuran = async (q) => (await (await fetch(`${MARTIN}/tile_tematik/4/13/8${q}`, { headers: { \"Accept-Encoding\": \"identity\" } })).arrayBuffer()).byteLength;\n  assert.ok((await ukuran(\"?mentah=1\")) > (await ukuran(\"\")));\n});\n"
+        },
+        {
+          "id": "m-ptn-node-test",
+          "kind": "tautan",
+          "name": "Node.js: test runner",
+          "url": "https://nodejs.org/api/test.html"
+        },
+        {
+          "id": "m-ptn-vt-lib",
+          "kind": "tautan",
+          "name": "@mapbox/vector-tile",
+          "url": "https://github.com/mapbox/vector-tile-js"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-tes-lolos",
+          "text": "npm test dan npm run test:martin lolos."
+        },
+        {
+          "id": "ptn-tes-sabotase",
+          "text": "Tiga sabotase membuat tes yang tepat gagal, lalu kukembalikan."
+        },
+        {
+          "id": "ptn-tes-ukuran",
+          "text": "Angka ukuran (tile terbesar, total arsip, sebelum dan sesudah generalisasi) kucatat."
+        },
+        {
+          "id": "ptn-tes-unik",
+          "text": "Aku bisa menjelaskan mengapa tes menghitung id unik, bukan jumlah fitur mentah."
+        },
+        {
+          "id": "ptn-tes-commit",
+          "text": "Tes sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tes-peta-dengan-playwright",
+      "title": "Tes peta di Chrome headless dengan tile lokal",
+      "est_minutes": 80,
+      "body": "## Menguji peta tanpa jaringan luar\n\nTes ini menjalankan server kecil dari langkah sebelumnya, membuka halaman di Chrome headless, dan memeriksa perilaku peta lewat objek `window.peta`. Tidak ada permintaan yang boleh keluar dari `localhost`: setiap URL asing dicegat dan dicatat, dan tes terakhir mengharuskannya kosong.\n\n## Langkah-langkah\n\n1. Buat `test/peta.test.js` dari bagian Bahan.\n2. Jalankan dengan Chrome yang sudah terpasang (jangan unduh browser lagi). Lokasi bervariasi: `/usr/bin/google-chrome` di Linux, atau jalankan `npx playwright install chromium` dan kosongkan `CHROME_PATH`.\n\n```bash\nCHROME_PATH=/usr/bin/google-chrome npm run test:peta\n```\n\n   Hasil: lima tes lolos, sekitar 10 detik. Peta di Chrome headless memakai WebGL lewat SwiftShader (`--use-angle=swiftshader`), jadi tidak perlu GPU.\n3. Jalankan juga terhadap tumpukan Docker (Caddy + Martin) setelah langkah deploy:\n\n```bash\nBASE_URL=http://localhost:8080 SUMBER=pmtiles CHROME_PATH=/usr/bin/google-chrome npm run test:peta\nBASE_URL=http://localhost:8080 SUMBER=martin  CHROME_PATH=/usr/bin/google-chrome npm run test:peta\n```\n\n   Dengan `SUMBER=martin` tes yang sama memeriksa tile dari Martin; hanya asersi header `Range` yang dilewati.\n4. **Sabotase:** di `web/gaya.js` ubah `fill-opacity` kecamatan supaya selalu 0 (atau hapus layer `kecamatan-isi`). Tes \"zoom dekat\" harus gagal. Lalu kembalikan.\n5. Commit dengan pesan `Tambah tes peta`.\n\n## Membaca tesnya\n\n- **Satu Chrome, dibuka sekali** di `before` dan ditutup di `after`. Satu halaman dipakai untuk semua tes; tiap tes memanggil `lompat(center, zoom)` lalu menunggu `areTilesLoaded()`. Peta WebGL itu berat; membuka satu per tes membuat suite lambat dan rakus memori.\n- **Klik dan hover pada koordinat peta**, dihitung ulang dengan `peta.project(...)`, bukan piksel tetap: tes tetap benar bila ukuran viewport berubah. Tes mencari titik di sisi kanan panel supaya tidak mengenai panel.\n- **Detail bergantung zoom** diperiksa dengan `queryRenderedFeatures({layers:[...]})`: di z3,6 layer kecamatan **nol**, di z8,6 lebih dari lima.\n- **Feature-state** dibaca balik dengan `getFeatureState`. Bila id fitur tidak bulat, tes ini yang pertama gagal.\n- **Mode warna**: tes menggeser pilihan ke \"interpolate\" dan memastikan jumlah permintaan tile tidak bertambah. Itu bukti bahwa perubahan style hanya mengubah paint, tidak mengunduh ulang tile.\n- **Header `Range`** pada setiap permintaan ke `.pmtiles`: permintaan tanpa Range berarti seluruh arsip terunduh.\n- **`page.route(\"**/*\")`** meloloskan hanya `localhost`, `blob:`, dan `data:`. Kalau suatu hari kamu menambah peta dasar bertile, jangan mengakses server tile publik dari tes: cegat dan balas dengan gambar kecil buatan sendiri.\n\n## Kalau gagal\n\n- `browserType.launch: Executable doesn't exist`: `CHROME_PATH` salah. Cek `which google-chrome chromium`.\n- Seluruh tes `TimeoutError` di `before`: peta tidak pernah `loaded()`. Buka halaman manual dan lihat konsol; biasanya kesalahan ekspresi style (lihat langkah peta).\n- Tes hover gagal sesekali: pastikan `fadeDuration: 0` di `app.js` (animasi memudar membuat kueri fitur tidak stabil) dan jangan menghapus `await tunggu(...)` setelah `lompat`.\n- Mesin kekurangan memori: tutup Chrome lain; satu Chrome headless memakai sekitar 300 sampai 500 MB.\n",
+      "materials": [
+        {
+          "id": "m-ptn-test-peta",
+          "kind": "kode",
+          "name": "test/peta.test.js",
+          "lang": "javascript",
+          "content": "// Tes peta di Chrome headless dengan tile LOKAL. Butuh out/tematik.pmtiles (npm run tile) dan web/vendor (npm run vendor).\nimport { test, before, after } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { chromium } from \"playwright\";\nimport { buatServer } from \"../src/server.mjs\";\n\n// Bawaan: server kecil src/server.mjs + out/tematik.pmtiles.\n// Untuk menguji tumpukan Docker (Caddy + Martin): BASE_URL=http://localhost:8080 SUMBER=martin npm run test:peta\nconst SUMBER = process.env.SUMBER ?? \"pmtiles\";\nlet server, browser, page, base;\nconst asing = [], permintaanTile = [];\n\nbefore(async () => {\n  if (process.env.BASE_URL) base = process.env.BASE_URL;\n  else {\n    server = buatServer().listen(0, \"127.0.0.1\");\n    await new Promise((r) => server.once(\"listening\", r));\n    base = `http://localhost:${server.address().port}`;\n  }\n  browser = await chromium.launch({\n    executablePath: process.env.CHROME_PATH || undefined, // kosongkan jika memakai hasil `npx playwright install chromium`\n    args: [\"--use-angle=swiftshader\", \"--enable-unsafe-swiftshader\"], // WebGL tanpa GPU\n  });\n  page = await browser.newPage({ viewport: { width: 1200, height: 800 } });\n  await page.route(\"**/*\", (route) => { // tidak ada yang boleh keluar dari localhost\n    const url = route.request().url();\n    if (new URL(url).hostname === \"localhost\" || url.startsWith(\"blob:\") || url.startsWith(\"data:\")) return route.continue();\n    asing.push(url);\n    return route.abort();\n  });\n  page.on(\"request\", (r) => { if (/\\.pmtiles$|\\/martin\\/tile_tematik\\//.test(r.url())) permintaanTile.push(r.headers()); });\n  await page.goto(`${base}/?sumber=${SUMBER}`);\n  await page.waitForFunction(() => window.peta?.loaded());\n});\n\nafter(async () => { await browser?.close(); server?.close(); });\n\nconst tunggu = (kondisi, arg) => page.waitForFunction(kondisi, arg, { timeout: 15000 });\nconst lompat = async (center, zoom) => {\n  await page.evaluate(([c, z]) => window.peta.jumpTo({ center: c, zoom: z }), [center, zoom]);\n  await tunggu(() => window.peta.areTilesLoaded());\n};\nconst hitung = (layer) => page.evaluate((l) => window.peta.queryRenderedFeatures({ layers: [l] }).length, layer);\nconst tengah = async () => { // titik piksel di tengah kanvas, di luar panel\n  const k = await page.locator(\"#peta canvas\").boundingBox();\n  return { x: k.x + k.width * 0.62, y: k.y + k.height * 0.5 };\n};\n\ntest(\"zoom jauh: hanya provinsi yang digambar, legenda memuat 7 baris\", async () => {\n  await lompat([118.8, -2.6], 3.6);\n  assert.ok((await hitung(\"provinsi-isi\")) > 0);\n  assert.equal(await hitung(\"kecamatan-isi\"), 0);\n  assert.equal(await page.locator(\"#legenda li\").count(), 7);\n});\n\ntest(\"zoom dekat: kecamatan menggantikan provinsi (detail bergantung zoom)\", async () => {\n  await lompat([112.5, -7.5], 8.6);\n  assert.ok((await hitung(\"kecamatan-isi\")) > 5, \"kecamatan harus tampak\");\n  assert.equal(await page.evaluate(() => window.lapisanAktif()), \"kecamatan\");\n});\n\ntest(\"hover memasang feature-state, klik membuka popup berisi nama wilayah\", async () => {\n  await lompat([112.5, -7.5], 8.6);\n  const { x, y } = await tengah();\n  await page.mouse.move(x - 5, y - 5);\n  await page.mouse.move(x, y, { steps: 4 });\n  await tunggu(() => document.getElementById(\"sorot\").textContent.includes(\"jiwa/km²\") || document.getElementById(\"sorot\").textContent.includes(\"tanpa data\"));\n  const nama = await page.evaluate(() => document.getElementById(\"sorot\").textContent.split(\":\")[0]);\n  assert.match(nama, /^Kec\\. /);\n  const dihover = await page.evaluate(() => window.peta.queryRenderedFeatures({ layers: [\"kecamatan-isi\"] }).some((f) => window.peta.getFeatureState({ source: \"tematik\", sourceLayer: \"kecamatan\", id: f.id }).hover === true));\n  assert.ok(dihover, \"satu kecamatan harus berstatus hover\");\n  await page.mouse.click(x, y);\n  await page.locator(\".maplibregl-popup h2\").waitFor();\n  assert.equal(await page.locator(\".maplibregl-popup h2\").textContent(), nama);\n});\n\ntest(\"mode interpolate mengganti ekspresi warna tanpa meminta tile baru\", async () => {\n  await lompat([112.5, -7.5], 8.6);\n  const sebelum = permintaanTile.length;\n  const awal = await page.evaluate(() => window.peta.getPaintProperty(\"kecamatan-isi\", \"fill-color\")[2][0]);\n  assert.equal(awal, \"step\");\n  await page.check('input[value=\"interpolate\"]');\n  const kini = await page.evaluate(() => window.peta.getPaintProperty(\"kecamatan-isi\", \"fill-color\")[2][0]);\n  assert.equal(kini, \"interpolate\");\n  await page.waitForTimeout(300);\n  assert.equal(permintaanTile.length, sebelum);\n});\n\ntest(\"tile diminta dari sumber lokal; PMTiles hanya lewat Range; nol permintaan keluar localhost\", async () => {\n  assert.ok(permintaanTile.length > 0);\n  if (SUMBER === \"pmtiles\") assert.ok(permintaanTile.every((h) => h.range), \"setiap permintaan ke .pmtiles harus membawa header Range\");\n  assert.deepEqual(asing, [], `permintaan keluar localhost: ${asing.join(\", \")}`);\n});\n"
+        },
+        {
+          "id": "m-ptn-playwright-route",
+          "kind": "tautan",
+          "name": "Playwright: mencegat permintaan jaringan",
+          "url": "https://playwright.dev/docs/network"
+        },
+        {
+          "id": "m-ptn-playwright-launch",
+          "kind": "tautan",
+          "name": "Playwright: opsi peluncuran browser",
+          "url": "https://playwright.dev/docs/api/class-browsertype#browser-type-launch"
+        },
+        {
+          "id": "m-ptn-ml-querying",
+          "kind": "tautan",
+          "name": "MapLibre: queryRenderedFeatures",
+          "url": "https://maplibre.org/maplibre-gl-js/docs/API/classes/Map/#queryrenderedfeatures"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-pw-lolos",
+          "text": "npm run test:peta lolos (lima tes) dengan Chrome yang sudah terpasang."
+        },
+        {
+          "id": "ptn-pw-nol",
+          "text": "Tes terakhir memastikan tidak ada permintaan keluar localhost dan semua permintaan PMTiles memakai Range."
+        },
+        {
+          "id": "ptn-pw-sabotase",
+          "text": "Sabotase pada layer kecamatan membuat tes zoom dekat gagal."
+        },
+        {
+          "id": "ptn-pw-koordinat",
+          "text": "Aku bisa menjelaskan mengapa klik memakai koordinat peta, bukan piksel tetap."
+        },
+        {
+          "id": "ptn-pw-commit",
+          "text": "Tes peta sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "deploy-compose-caddy-dan-r2",
+      "title": "Deploy: Docker Compose dengan Caddy, dan PMTiles statis di R2",
+      "est_minutes": 80,
+      "body": "## Dua cara deploy\n\n![Browser meminta potongan byte dari PMTiles lewat CDN](/studio/pipeline-peta-tematik-nasional/range-request.svg)\n\n1. **Tumpukan Compose** (`db`, `martin`, `web` = Caddy): untuk laptop, VPS, atau server kecil.\n2. **PMTiles statis di object storage** (Cloudflare R2 di sini): peta murni statis. Halaman web boleh di hosting statis mana pun, tanpa database dan tanpa Martin.\n\n## Bagian A: tumpukan Compose\n\n![Contoh tumpukan Compose: layanan, jaringan internal, dan volume; mirip tumpukan db, martin, web di proyek ini](gambar:docker-compose-stack)\n\n1. Pastikan berkas `Caddyfile` dan `compose.yaml` lengkap dari langkah sebelumnya, dan `web/vendor` ada (`npm run vendor`).\n2. Nyalakan semuanya dan lihat memori masing-masing:\n\n```bash\ndocker compose up -d\ndocker compose ps\ndocker stats --no-stream --format '{{.Name}} {{.MemUsage}}'\n```\n\n   Tiga layanan jalan. Pemakaian nyata kira-kira: db 60 sampai 160 MB dari 384, Martin 10 MB dari 128, Caddy sekitar 15 MB dari 64 (di Caddy angkanya tumbuh bersama cache berkas). Batas `mem_limit` menjaga satu layanan yang bocor tidak menghabiskan mesin.\n3. Buktikan cache dan Range lewat Caddy. **Inilah bukti yang perlu ada sebelum percaya CDN:**\n\n```bash\nU=http://localhost:8080/tiles/tematik.pmtiles\ncurl -sI $U\ncurl -s -D- -o /tmp/r.bin -r 0-15 $U | head -9\nhead -c 7 /tmp/r.bin; echo\nET=$(curl -sI $U | grep -i '^etag' | cut -d' ' -f2 | tr -d '\\r')\ncurl -s -o /dev/null -w '%{http_code}\\n' -H \"If-None-Match: $ET\" $U\ncurl -s -D- -o /dev/null -X OPTIONS -H 'Origin: https://x.id' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: range' $U | head -6\n```\n\n   - Permintaan pertama: `200`, `Accept-Ranges: bytes`, `Cache-Control: public, max-age=3600, must-revalidate`, `Etag`, `Last-Modified`.\n   - `-r 0-15`: `206 Partial Content`, `Content-Range: bytes 0-15/<total>`, dan 7 byte pertama berbunyi `PMTiles`.\n   - `If-None-Match`: `304`.\n   - Preflight: `204` dengan `Access-Control-Allow-Headers: Range, ...`. Tanpa ini, peta di domain lain gagal.\n4. Tile on-demand lewat Caddy:\n\n```bash\ncurl -s localhost:8080/martin/tile_tematik | head -c 200\ncurl -s -D- -o /dev/null -H 'Accept-Encoding: gzip' localhost:8080/martin/tile_tematik/7/100/64 | head -8\n```\n\n   Header `Cache-Control: public, max-age=300`, `Content-Encoding: gzip`, dan `Etag` berasal dari Martin; Caddy hanya meneruskan.\n5. Buka `http://localhost:8080` (PMTiles) dan `http://localhost:8080/?sumber=martin` (Martin). Peta harus identik. Jalankan tes peta terhadap keduanya (lihat langkah sebelumnya), lalu ulangi `npm run test:martin` dengan `MARTIN_URL` bawaan.\n6. Matikan dan bersihkan bila selesai: `docker compose down` (tambahkan `-v` untuk menghapus data database; kamu bisa memuatnya lagi dari `muat` dan `olah`).\n\n### Membaca Caddyfile\n\n- **`handle_path /tiles/*`** membuang awalan `/tiles` sebelum mencari berkas di `/srv/tiles` (folder `out` dipasang read-only).\n- **Tanpa `encode` untuk PMTiles.** Isi tile sudah gzip; kompresi ulang oleh server membuang gunanya dan memperumit byte range. Hanya halaman web yang mendapat `encode zstd gzip`.\n- **`{$SITE_ADDRESS:\":80\"}`**: di laptop HTTP biasa; di server ganti dengan domainmu di `.env` (`SITE_ADDRESS=peta.contoh.id`) dan Caddy mengurus HTTPS otomatis. Port 80 dan 443 harus terbuka dan DNS mengarah ke server. Ubah juga `WEB_HTTP=0.0.0.0:80` dan `WEB_HTTPS=0.0.0.0:443` agar tidak hanya `127.0.0.1`.\n- **Database tidak dipublikasikan**: port 5435 hanya terikat ke `127.0.0.1`. Di server jangan ubah itu.\n\n## Bagian B: PMTiles statis di Cloudflare R2\n\nLangkah ini **tidak dijalankan di proyek ini** karena butuh akun Cloudflare. Perintahnya mengikuti dokumentasi resmi (`wrangler r2 ...`, halaman CORS dan public buckets) saat langkah ini ditulis; bila ada kunci yang berubah, dokumentasi menang.\n\n1. Buat bucket dan unggah dengan nama berkas **berversi** serta header cache:\n\n```bash\nnpx wrangler r2 bucket create peta-tematik\nnpx wrangler r2 object put peta-tematik/tematik-2026.pmtiles --file out/tematik.pmtiles \\\n  --content-type application/octet-stream --cache-control \"public, max-age=31536000, immutable\" --remote\n```\n\n   Nama berversi + `immutable` berarti browser dan CDN boleh menyimpan setahun. Data baru diunggah sebagai `tematik-2027.pmtiles`, lalu halaman diubah menunjuk ke nama itu. Tidak ada cache basi yang harus dibersihkan.\n2. Atur CORS. Simpan `deploy/cors-r2.json` dari bagian Bahan (ganti `origins` dengan domain halamanmu) lalu:\n\n```bash\nnpx wrangler r2 bucket cors set peta-tematik --file deploy/cors-r2.json\nnpx wrangler r2 bucket cors list peta-tematik\n```\n\n   Tiga hal wajib ada: `range` di header yang diizinkan, `etag` dan `content-range` di header yang dipaparkan, dan `GET` plus `HEAD` sebagai metode. Tanpa itu MapLibre di browser tidak bisa membaca potongan berkas.\n3. Buka akses publik. Dokumentasi R2 membedakan dua cara: **subdomain `r2.dev`** (untuk pengembangan: dibatasi laju, tanpa cache, tanpa aturan WAF) dan **domain kustom** (produksi: bekerja dengan Cloudflare Cache). Aktifkan lewat dasbor (R2, bucket, Settings) atau `wrangler r2 bucket domain add peta-tematik --domain tiles.contoh.id --zone-id <ID>`. Untuk produksi pakai domain kustom, dan pastikan jenis berkas yang kamu layani ikut di-cache (dokumentasi menyebut hanya beberapa tipe berkas yang di-cache secara bawaan; periksa apakah `.pmtiles` perlu aturan cache).\n4. Pakai di peta: halaman statis menunjuk ke `pmtiles://https://tiles.contoh.id/tematik-2026.pmtiles`. Di `web/app.js` itu hanya mengganti `location.origin/tiles/...`.\n5. **Buktikan dari luar** (lakukan sendiri, hasilnya harus seperti di Caddy):\n\n```bash\nU=https://tiles.contoh.id/tematik-2026.pmtiles\ncurl -s -D- -o /dev/null -r 0-16383 $U | head -12      # 206 + Content-Range\ncurl -s -D- -o /dev/null -H 'Origin: https://peta.contoh.id' -H 'Range: bytes=0-15' $U | grep -i access-control\ncurl -sI $U | grep -i -E 'cache-control|etag|cf-cache-status'   # permintaan kedua: HIT\n```\n\n## Kalau gagal\n\n- Peta di domain lain kosong, konsol menyebut CORS: header `Range` tidak diizinkan, atau `Access-Control-Allow-Origin` tidak cocok dengan asal halaman.\n- `206` tidak muncul, selalu `200`: ada lapisan (proxy, `encode`) yang menghapus Range. Periksa dengan `curl -r` langsung ke asal.\n- Setelah mengganti berkas peta tetap lama: nama berkas sama dengan cache lama. Pakai nama berversi.\n",
+      "materials": [
+        {
+          "id": "m-ptn-cors-r2",
+          "kind": "kode",
+          "name": "deploy/cors-r2.json",
+          "lang": "json",
+          "content": "{\n  \"rules\": [\n    {\n      \"allowed\": {\n        \"origins\": [\"https://peta.contoh.id\"],\n        \"methods\": [\"GET\", \"HEAD\"],\n        \"headers\": [\"range\", \"if-match\", \"if-none-match\"]\n      },\n      \"exposeHeaders\": [\"etag\", \"content-range\", \"content-length\", \"accept-ranges\"],\n      \"maxAgeSeconds\": 86400\n    }\n  ]\n}\n"
+        },
+        {
+          "id": "m-ptn-r2-cors",
+          "kind": "tautan",
+          "name": "Cloudflare R2: CORS",
+          "url": "https://developers.cloudflare.com/r2/buckets/cors/"
+        },
+        {
+          "id": "m-ptn-r2-public",
+          "kind": "tautan",
+          "name": "Cloudflare R2: public buckets",
+          "url": "https://developers.cloudflare.com/r2/buckets/public-buckets/"
+        },
+        {
+          "id": "m-ptn-r2-wrangler",
+          "kind": "tautan",
+          "name": "Cloudflare R2: perintah Wrangler",
+          "url": "https://developers.cloudflare.com/r2/reference/wrangler-commands/"
+        },
+        {
+          "id": "m-ptn-r2-pricing",
+          "kind": "tautan",
+          "name": "Cloudflare R2: harga",
+          "url": "https://developers.cloudflare.com/r2/pricing/"
+        },
+        {
+          "id": "m-ptn-caddy-fs",
+          "kind": "tautan",
+          "name": "Caddy: file_server",
+          "url": "https://caddyserver.com/docs/caddyfile/directives/file_server"
+        },
+        {
+          "id": "m-ptn-caddy-https",
+          "kind": "tautan",
+          "name": "Caddy: HTTPS otomatis",
+          "url": "https://caddyserver.com/docs/automatic-https"
+        },
+        {
+          "id": "m-ptn-pmtiles-cloud",
+          "kind": "tautan",
+          "name": "PMTiles: penyimpanan cloud dan CORS",
+          "url": "https://docs.protomaps.com/pmtiles/cloud-storage"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-dep-up",
+          "text": "docker compose ps menunjukkan tiga layanan berjalan dengan batas memori."
+        },
+        {
+          "id": "ptn-dep-range",
+          "text": "curl -r dan If-None-Match lewat Caddy menjawab 206 dan 304; preflight OPTIONS menjawab 204."
+        },
+        {
+          "id": "ptn-dep-martin",
+          "text": "/martin/tile_tematik lewat Caddy mengirim ETag, gzip, dan Cache-Control dari Martin."
+        },
+        {
+          "id": "ptn-dep-r2",
+          "text": "Aku bisa menyebut tiga syarat CORS untuk PMTiles di R2 dan mengapa nama berkas harus berversi."
+        },
+        {
+          "id": "ptn-dep-bersih",
+          "text": "Tumpukan dimatikan dengan docker compose down setelah selesai."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-dan-catatan-skala",
+      "title": "README, catatan skala, dan kirim tautannya",
+      "est_minutes": 40,
+      "body": "## Dokumentasi yang membuat orang lain bisa mengulang\n\nREADME yang baik menjawab empat hal: apa ini, bagaimana menjalankan, bagaimana tahu hasilnya benar, dan kapan pendekatan ini **tidak** cocok. Bagian terakhir itu yang membedakan proyek portofolio dari tutorial.\n\n## Langkah-langkah\n\n1. Salin `README.md` dari bagian Bahan ke akar proyek. Ganti angka di tabel ukuran dengan **hasil ukuranmu sendiri** dari langkah tes (`npm run ukur`).\n2. Ambil tangkapan layar peta kecamatan (zoom sekitar 8) dan simpan sebagai `docs/peta-kecamatan.webp` (README memakainya). Cara cepat: jalankan server, buka peta, tangkap dengan alat bawaan OS, lalu ubah ke webp.\n\n```bash\nPORT=8090 npm start\n```\n\n3. Jalankan kembali semuanya dari awal di folder bersih, dari instruksi README saja (`git clone`, ikuti baris demi baris). Setiap langkah yang macet adalah bug dokumentasi; perbaiki di README, bukan di kepalamu.\n4. Tulis di README bagian \"Keputusan dan alasan\" yang merangkum `docs/keputusan.md` dalam lima baris, dan \"Batasan\" yang merangkum apa yang tidak dibangun.\n5. Periksa bahwa `git status` bersih dan tidak ada rahasia: `git grep -n -i -E \"password|secret|token\" -- ':!README.md'` hanya boleh menunjukkan nama variabel (`POSTGRES_PASSWORD`), bukan nilai.\n6. Commit dengan pesan `Tambah README`, lalu dorong ke GitHub.\n7. Buka halaman ringkasan proyek ini di Ruang Materi dan **kirim tautan repositorimu**. Jika kamu sudah men-deploy peta (VPS atau R2), kirim tautan langsungnya juga.\n\n## Isi README yang wajib\n\n| Bagian | Pertanyaan yang dijawab |\n|---|---|\n| Menjalankan | Dari clone sampai peta tampil, berapa perintah? |\n| Struktur | Berkas mana melakukan apa? |\n| Tes | Perintah apa membuktikan tile, cache, dan peta benar? |\n| Anggaran dan ukuran | Berapa tile terbesar? Berapa total arsip? Sebelum dan sesudah generalisasi? |\n| Catatan skala | Kapan pra-generate, kapan on-demand, berapa biayanya? |\n| Batasan | Apa yang sengaja tidak ada? |\n| Lisensi data | Dari mana data, bolehkah dipakai ulang? |\n\n## Catatan skala: cara berpikirnya\n\n- **Pra-generate** unggul ketika data berubah jarang dan pembaca banyak. Biaya hampir semuanya penyimpanan dan transfer, dan CDN menanggung beban puncak.\n- **On-demand** unggul ketika data berubah sering atau tile bergantung parameter (filter, tahun). Biayanya CPU dan database yang selalu hidup, dan cache di depannya menentukan seberapa murah.\n- Perkirakan biaya dari **jumlah permintaan**, bukan jumlah pengguna: satu sesi peta puluhan permintaan, dan setiap penggeseran peta menambah lagi.\n\n## Kalau tersangkut\n\n- Bagian ukuran README tidak cocok dengan hasil `npm run ukur`: jalankan ulang `npm run tile` dan `npm run tile -- --mentah` sebelum mengukur.\n- README memuat gambar yang tidak ada: periksa nama `docs/peta-kecamatan.webp` dan sudah di-commit.\n",
+      "materials": [
+        {
+          "id": "m-ptn-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Pipeline Peta Tematik Nasional\n\nPeta kepadatan penduduk **fiktif** (Republik Nusantara Raya: 9 provinsi, 99 kabupaten, 2.394 kecamatan) yang disajikan sebagai vector tiles. Data dibersihkan dan digeneralisasi di PostGIS, diubah menjadi tile oleh satu fungsi SQL, lalu disajikan sebagai PMTiles statis atau lewat Martin, dan digambar dengan MapLibre GL JS.\n\n![Peta kecamatan](docs/peta-kecamatan.webp)\n\n## Menjalankan\n\nButuh Node 22.5+, Docker, dan Chrome (hanya untuk tes peta).\n\n```bash\ncp .env.example .env            # lalu ganti GANTI-sandi-db di dua tempat dengan sandi acak\nnpm install\ndocker compose up -d db martin\nnpm run data && npm run muat\nnpm run sql -- sql/02-olah.sql sql/03-generalisasi.sql sql/04-tile.sql\nnpm run pasang:pmtiles\nnpm run tile\nnpm run vendor\ndocker compose restart martin   # supaya fungsi tile terbaru ditemukan\ndocker compose up -d web        # http://localhost:8080\n```\n\nAtau tanpa Docker untuk web: `PORT=8090 npm start`, lalu buka http://localhost:8090.\n\n## Struktur\n\n| Jalur | Isi |\n|---|---|\n| `scripts/buat-data.mjs` | membuat GeoJSON fiktif (deterministik) |\n| `sql/` | pembersihan, generalisasi, fungsi `tile_tematik` |\n| `scripts/buat-tile.mjs` | pra-generate semua tile ke MBTiles lalu PMTiles |\n| `config/martin.yaml` | konfigurasi Martin |\n| `Dockerfile.tippecanoe` | jalur kedua, dibangun dari sumber |\n| `web/` | peta MapLibre (choropleth, legenda, hover, popup) |\n| `src/server.mjs` | server dev: Range, ETag, Cache-Control, CORS |\n| `test/` | `node:test` untuk isi tile, header HTTP, Martin, dan peta di Chrome |\n\n## Tes\n\n```bash\nnpm test                         # isi tile (decode MVT), anggaran ukuran, header Range/ETag/CORS\nnpm run test:martin              # tile Martin = tile PMTiles (butuh docker compose up)\nCHROME_PATH=/usr/bin/google-chrome npm run test:peta\nPMTILES=out/tippecanoe.pmtiles npm test   # jalur Tippecanoe\n```\n\n## Anggaran dan ukuran (hasil pengukuran)\n\n| | Data asli | Tergeneralisasi |\n|---|---|---|\n| Arsip PMTiles | 2,35 MB | 1,96 MB |\n| Tile terbesar (gzip) | 19,4 KB | 12,4 KB |\n| Jumlah tile | 1.379 | 1.379 |\n\nBatas: tile terbesar 64 KB, 1.500 fitur per layer per tile. Diuji di `test/tile.test.js`. Hemat relatif terbesar di zoom rendah (30 sampai 70 persen); ukuran total didominasi layer kecamatan di zoom 7 sampai 9, tempat hematnya 12 sampai 15 persen.\n\n## Catatan skala\n\n**Pra-generate (PMTiles) atau on-demand (Martin)?**\n\n- Data berubah jarang (tahunan), pembaca banyak: **PMTiles**. Tidak ada server untuk dijaga; CDN menanggung beban. Biaya mendekati nol.\n- Data berubah sering, atau ada filter per pengguna (`?tahun=2025`): **Martin** dengan cache di depannya. Basis data dan proses ikut dirawat.\n- Gabungan yang sering dipakai: Martin di belakang CDN dengan `Cache-Control` pendek, atau bangun ulang PMTiles terjadwal.\n- Ukuran: arsip nasional dengan jutaan fitur bisa puluhan GB. PMTiles tetap bisa dilayani; `pmtiles extract` memotong wilayah tanpa mengunduh semuanya.\n\n**Biaya (Cloudflare R2, harga menurut halaman resmi saat langkah ini ditulis; periksa lagi):** penyimpanan 0,015 USD per GB-bulan, 0,36 USD per juta pembacaan (Class B), unduhan keluar (egress) gratis, dengan jatah gratis bulanan 10 GB dan 10 juta pembacaan. Satu sesi peta kira-kira 30 sampai 60 permintaan Range. Sejuta sesi tanpa cache CDN kira-kira 40 juta permintaan (sekitar 11 USD per bulan); dengan cache di edge jauh lebih sedikit.\n\n**Yang sengaja tidak ada:** peta dasar, label teks (butuh server font/glyph), data historis, autentikasi.\n\n## Deploy statis (R2)\n\nLihat langkah deploy: bucket, `wrangler r2 object put` dengan `--cache-control`, CORS (`deploy/cors-r2.json`), domain kustom. Beri nama berkas berversi (`tematik-2026.pmtiles`) supaya cache bisa lama dan pembaruan hanya mengganti nama berkas di `?berkas=`.\n\n## Lisensi data\n\nData **fiktif**, dibuat oleh `scripts/buat-data.mjs`. Bebas dipakai.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ptn-doc-readme",
+          "text": "README.md dengan semua bagian wajib sudah ada di repositori."
+        },
+        {
+          "id": "ptn-doc-ulang",
+          "text": "Aku menjalankan ulang dari clone bersih mengikuti README saja, dan berhasil."
+        },
+        {
+          "id": "ptn-doc-ukuran",
+          "text": "Tabel ukuran memuat angka dari pengukuranku sendiri."
+        },
+        {
+          "id": "ptn-doc-rahasia",
+          "text": "Tidak ada rahasia di repositori (.env tidak ikut)."
+        },
+        {
+          "id": "ptn-doc-kirim",
+          "text": "Aku mengirim tautan repositori (dan peta live bila ada) di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
