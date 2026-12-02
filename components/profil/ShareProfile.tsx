@@ -8,7 +8,9 @@ import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
 
-type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats: [label: string, value: number][]; awards: string[] };
+type Lesson = { chapter: string; topic: string; done: number; total: number };
+// lesson turns the profile card into a "chapter finished" card.
+type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
 
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
@@ -24,7 +26,7 @@ function load(src: string) {
 }
 
 // A 1080x1920 story card drawn in the browser; nothing is uploaded or stored.
-async function drawCard({ name, avatar, url, stats, awards }: Props, svg: SVGSVGElement) {
+async function drawCard({ name, avatar, url, stats = [], awards = [], lesson }: Props, svg: SVGSVGElement) {
   const c = document.createElement("canvas");
   c.width = 1080;
   c.height = 1920;
@@ -120,6 +122,37 @@ async function drawCard({ name, avatar, url, stats, awards }: Props, svg: SVGSVG
   box(110, 850, 860, 150, PAPER, -2);
   text(name, 953, 76);
 
+  // At most two lines; the second ends in an ellipsis when it runs over.
+  const lines = (s: string, max: number) => {
+    const out = [""];
+    for (const word of s.split(/\s+/)) {
+      const next = `${out[out.length - 1]} ${word}`.trim();
+      if (!out[out.length - 1] || g.measureText(next).width <= max) out[out.length - 1] = next;
+      else if (out.length < 2) out.push(word);
+      else {
+        out[1] += "…";
+        break;
+      }
+    }
+    return out;
+  };
+  if (lesson) {
+    box(90, 1070, 900, 420, INK, -1);
+    text("Baru saja menyelesaikan", 1150, 38, MATCHA, 700);
+    g.font = `800 64px ${family}`;
+    lines(lesson.chapter, 800).forEach((l, i) => text(l, 1250 + i * 76, 64, PAPER));
+    text(`Kelas ${lesson.topic}`, 1440, 36, MATCHA, 700);
+    box(120, 1560, 840, 160, PAPER, 1);
+    text(`${lesson.done} dari ${lesson.total} bab selesai`, 1625, 42);
+    g.fillStyle = "#e3edc8";
+    g.beginPath();
+    g.roundRect(180, 1655, 720, 30, 15);
+    g.fill();
+    g.fillStyle = INK;
+    g.beginPath();
+    g.roundRect(180, 1655, Math.max(30, 720 * (lesson.done / Math.max(1, lesson.total))), 30, 15);
+    g.fill();
+  } else {
   stats.forEach(([label, value], i) => {
     const x = 90 + i * 310;
     box(x, 1070, 275, 220, i === 1 ? INK : PAPER, i - 1);
@@ -144,6 +177,7 @@ async function drawCard({ name, avatar, url, stats, awards }: Props, svg: SVGSVG
     g.fillText(a, 230, y + 55, 700);
   });
   if (awards.length > shown.length) text(`dan ${awards.length - shown.length} lainnya`, 1800, 32, INK, 700);
+  }
   text(url ? url.replace(/^https?:\/\//, "") : "ruang-materi.mujahidin.my.id", 1868, 36);
   return new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail()), "image/png"));
 }
@@ -168,7 +202,8 @@ export default function ShareProfile(props: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  const caption = `Progres belajarku di Ruang Materi${props.url ? `: ${props.url}` : ""}`;
+  const say = props.lesson ? `Aku baru menyelesaikan bab "${props.lesson.chapter}" di kelas ${props.lesson.topic}, Ruang Materi` : "Progres belajarku di Ruang Materi";
+  const caption = `${say}${props.url ? `: ${props.url}` : ""}`;
 
   const dialog = useRef<HTMLDialogElement>(null);
   const makeFile = async () => new File([await drawCard(props, holder.current!.querySelector("svg")!)], "profil-ruang-materi.png", { type: "image/png" });
@@ -214,7 +249,6 @@ export default function ShareProfile(props: Props) {
   // Without a public profile the link points at the site itself.
   const url = props.url ?? SITE_URL;
   const u = encodeURIComponent(url);
-  const say = "Progres belajarku di Ruang Materi";
   const t = encodeURIComponent(say);
   const both = encodeURIComponent(`${say}: ${url}`);
   const targets = [
@@ -242,18 +276,18 @@ export default function ShareProfile(props: Props) {
   return (
     <div className="grid justify-items-start gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
       <div className="aspect-[9/16] w-44 -rotate-2 justify-self-center overflow-hidden rounded-2xl border-2 border-noir bg-matcha-300 shadow-hard-lg">
-        {preview && <img src={preview} alt="Pratinjau gambar profilmu" className="size-full" />}
+        {preview && <img src={preview} alt="Pratinjau gambar yang akan dibagikan" className="size-full" />}
       </div>
       <div className="grid w-full content-center gap-3">
         <span ref={holder} hidden>
           <Avatar value={props.avatar?.startsWith("https://") || peepSrc(props.avatar) ? "" : props.avatar} />
         </span>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={share} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : "Pamerkan profil"}</button>
+          <button type="button" disabled={busy} onClick={share} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
           <button type="button" disabled={busy} onClick={download} className={secondaryButton}><Download aria-hidden className="size-4" />Unduh gambar</button>
         </div>
         {feedback}
-        <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
+        {!props.lesson && <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
           <p className="font-bold">Bikin kartumu lebih mencolok</p>
           <p className="text-sm text-on-noir/70">Ketuk untuk mencoba. Poinmu {props.balance}, tambah lagi dengan menyelesaikan bab.</p>
           <ul className="flex flex-wrap gap-4">
@@ -268,12 +302,12 @@ export default function ShareProfile(props: Props) {
             ))}
           </ul>
           <button type="button" onClick={() => tryOn()} className="min-h-11 cursor-pointer justify-self-start rounded-full bg-matcha-300 px-5 text-sm font-bold text-noir">Atur avatar</button>
-        </div>
+        </div>}
       </div>
       <dialog ref={dialog} aria-labelledby="bagikan-judul" onClose={() => setNote("")} onClick={(e) => e.target === dialog.current && dialog.current?.close()} className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border-2 border-noir bg-zinc-900 p-0 text-zinc-50 shadow-hard-lg backdrop:bg-black/50">
         <div className="grid max-h-[90dvh] gap-3 overflow-y-auto p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="bagikan-judul" className="text-xl font-bold">Pamerkan profil</h2>
+            <h2 id="bagikan-judul" className="text-xl font-bold">{props.lesson ? "Pamerkan bab" : "Pamerkan profil"}</h2>
             <button type="button" aria-label="Tutup" onClick={() => dialog.current?.close()} className="grid size-11 cursor-pointer place-items-center rounded-full bg-zinc-800 hover:bg-zinc-700"><X aria-hidden className="size-4" /></button>
           </div>
           {preview && <img src={preview} alt="" className="mx-auto h-44 rounded-xl border-2 border-noir" />}
