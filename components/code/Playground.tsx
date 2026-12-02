@@ -95,8 +95,9 @@ function read(m: Mode): ExerciseFiles {
 }
 
 const panel = "flex min-h-0 flex-col overflow-hidden rounded-2xl border-2 border-noir bg-zinc-900";
-const bar = "flex min-h-12 flex-wrap items-center gap-2 border-b-2 border-noir bg-zinc-800 px-3 py-1.5";
-const ghost = "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-zinc-300 hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-accent";
+const bar = "flex min-h-14 flex-wrap items-center gap-x-2 gap-y-1 border-b-2 border-noir bg-zinc-800 px-3 py-1.5";
+const foot = "flex min-h-12 items-center gap-1 border-t-2 border-noir bg-zinc-800 px-2 text-xs text-zinc-400";
+const ghost = "inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-zinc-300 hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-accent";
 const VIEW = "ruang-materi:playground:view";
 const SIZE = { min: 12, max: 24, step: 2, base: 14 };
 const LOADING: Partial<Record<Mode, string>> = { python: "Python", php: "PHP" };
@@ -231,46 +232,41 @@ export default function Playground() {
     else root.current?.requestFullscreen().catch(() => {});
   }
 
-  const tab = (on: boolean) => `min-h-9 rounded-full px-3.5 font-mono text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-noir text-on-noir" : "text-zinc-300 hover:bg-zinc-700"}`;
-  const height = full ? "min-h-0 flex-1" : "h-[24rem] lg:h-[clamp(34rem,calc(100dvh-16rem),56rem)]";
+  const tab = (on: boolean) => `min-h-9 shrink-0 rounded-full px-2 font-mono text-[13px] font-semibold sm:px-3 sm:text-sm focus-visible:outline-2 focus-visible:outline-accent ${on ? "bg-noir text-on-noir" : "text-zinc-300 hover:bg-zinc-700"}`;
+  const height = full ? "min-h-0 flex-1" : "h-[24rem] lg:h-[clamp(28rem,calc(100dvh-23.5rem),52rem)]";
 
   return (
     <section ref={root} aria-label="Playground kode" className={`flex flex-col gap-4 ${full ? "h-dvh bg-zinc-950 p-4" : ""}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Bahasa" className="inline-flex flex-wrap rounded-3xl border-2 border-noir bg-zinc-900 p-1">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div role="tablist" aria-label="Bahasa" className="grid grid-cols-3 gap-0.5 rounded-3xl border-2 border-noir bg-zinc-900 p-1 sm:flex sm:self-start sm:rounded-full">
           {MODES.map((m) => (
-            <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} onClick={() => load(m.id, read(m.id))} className={`min-h-10 rounded-full px-4 text-sm font-bold focus-visible:outline-2 focus-visible:outline-accent sm:px-5 ${mode === m.id ? "bg-noir text-on-noir" : "text-zinc-300 hover:bg-zinc-800"}`}>{m.label}</button>
+            <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} onClick={() => load(m.id, read(m.id))} className={`min-h-10 rounded-full px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-accent lg:px-5 ${mode === m.id ? "bg-noir text-on-noir" : "text-zinc-300 hover:bg-zinc-800"}`}>{m.label}</button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Contoh kode">
-          <span className="text-sm text-zinc-400">Mulai dari contoh:</span>
-          {cfg.examples.map((e) => (
-            <button key={e.label} type="button" onClick={() => example(e.files)} className="min-h-9 rounded-full bg-zinc-900 px-3.5 text-sm font-medium text-zinc-300 shadow-soft hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-2 focus-visible:outline-accent">{e.label}</button>
-          ))}
-        </div>
+        <label className="flex items-center gap-2 text-sm text-zinc-400">
+          Contoh
+          {/* Value stays empty so picking the same example again reloads it. */}
+          <select value="" onChange={(e) => example(cfg.examples[Number(e.target.value)].files)} className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-full border-2 border-noir bg-zinc-900 pr-2 pl-4 text-sm font-semibold text-zinc-100 focus-visible:outline-2 focus-visible:outline-accent md:w-56 md:flex-none">
+            <option value="" disabled>Pilih contoh kode</option>
+            {cfg.examples.map((e, i) => <option key={e.label} value={i}>{e.label}</option>)}
+          </select>
+        </label>
       </div>
 
       <div className={`grid gap-4 lg:grid-cols-2 ${full ? "min-h-0 flex-1 grid-rows-2 lg:grid-rows-1" : ""}`}>
         <div className={panel} onKeyDownCapture={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); go(); } }}>
           <div className={bar}>
             {cfg.parts.length > 1 ? (
-              <div role="tablist" aria-label="Berkas" className="flex flex-wrap gap-1">
+              <div role="tablist" aria-label="Berkas" className="flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none]">
                 {cfg.parts.map((p) => <button key={p} type="button" role="tab" aria-selected={part === p} onClick={() => setPart(p)} className={tab(part === p)}>{LABEL[p]}</button>)}
               </div>
             ) : <span className="px-1 font-mono text-sm font-semibold text-zinc-300">{cfg.file}</span>}
-            <span className="ml-auto flex flex-wrap items-center gap-1">
-              <span role="group" aria-label="Ukuran huruf" className="inline-flex items-center">
-                <button type="button" onClick={() => look({ size: view.size - SIZE.step })} disabled={view.size <= SIZE.min} className={`${ghost} disabled:opacity-40`} title="Perkecil huruf" aria-label="Perkecil huruf"><AArrowDown aria-hidden className="size-4" /></button>
-                <button type="button" onClick={() => look({ size: SIZE.base })} className={`${ghost} px-1! tabular-nums`} title="Kembalikan ukuran huruf" aria-label={`Ukuran huruf ${view.size}, kembalikan ke ${SIZE.base}`}>{view.size}px</button>
-                <button type="button" onClick={() => look({ size: view.size + SIZE.step })} disabled={view.size >= SIZE.max} className={`${ghost} disabled:opacity-40`} title="Perbesar huruf" aria-label="Perbesar huruf"><AArrowUp aria-hidden className="size-4" /></button>
-              </span>
-              <button type="button" onClick={() => look({ wrap: !view.wrap })} className={`${ghost} ${view.wrap ? "bg-zinc-700" : ""}`} title="Bungkus baris panjang" aria-label="Bungkus baris panjang" aria-pressed={view.wrap}><WrapText aria-hidden className="size-4" /></button>
-              <button type="button" onClick={copy} className={ghost} title="Salin kode" aria-label="Salin kode"><Copy aria-hidden className="size-4" /></button>
-              <button type="button" onClick={share} className={ghost} title="Salin tautan berisi kode ini"><Share2 aria-hidden className="size-4" />Bagikan</button>
-              <button type="button" onClick={download} className={ghost} title={`Unduh ${fileName(cfg, part)}`}><Download aria-hidden className="size-4" /><span className="sr-only sm:not-sr-only">Unduh</span></button>
-              <button type="button" onClick={toggleFull} className={ghost} title={full ? "Keluar layar penuh" : "Layar penuh"} aria-pressed={full}>{full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}<span className="sr-only">{full ? "Keluar layar penuh" : "Layar penuh"}</span></button>
-              <button type="button" onClick={reset} className={ghost} title="Kembalikan ke contoh pertama"><RotateCcw aria-hidden className="size-4" /><span className="sr-only sm:not-sr-only">Reset</span></button>
-              {mode !== "web" && <button type="button" onClick={go} disabled={busy} className={`${primaryButton} min-h-9! px-4! text-sm`} title="Ctrl + Enter"><Play aria-hidden className="size-4" />{busy ? "Berjalan..." : "Jalankan"}</button>}
+            <span className="ml-auto flex items-center">
+              <button type="button" onClick={share} className={ghost} title="Salin tautan berisi kode ini" aria-label="Bagikan"><Share2 aria-hidden className="size-4" /></button>
+              <button type="button" onClick={download} className={ghost} title={`Unduh ${fileName(cfg, part)}`} aria-label="Unduh"><Download aria-hidden className="size-4" /></button>
+              <button type="button" onClick={reset} className={ghost} title="Kembalikan ke contoh pertama" aria-label="Reset"><RotateCcw aria-hidden className="size-4" /></button>
+              <button type="button" onClick={toggleFull} className={ghost} title={full ? "Keluar layar penuh" : "Layar penuh"} aria-label={full ? "Keluar layar penuh" : "Layar penuh"} aria-pressed={full}>{full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}</button>
+              {mode !== "web" && <button type="button" onClick={go} disabled={busy} className={`${primaryButton} ml-1 min-h-9! px-4! text-sm`} title="Ctrl + Enter"><Play aria-hidden className="size-4" />{busy ? "Berjalan..." : "Jalankan"}</button>}
             </span>
           </div>
           <p aria-live="polite" className={shared ? "border-b-2 border-noir bg-tile-butter px-4 py-2 text-sm text-zinc-50" : "sr-only"}>{shared}</p>
@@ -281,22 +277,30 @@ export default function Playground() {
               </Suspense>
             ) : skeleton}
           </div>
+          <div className={foot}>
+            <span role="group" aria-label="Ukuran huruf" className="inline-flex items-center">
+              <button type="button" onClick={() => look({ size: view.size - SIZE.step })} disabled={view.size <= SIZE.min} className={`${ghost} disabled:opacity-40`} title="Perkecil huruf" aria-label="Perkecil huruf"><AArrowDown aria-hidden className="size-4" /></button>
+              <button type="button" onClick={() => look({ size: SIZE.base })} className={`${ghost} min-w-14! text-xs! tabular-nums`} title="Kembalikan ukuran huruf" aria-label={`Ukuran huruf ${view.size}, kembalikan ke ${SIZE.base}`}>{view.size}px</button>
+              <button type="button" onClick={() => look({ size: view.size + SIZE.step })} disabled={view.size >= SIZE.max} className={`${ghost} disabled:opacity-40`} title="Perbesar huruf" aria-label="Perbesar huruf"><AArrowUp aria-hidden className="size-4" /></button>
+            </span>
+            <span aria-hidden className="mx-1 h-5 w-px bg-zinc-700" />
+            <button type="button" onClick={() => look({ wrap: !view.wrap })} className={`${ghost} ${view.wrap ? "bg-zinc-700" : ""}`} title="Bungkus baris panjang" aria-label="Bungkus baris panjang" aria-pressed={view.wrap}><WrapText aria-hidden className="size-4" /></button>
+            <button type="button" onClick={copy} className={`${ghost} ml-auto`} title="Salin kode"><Copy aria-hidden className="size-4" />Salin</button>
+          </div>
         </div>
 
         <div className={panel}>
           <div className={bar}>
-            <h2 className="px-1 text-sm font-bold">{mode === "web" ? "Hasil" : mode === "mikrotik" ? "Terminal" : "Keluaran"}</h2>
-            <span className="ml-auto px-1 text-xs text-zinc-500">{mode === "web" ? "Diperbarui otomatis saat kamu mengetik" : "Ctrl + Enter untuk menjalankan"}</span>
+            {mode === "web" ? (
+              <>
+                <h2 className="sr-only">Hasil</h2>
+                <div className="flex min-h-9 min-w-0 items-center gap-2 rounded-full bg-zinc-900 px-3.5 text-sm font-medium" title="Judul tab browser, dari tag <title>">
+                  <Globe aria-hidden className="size-4 shrink-0 text-zinc-400" />
+                  <span className={`truncate ${tabTitle ? "" : "text-zinc-500"}`}>{tabTitle || "Tanpa judul, tambahkan <title>"}</span>
+                </div>
+              </>
+            ) : <h2 className="px-1 text-sm font-bold">{mode === "mikrotik" ? "Terminal" : "Keluaran"}</h2>}
           </div>
-          {mode === "web" && (
-            <div className="flex items-end gap-3 border-b-2 border-noir bg-zinc-800 px-3 pt-2">
-              <div className="flex min-w-0 max-w-[16rem] items-center gap-2 rounded-t-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium" title="Judul tab browser, dari tag <title>">
-                <Globe aria-hidden className="size-3.5 shrink-0 text-zinc-400" />
-                <span className={`truncate ${tabTitle ? "" : "text-zinc-500"}`}>{tabTitle || "Tanpa judul"}</span>
-              </div>
-              <p className="min-w-0 pb-1.5 text-xs text-zinc-500">{tabTitle ? "Judul tab dari tag <title>" : "Tambahkan <title> di <head> agar tab punya nama"}</p>
-            </div>
-          )}
           {mode === "web" && notes.length > 0 && (
             <ul className="grid gap-1 border-b-2 border-noir bg-tile-butter px-4 py-3 text-sm text-zinc-50">
               {notes.map((n) => <li key={n}><span className="font-semibold">Catatan:</span> {n}</li>)}
@@ -316,6 +320,7 @@ export default function Playground() {
           )}
           {mode === "web" && out?.error && <p className="border-t-2 border-noir bg-tile-pink px-4 py-3 text-sm"><span className="font-semibold">Error:</span> {out.error}</p>}
           {mode === "web" && out && out.logs.length > 0 && <pre style={{ fontSize: view.size }} className="max-h-32 overflow-auto border-t-2 border-noir bg-zinc-950 px-4 py-3"><code className="font-mono">{out.logs.join("\n")}</code></pre>}
+          <p className={`${foot} px-4!`}>{mode === "web" ? "Diperbarui otomatis saat kamu mengetik" : "Tekan Ctrl + Enter untuk menjalankan"}</p>
         </div>
       </div>
     </section>
