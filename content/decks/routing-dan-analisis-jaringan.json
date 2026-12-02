@@ -1,0 +1,476 @@
+{
+ "theme": "routing",
+ "deck": "Routing & Analisis Jaringan Jalan",
+ "kicker": "KELAS",
+ "subtitle": "Mencari rute terbaik, area layanan, dan aksesibilitas di jaringan jalan",
+ "slides": [
+  {
+   "title": "Routing & Analisis Jaringan Jalan"
+  },
+  {
+   "title": "Jalan sebagai graf",
+   "kicker": "GRAF JALAN",
+   "bullets": [
+    "Rute terbaik adalah masalah mencari jalur termurah di sebuah graf",
+    "Persimpangan menjadi simpul (node/vertex), ruas jalan menjadi tepi (edge)",
+    "Bobot tepi: jarak, waktu tempuh, atau biaya campuran",
+    "Semua mesin rute, dari Google Maps sampai pgRouting, berdiri di atas ide ini"
+   ]
+  },
+  {
+   "title": "Simpul, tepi, dan bobot",
+   "kicker": "GRAF JALAN",
+   "bullets": [
+    "Simpul: persimpangan atau ujung jalan, punya koordinat",
+    "Tepi: ruas jalan di antara dua simpul, punya panjang dan geometri",
+    "Bobot (cost): angka yang diminimalkan oleh algoritma",
+    "Graf berarah: tepi A ke B belum tentu ada B ke A"
+   ],
+   "code": "graf = {\n  A: [['B', 4], ['C', 2]],\n  B: [['D', 5]],\n  C: [['B', 1], ['D', 8]],\n  D: [],\n};"
+  },
+  {
+   "title": "Satu arah dan dua arah",
+   "kicker": "GRAF JALAN",
+   "bullets": [
+    "Jalan dua arah menjadi dua tepi berarah, satu per arah",
+    "Jalan satu arah hanya satu tepi, arah lawan tidak ada",
+    "Di pgRouting: cost untuk source ke target, reverse_cost untuk sebaliknya",
+    "Nilai negatif pada cost atau reverse_cost berarti arah itu tidak ada",
+    "Daftar ketetanggaan lebih hemat dibanding matriks untuk graf jalan"
+   ],
+   "note": "Graf jalan jarang: satu simpul hanya terhubung ke 2-5 tetangga."
+  },
+  {
+   "title": "Jarak, waktu, atau biaya?",
+   "kicker": "GRAF JALAN",
+   "bullets": [
+    "Jarak terpendek belum tentu tercepat: jalan tol versus gang",
+    "Waktu = panjang / kecepatan, kecepatan dari tag maxspeed atau jenis jalan",
+    "Biaya campuran: waktu ditambah penalti belok, tol, atau jalan rusak",
+    "Ambulans butuh waktu, kurir motor butuh jarak dan waktu, sepeda butuh aman",
+    "Satu graf, banyak fungsi biaya: ganti bobot, ganti rute"
+   ],
+   "code": "const detik = (meter, kmh) => meter / (kmh / 3.6);\ndetik(1200, 30); // 144 detik"
+  },
+  {
+   "title": "OpenStreetMap dan Geofabrik",
+   "kicker": "SUMBER DATA",
+   "bullets": [
+    "OpenStreetMap: peta dunia terbuka, lisensi ODbL, wajib mencantumkan atribusi",
+    "Geofabrik menyediakan ekstrak per negara dan wilayah, diperbarui harian",
+    "Berkas .osm.pbf adalah format biner terkompres, jauh lebih kecil dari XML",
+    "Indonesia: download.geofabrik.de/asia/indonesia/, ada potongan per pulau, mis. Jawa",
+    "Mulai dari kota kecil dulu, jangan langsung seluruh Indonesia"
+   ],
+   "note": "Seluruh Indonesia sekitar 1,7 GB (akhir 2026): potong dulu dengan osmium."
+  },
+  {
+   "title": "Tag highway, oneway, maxspeed",
+   "kicker": "SUMBER DATA",
+   "bullets": [
+    "highway=motorway, trunk, primary, secondary, tertiary, residential, service",
+    "oneway=yes, no, -1 (searah berlawanan urutan titik), reversible",
+    "maxspeed dalam km/j secara bawaan, bisa juga '30 mph'",
+    "junction=roundabout dan motorway otomatis dianggap satu arah",
+    "Tag access, motor_vehicle, dan barrier menutup jalan untuk jenis kendaraan tertentu"
+   ],
+   "code": "highway=residential\nname=Jalan Cihampelas\noneway=yes\nmaxspeed=30\nsurface=asphalt"
+  },
+  {
+   "title": "osmium: potong dan saring",
+   "kicker": "SUMBER DATA",
+   "bullets": [
+    "osmium-tool membaca dan menulis PBF dengan cepat dan hemat memori",
+    "extract --bbox memotong berdasarkan kotak batas lon/lat",
+    "tags-filter menyimpan hanya objek bertag tertentu, misalnya jalan",
+    "cat mengubah format, misalnya PBF ke XML .osm",
+    "Versi terakhir saat ditulis: osmium-tool 1.19"
+   ],
+   "code": "osmium extract --bbox 107.55,-6.95,107.70,-6.85 \\\n  java-latest.osm.pbf -o bandung.osm.pbf\nosmium tags-filter bandung.osm.pbf w/highway \\\n  -o jalan.osm.pbf\nosmium cat jalan.osm.pbf -o jalan.osm"
+  },
+  {
+   "title": "osm2pgrouting dan osm2po",
+   "kicker": "SUMBER DATA",
+   "bullets": [
+    "osm2pgrouting memasukkan OSM XML ke tabel ways siap pgRouting",
+    "Memakai mapconfig.xml untuk memilih tag jalan dan kecepatan",
+    "osm2po: alat Java yang membuat graf dan bisa menulis ke PostgreSQL",
+    "Hasil osm2pgrouting: ways, ways_vertices_pgr, configuration",
+    "Selalu cek komponen terhubung: graf berpulau membuat rute gagal"
+   ],
+   "code": "osm2pgrouting --f jalan.osm --conf mapconfig.xml \\\n  --dbname routing --username postgres --clean",
+   "note": "osm2pgrouting membaca .osm (XML): ubah dulu dengan osmium cat."
+  },
+  {
+   "title": "BFS: jumlah langkah terpendek",
+   "kicker": "ALGORITMA DASAR",
+   "bullets": [
+    "Breadth-First Search menjelajah lapis demi lapis dengan antrean (queue)",
+    "Menjamin jalur dengan jumlah tepi paling sedikit",
+    "Hanya benar untuk graf tanpa bobot atau bobot sama",
+    "Kompleksitas O(V + E)",
+    "Cocok untuk 'berapa persimpangan dari A ke B', bukan untuk waktu tempuh"
+   ],
+   "code": "function bfs(graf, mulai) {\n  const jarak = { [mulai]: 0 };\n  const antre = [mulai];\n  for (let i = 0; i < antre.length; i++) {\n    for (const [v] of graf[antre[i]]) {\n      if (!(v in jarak)) { jarak[v] = jarak[antre[i]] + 1; antre.push(v); }\n    }\n  }\n  return jarak;\n}"
+  },
+  {
+   "title": "Dijkstra: gagasan",
+   "kicker": "ALGORITMA DASAR",
+   "bullets": [
+    "Selalu proses simpul dengan jarak sementara terkecil lebih dulu",
+    "Setelah diproses, jarak simpul itu final (syarat: bobot tidak negatif)",
+    "Relaksasi tepi: jika dist[u] + w < dist[v], perbarui dist[v] dan prev[v]",
+    "Menyimpan prev untuk merekonstruksi rute dari tujuan ke asal",
+    "Berhenti lebih awal begitu tujuan dikeluarkan dari antrean"
+   ]
+  },
+  {
+   "title": "Priority queue (min-heap)",
+   "kicker": "ALGORITMA DASAR",
+   "bullets": [
+    "Mengambil elemen terkecil harus cepat: O(log n), bukan O(n)",
+    "Min-heap: pohon biner dalam array, orang tua selalu lebih kecil dari anak",
+    "push dan pop sama-sama O(log n)",
+    "Tanpa heap Dijkstra O(V^2), dengan heap O((V + E) log V)",
+    "Ganti decrease-key dengan 'lazy deletion': abaikan entri usang saat dikeluarkan"
+   ],
+   "code": "// indeks anak: 2i+1 dan 2i+2, orang tua: (i-1)>>1\npush(item) { a.push(item); naik(a.length - 1); }\npop()      { tukar(0, last); a.pop(); turun(0); }"
+  },
+  {
+   "title": "Dijkstra dalam kode",
+   "kicker": "ALGORITMA DASAR",
+   "bullets": [
+    "jarak awal Infinity kecuali simpul asal bernilai 0",
+    "Heap berisi [jarak, simpul]; lewati entri jika jarak > dist[simpul]",
+    "Rekonstruksi: telusuri prev dari tujuan mundur, lalu balik urutannya",
+    "Jika tujuan tidak terjangkau, kembalikan null bukan rute kosong"
+   ],
+   "code": "while (heap.size) {\n  const [d, u] = heap.pop();\n  if (d > dist[u]) continue;\n  if (u === tujuan) break;\n  for (const [v, w] of graf[u]) {\n    if (d + w < dist[v]) {\n      dist[v] = d + w; prev[v] = u;\n      heap.push([dist[v], v]);\n    }\n  }\n}"
+  },
+  {
+   "title": "Kompleksitas dan bobot negatif",
+   "kicker": "ALGORITMA DASAR",
+   "bullets": [
+    "Dijkstra dengan heap: O((V + E) log V), cukup untuk puluhan ribu simpul per detik",
+    "Jaringan jalan: E kira-kira 2-3 kali V, jadi sangat jarang",
+    "Bobot negatif merusak jaminan Dijkstra: jarak 'final' bisa masih turun",
+    "Biaya jalan tidak pernah negatif: kecuali kamu memberi diskon, tentu saja",
+    "Satu query Dijkstra di seluruh Indonesia tetap lambat: perlu A* atau CH"
+   ],
+   "note": "Rumus praktis: waktu rute ~ jumlah simpul yang dijelajahi, bukan panjang rute."
+  },
+  {
+   "title": "A*: Dijkstra dengan arah",
+   "kicker": "ALGORITMA LANJUT",
+   "bullets": [
+    "Prioritas = g(n) + h(n): jarak sejauh ini plus perkiraan sisa jarak",
+    "Heuristik h mengarahkan pencarian ke tujuan, simpul yang dijelajahi jauh lebih sedikit",
+    "Hasil optimal bila h tidak pernah melebihi jarak sebenarnya (admissible)",
+    "h(n) = 0 mengembalikan A* menjadi Dijkstra",
+    "Cocok untuk satu asal ke satu tujuan, tidak untuk isochrone"
+   ],
+   "code": "// f = g + h\nheap.push([g + h(v, tujuan), v]);"
+  },
+  {
+   "title": "Heuristik haversine",
+   "kicker": "ALGORITMA LANJUT",
+   "bullets": [
+    "Garis lurus di bumi adalah batas bawah jarak lewat jalan",
+    "Haversine memakai jari-jari bumi 6371008,8 m",
+    "Jika bobot dalam detik, bagi jarak dengan kecepatan maksimum jaringan",
+    "Heuristik yang melebihi biaya sebenarnya bisa membuat rute tidak optimal",
+    "Satuan h dan g harus sama: meter dengan meter, detik dengan detik"
+   ],
+   "code": "const h = (a, b) =>\n  haversine(a, b) / VMAX_MS; // detik",
+   "note": "Kecepatan maksimum kecil membuat heuristik aman tapi lemah, terlalu besar tidak aman."
+  },
+  {
+   "title": "Bellman-Ford singkat",
+   "kicker": "ALGORITMA LANJUT",
+   "bullets": [
+    "Relaksasi semua tepi V - 1 kali, tanpa priority queue",
+    "Aman untuk bobot negatif, bisa mendeteksi siklus negatif",
+    "Kompleksitas O(V x E): jauh lebih lambat dari Dijkstra",
+    "Di jaringan jalan jarang dipakai, penting untuk konsep dan graf umum",
+    "Putaran ke-V yang masih memperbarui jarak menandakan siklus negatif"
+   ],
+   "code": "for (let i = 0; i < V - 1; i++)\n  for (const [u, v, w] of tepi)\n    if (dist[u] + w < dist[v]) dist[v] = dist[u] + w;"
+  },
+  {
+   "title": "Contraction Hierarchies",
+   "kicker": "ALGORITMA LANJUT",
+   "bullets": [
+    "Praproses: simpul 'tidak penting' disusutkan dan diganti tepi pintas (shortcut)",
+    "Query: pencarian dua arah naik hirarki, hanya menyentuh sedikit simpul",
+    "Query ribuan kali lebih cepat, praproses beberapa menit hingga jam",
+    "Kelemahan: bobot yang berubah (macet) menuntut praproses ulang",
+    "OSRM menyediakan CH dan MLD (Multi-Level Dijkstra) yang lebih lentur"
+   ],
+   "note": "Konsep saja di kelas ini: kamu memakainya lewat OSRM, bukan menulisnya."
+  },
+  {
+   "title": "pgRouting 4.0",
+   "kicker": "PGROUTING",
+   "bullets": [
+    "Ekstensi PostgreSQL di atas PostGIS: routing langsung di SQL",
+    "Versi stabil terbaru saat ditulis: 4.0.3 (25 November 2026), lisensi GPL-2.0-or-later",
+    "Versi 4.0 menghapus pgr_createTopology, pgr_analyzeGraph, dan pgr_alphaShape",
+    "Pengganti pembangun topologi: pgr_extractVertices",
+    "Aktifkan dengan CREATE EXTENSION pgrouting setelah postgis"
+   ],
+   "code": "CREATE EXTENSION IF NOT EXISTS postgis;\nCREATE EXTENSION IF NOT EXISTS pgrouting;\nSELECT pgr_version();"
+  },
+  {
+   "title": "Tabel jalan dan topologi",
+   "kicker": "PGROUTING",
+   "bullets": [
+    "Tabel edges: id, source, target, cost, reverse_cost, geom LINESTRING",
+    "source dan target adalah id simpul, bukan koordinat",
+    "pgr_extractVertices(edges_sql) menghasilkan id simpul, in_edges, out_edges, geom",
+    "Ujung tepi yang sama persis menjadi satu simpul",
+    "Jalan harus dipotong di persimpangan, kalau tidak, tidak ada simpul di sana"
+   ],
+   "code": "SELECT * INTO simpul\nFROM pgr_extractVertices(\n  'SELECT gid AS id, the_geom AS geom\n   FROM ways ORDER BY gid');"
+  },
+  {
+   "title": "Mengisi source dan target",
+   "kicker": "PGROUTING",
+   "bullets": [
+    "Pola resmi dokumentasi: unnest(out_edges) mengisi kolom source",
+    "unnest(in_edges) mengisi kolom target",
+    "Dua UPDATE dengan unnest, satu untuk source dan satu untuk target",
+    "Tambahkan indeks GiST pada geom dan indeks B-tree pada source dan target",
+    "Hasil osm2pgrouting sudah mengisi source dan target untukmu"
+   ],
+   "code": "WITH k AS (\n  SELECT id AS vid, unnest(out_edges) AS eid FROM simpul)\nUPDATE edges SET source = vid\nFROM k WHERE edges.id = eid;"
+  },
+  {
+   "title": "Biaya dan satu arah",
+   "kicker": "PGROUTING",
+   "bullets": [
+    "Buat cost dan reverse_cost dalam satuan yang sama, misalnya detik",
+    "cost = length_m / kecepatan (m/s), reverse_cost sama jika dua arah",
+    "Jalan satu arah: reverse_cost = -1 sehingga arah lawan hilang",
+    "oneway=-1 membalik: cost = -1, reverse_cost = waktu",
+    "Kolom length_m dan cost_s dari osm2pgrouting bisa langsung dipakai"
+   ],
+   "code": "UPDATE edges SET\n  cost = length_m / (maxspeed / 3.6),\n  reverse_cost = CASE WHEN oneway THEN -1\n    ELSE length_m / (maxspeed / 3.6) END;"
+  },
+  {
+   "title": "pgr_dijkstra",
+   "kicker": "RUTE DI SQL",
+   "bullets": [
+    "pgr_dijkstra(edges_sql, start_vid, end_vid, directed)",
+    "Bentuk many-to-many: array simpul awal dan tujuan sekaligus",
+    "Hasil: seq, path_seq, start_vid, end_vid, node, edge, cost, agg_cost",
+    "edge = -1 di baris terakhir, agg_cost = total biaya sampai node itu",
+    "Edges SQL dikirim sebagai teks, jadi bisa disaring per kendaraan"
+   ],
+   "code": "SELECT * FROM pgr_dijkstra(\n  'SELECT gid AS id, source, target,\n          cost, reverse_cost FROM ways',\n  1042, 3377, directed => true);"
+  },
+  {
+   "title": "pgr_aStar",
+   "kicker": "RUTE DI SQL",
+   "bullets": [
+    "Sama seperti dijkstra tetapi Edges SQL wajib punya x1, y1, x2, y2",
+    "Opsi heuristic 0-5: 0 nol, 4 Euclidean, 5 Manhattan (bawaan)",
+    "Heuristik memakai koordinat datar: gunakan SRID berunit meter, misalnya UTM",
+    "Koordinat derajat dengan cost detik membuat heuristik salah satuan",
+    "Opsi factor dan epsilon menyetel agresivitas pencarian"
+   ],
+   "code": "SELECT * FROM pgr_aStar(\n  'SELECT gid AS id, source, target, cost,\n          reverse_cost, x1, y1, x2, y2 FROM ways_utm',\n  1042, 3377, heuristic => 4);"
+  },
+  {
+   "title": "pgr_KSP: rute alternatif",
+   "kicker": "RUTE DI SQL",
+   "bullets": [
+    "pgr_KSP(edges_sql, start, end, K) mencari K rute terpendek berbeda",
+    "Hasil punya path_id untuk membedakan tiap rute",
+    "Berguna untuk 'rute alternatif' dan rencana cadangan jalan tutup",
+    "Rute alternatif sering hampir sama: saring yang terlalu mirip",
+    "Opsi heap_paths = true mengembalikan semua jalur yang dihitung"
+   ],
+   "code": "SELECT path_id, path_seq, node, agg_cost\nFROM pgr_KSP(\n  'SELECT gid AS id, source, target, cost,\n          reverse_cost FROM ways',\n  1042, 3377, 3);"
+  },
+  {
+   "title": "Snapping titik ke jaringan",
+   "kicker": "RUTE DI SQL",
+   "bullets": [
+    "Titik pengguna hampir tidak pernah tepat di simpul: harus ditempelkan ke jalan",
+    "ST_ClosestPoint(garis, titik) memberi titik terdekat pada garis",
+    "ST_LineLocatePoint(garis, titik) memberi posisi 0 sampai 1 sepanjang garis",
+    "pgr_findCloseEdges mengembalikan edge_id, fraction, side, distance",
+    "Cara sederhana: pilih simpul terdekat dengan operator KNN <->"
+   ],
+   "code": "SELECT id\nFROM simpul\nORDER BY geom <-> ST_SetSRID(\n  ST_Point(107.61, -6.90), 4326)\nLIMIT 1;"
+  },
+  {
+   "title": "Rute menjadi GeoJSON",
+   "kicker": "RUTE DI SQL",
+   "bullets": [
+    "Gabungkan geometri tepi berurutan sesuai path_seq",
+    "Jika rute melewati tepi dari target ke source, balik geometrinya",
+    "ST_MakeLine dengan ORDER BY menyusun satu garis rute",
+    "ST_AsGeoJSON menghasilkan geometri siap pakai di Leaflet",
+    "Sertakan agg_cost sebagai properti: ETA dan jarak"
+   ],
+   "code": "SELECT ST_AsGeoJSON(ST_MakeLine(\n  CASE WHEN d.node = w.source THEN w.the_geom\n       ELSE ST_Reverse(w.the_geom) END\n  ORDER BY d.path_seq))\nFROM pgr_dijkstra(...) d\nJOIN ways w ON w.gid = d.edge;"
+  },
+  {
+   "title": "OSRM",
+   "kicker": "MESIN ROUTING",
+   "bullets": [
+    "Open Source Routing Machine, C++, lisensi BSD-2-Clause, rilis 26.11.0 (November 2026)",
+    "Alur: osrm-extract, osrm-partition, osrm-customize, lalu osrm-routed (MLD)",
+    "Cepat sekali, bobot dinamis terbatas lewat pembaruan kecepatan",
+    "Layanan: route, table, nearest, match, trip, tile",
+    "Tidak punya isochrone bawaan"
+   ],
+   "code": "osrm-extract -p profiles/car.lua java.osm.pbf\nosrm-partition java.osrm\nosrm-customize java.osrm\nosrm-routed --algorithm mld java.osrm"
+  },
+  {
+   "title": "Valhalla dan GraphHopper",
+   "kicker": "MESIN ROUTING",
+   "bullets": [
+    "Valhalla (C++, MIT, rilis 3.9.3): costing dinamis, isochrone, multimodal",
+    "GraphHopper (Java, Apache-2.0, rilis 11.1): routing, matrix, isochrone",
+    "Mesin sumber terbuka bisa dihosting sendiri: biaya server, bukan per permintaan",
+    "Layanan hosting komersial (GraphHopper Directions API) memakai kuota dan harga",
+    "Pilih: OSRM paling cepat, Valhalla paling lentur, GraphHopper paling mudah dipasang"
+   ],
+   "note": "Selalu cek lisensi dan syarat tiap layanan hosting sebelum dipakai di produk."
+  },
+  {
+   "title": "Respons OSRM route",
+   "kicker": "MESIN ROUTING",
+   "bullets": [
+    "URL: /route/v1/{profile}/{lon,lat;lon,lat}, urutan lon dulu lalu lat",
+    "code bernilai Ok atau NoRoute, routes diurut dari yang paling direkomendasikan",
+    "routes[0].distance dalam meter dan duration dalam detik",
+    "waypoints[].location adalah koordinat hasil snapping, bukan masukan",
+    "geometries=geojson atau polyline6, overview=full untuk geometri lengkap"
+   ],
+   "code": "GET /route/v1/driving/\n  107.61,-6.90;107.65,-6.93\n  ?overview=full&geometries=polyline6\n\n{ code: 'Ok',\n  routes: [{ distance: 6120.3,\n    duration: 812.5, geometry: '...' }],\n  waypoints: [...] }"
+  },
+  {
+   "title": "Polyline dan layanan table",
+   "kicker": "MESIN ROUTING",
+   "bullets": [
+    "geometries default adalah polyline presisi 5, polyline6 untuk presisi 6",
+    "Algoritma: kalikan 1e6, selisih dari titik sebelumnya, geser kiri 1 bit, balik bit jika negatif",
+    "Pecah per 5 bit dari kanan, beri bit 0x20 selain chunk terakhir, tambah 63",
+    "Urutan dalam polyline adalah lat lalu lon, kebalikan dari URL",
+    "table: durations[i][j] dalam detik, null jika tidak ada rute"
+   ],
+   "code": "GET /table/v1/driving/\n  107.61,-6.90;107.65,-6.93;107.58,-6.88\n  ?annotations=duration,distance"
+  },
+  {
+   "title": "Matriks jarak dan waktu",
+   "kicker": "MATRIKS & PENGIRIMAN",
+   "bullets": [
+    "Matriks N x N berisi biaya terpendek antar semua pasangan titik",
+    "pgr_dijkstraCostMatrix(edges_sql, array_simpul, directed)",
+    "OSRM table melakukan hal yang sama lewat HTTP",
+    "Matriks bisa tidak simetris: satu arah dan macet berbeda tiap arah",
+    "Dasar semua masalah pengiriman: urutan kunjungan dihitung dari matriks"
+   ],
+   "code": "SELECT * FROM pgr_dijkstraCostMatrix(\n  'SELECT gid AS id, source, target, cost,\n          reverse_cost FROM ways',\n  ARRAY[1042, 2210, 3377], directed => true);"
+  },
+  {
+   "title": "TSP: nearest neighbour",
+   "kicker": "MATRIKS & PENGIRIMAN",
+   "bullets": [
+    "Traveling Salesman: kunjungi semua titik sekali dengan total terpendek",
+    "Masalah NP-hard: cara pasti tidak skala untuk puluhan titik",
+    "Nearest neighbour: dari titik sekarang selalu ke titik terdekat yang belum dikunjungi",
+    "Cepat O(n^2) tetapi rata-rata sekitar 25 persen lebih panjang dari optimal",
+    "Hasilnya sering menyisakan satu lompatan panjang di akhir"
+   ],
+   "code": "while (sisa.length) {\n  const j = argmin(sisa, k => M[now][k]);\n  rute.push(sisa.splice(j, 1)[0]);\n  now = rute.at(-1);\n}"
+  },
+  {
+   "title": "2-opt, VRP, dan pgr_TSP",
+   "kicker": "MATRIKS & PENGIRIMAN",
+   "bullets": [
+    "2-opt: balik potongan rute jika menukar dua tepi memperpendek total",
+    "Ulangi sampai tidak ada perbaikan: optimum lokal",
+    "VRP: banyak kendaraan, kapasitas, dan jendela waktu, jauh lebih sulit dari TSP",
+    "pgr_TSP(matrix_sql, start_id, end_id) memberi aproksimasi di PostgreSQL",
+    "Solver nyata: OR-Tools, VROOM, jsprit"
+   ],
+   "code": "for (let i = 1; i < n - 1; i++)\n  for (let j = i + 1; j < n; j++)\n    if (selisih(rute, i, j) < 0) balik(rute, i, j);"
+  },
+  {
+   "title": "Isochrone dan drivingDistance",
+   "kicker": "AREA LAYANAN",
+   "bullets": [
+    "Isochrone: batas area yang bisa dicapai dalam waktu atau jarak tertentu",
+    "pgr_drivingDistance(edges_sql, start, distance, directed) mengembalikan simpul terjangkau",
+    "distance memakai satuan cost: detik jika cost detik",
+    "Bentuk poligon dibuat dari titik terjangkau: ST_ConcaveHull",
+    "Valhalla dan GraphHopper menghasilkan poligon isochrone langsung"
+   ],
+   "code": "SELECT node, agg_cost\nFROM pgr_drivingDistance(\n  'SELECT gid AS id, source, target, cost,\n          reverse_cost FROM ways',\n  1042, 600);"
+  },
+  {
+   "title": "Service area puskesmas",
+   "kicker": "AREA LAYANAN",
+   "bullets": [
+    "Pertanyaan: warga mana yang berada dalam 10 menit dari puskesmas?",
+    "drivingDistance dari simpul terdekat tiap puskesmas, distance 600 detik",
+    "Gabungkan semua area: ST_Union atau multi-start dengan equicost",
+    "Warga di luar area adalah kantong layanan (kekurangan akses)",
+    "Bandingkan dengan radius lurus: area jaringan jauh lebih kecil dari lingkaran"
+   ],
+   "note": "Lingkaran 2 km di peta mengira jalan lurus: padahal sungai dan satu arah memotong."
+  },
+  {
+   "title": "Aksesibilitas dan sentralitas",
+   "kicker": "AREA LAYANAN",
+   "bullets": [
+    "Aksesibilitas: berapa fasilitas bisa dicapai dalam batas waktu dari tiap titik",
+    "Kedekatan (closeness): kebalikan rata-rata jarak ke semua simpul lain",
+    "Betweenness: seberapa sering sebuah simpul/tepi dilewati rute terpendek",
+    "Betweenness tinggi menandai titik kritis: jembatan, simpang utama",
+    "Menghitung eksak mahal: O(VE) dengan algoritma Brandes, sampling untuk graf besar"
+   ],
+   "note": "Hitung sentralitas dengan sampel pasangan acak jika graf punya ratusan ribu simpul."
+  },
+  {
+   "title": "Menampilkan rute di peta",
+   "kicker": "PENERAPAN",
+   "bullets": [
+    "Leaflet: L.geoJSON(rute) atau L.polyline(koordinat dibalik jadi lat,lng)",
+    "MapLibre GL JS: source geojson ditambah layer line",
+    "Pasang penanda asal dan tujuan dari waypoints hasil snapping",
+    "Tampilkan ringkasan: jarak (km) dan ETA (menit) dari distance dan duration",
+    "fitBounds ke rute agar seluruh jalur terlihat"
+   ],
+   "code": "const r = (await fetch(url).then(x => x.json())).routes[0];\nL.geoJSON(r.geometry, { style: { weight: 5 } })\n  .addTo(peta);\npeta.fitBounds(L.geoJSON(r.geometry).getBounds());"
+  },
+  {
+   "title": "Bobot dinamis dan kemacetan",
+   "kicker": "PENERAPAN",
+   "bullets": [
+    "Macet berarti bobot berubah menurut jam: kalikan cost dengan faktor",
+    "Jalan tutup: set cost = -1 (pgRouting) atau lewati tepi (kode sendiri)",
+    "Simpan tabel penalti terpisah dan gabungkan di Edges SQL, jangan ubah tabel asli",
+    "CH butuh praproses ulang, MLD hanya perlu osrm-customize ulang",
+    "Rute lama harus dihitung ulang saat kondisi berubah: sediakan ulang otomatis"
+   ],
+   "code": "SELECT w.gid AS id, w.source, w.target,\n  CASE WHEN t.tutup THEN -1\n       ELSE w.cost * COALESCE(t.faktor, 1) END AS cost\nFROM ways w LEFT JOIN kondisi t ON t.gid = w.gid;"
+  },
+  {
+   "title": "Proyek: Perencana Rute Ambulans",
+   "kicker": "PENERAPAN",
+   "bullets": [
+    "Graf kota fiktif dengan bobot waktu dan jalan satu arah",
+    "Jalan tutup mengubah rute: hitung ulang otomatis",
+    "Keluaran: rute, ETA, dan area layanan 10 menit dari tiap pos ambulans",
+    "Susun dari Dijkstra, drivingDistance, dan penanganan jalan tutup",
+    "Perluas sendiri: A*, matriks ke banyak RS, tampilan peta"
+   ],
+   "note": "Semua blok dari bab 1 sampai 10 dipakai di proyek ini."
+  }
+ ]
+}

@@ -1,0 +1,2245 @@
+{
+  "title": "Penginderaan Jauh & Citra Satelit",
+  "description": "Kelas tingkat lanjut: fisika penginderaan jauh, sensor Landsat, Sentinel, MODIS, dan Himawari, model raster dan COG, akses data STAC, indeks spektral, klasifikasi, deteksi perubahan, Python dan GDAL, serta raster di web untuk kasus Indonesia.",
+  "summary": "Kelas ini mengajak kamu memahami citra satelit dari fisikanya: spektrum elektromagnetik, jendela atmosfer, dan tanda spektral vegetasi, air, dan tanah. Dari situ kamu mengenal empat resolusi dan sensor utama (Landsat 8 dan 9, Sentinel-2, Sentinel-1, MODIS, Himawari-9) serta sumber data untuk Indonesia, termasuk batas lisensinya.\n\nBagian tengah membahas cara bekerja dengan raster: band, nodata, geotransform GDAL, GeoTIFF, Cloud Optimized GeoTIFF, katalog STAC, level produk L1C dan L2A, konversi DN ke reflektansi (offset Sentinel-2 dan faktor skala Landsat), mask awan dengan SCL, komposit warna, stretch persentil, dan resampling. Kamu lalu menghitung NDVI, NDWI, MNDWI, NBR, EVI, dan SAVI dengan band yang benar, mengklasifikasi dengan ambang, k-means, dan metode terawasi, dan menilai akurasi dengan confusion matrix, kappa, precision, dan recall.\n\nBagian akhir menerapkannya pada deteksi perubahan (deforestasi dan banjir radar), pemrosesan dengan rasterio, rioxarray, dan GDAL, menyajikan raster lewat titiler dan Leaflet, dan tiga aplikasi di Indonesia: hotspot kebakaran FIRMS, pemantauan mangrove, dan pemetaan banjir. Latihan kodenya memakai Python murni (list 2D sebagai raster), dan proyek akhirnya adalah Pemantau Perubahan Vegetasi.",
+  "tips": [
+    "Baca metadata dulu: jalankan gdalinfo atau cetak properti item STAC sebelum menghitung apa pun (CRS, nodata, skala, offset).",
+    "Jangan menghafal nomor band lintas sensor: NIR adalah B8 di Sentinel-2 tetapi band 5 di Landsat 8 dan 9.",
+    "Hitung indeks dari reflektansi permukaan (L2A atau Landsat L2) setelah awan ditutup; stretch hanya untuk tampilan.",
+    "Laporkan luas bersama akurasi dan catat versi data, produk, serta ambang agar hasilnya bisa diulang.",
+    "Hotspot FIRMS adalah piksel deteksi panas, bukan lokasi api yang pasti dan bukan luas area terbakar.",
+    "Layanan dan kuota data berubah; cek dokumentasi resmi Copernicus, USGS, dan Earth Engine sebelum proyek besar."
+  ],
+  "flashcards": [
+    {
+      "front": "Penginderaan jauh",
+      "back": "Pengukuran sifat objek dari jauh dengan merekam energi elektromagnetik yang dipantulkan atau dipancarkan."
+    },
+    {
+      "front": "Sensor pasif dan aktif",
+      "back": "Pasif memakai energi yang sudah ada (cahaya Matahari); aktif membawa sumber sendiri (radar)."
+    },
+    {
+      "front": "Jendela atmosfer",
+      "back": "Rentang panjang gelombang yang cukup bening bagi atmosfer sehingga sensor dapat merekam permukaan."
+    },
+    {
+      "front": "Tanda spektral",
+      "back": "Kurva pantulan suatu permukaan terhadap panjang gelombang; ciri khas tiap jenis permukaan."
+    },
+    {
+      "front": "Red edge",
+      "back": "Peralihan tajam pantulan vegetasi dari merah yang rendah ke NIR yang tinggi."
+    },
+    {
+      "front": "Empat resolusi",
+      "back": "Spasial (ukuran piksel), spektral (band), radiometrik (bit), temporal (kunjungan ulang)."
+    },
+    {
+      "front": "Landsat 8/9",
+      "back": "OLI 30 m, pankromatik 15 m, termal 100 m; 16 hari per satelit, sekitar 8 hari bersama."
+    },
+    {
+      "front": "Sentinel-2",
+      "back": "13 band, 10/20/60 m, sapuan 290 km, 5 hari dengan dua satelit; gratis."
+    },
+    {
+      "front": "Sentinel-1",
+      "back": "Radar SAR band C, tembus awan, mode IW sapuan 250 km, piksel GRD 10 m."
+    },
+    {
+      "front": "Himawari-9",
+      "back": "Satelit geostasioner Jepang, 16 band, seluruh cakram tiap 10 menit, untuk cuaca dan asap."
+    },
+    {
+      "front": "Nodata",
+      "back": "Nilai penanda piksel tidak valid; tidak boleh ikut dihitung dalam statistik atau indeks."
+    },
+    {
+      "front": "Geotransform GDAL",
+      "back": "(x0, lebar, 0, y0, 0, -tinggi); x = GT0 + kol × GT1, y = GT3 + baris × GT5."
+    },
+    {
+      "front": "Pusat piksel",
+      "back": "Sudut kiri atas ditambah setengah piksel pada kolom dan baris."
+    },
+    {
+      "front": "COG",
+      "back": "GeoTIFF bertile dengan overview yang bisa dibaca sebagian lewat HTTP range request."
+    },
+    {
+      "front": "STAC",
+      "back": "Standar katalog aset geospasial: item, asset, collection, dan API pencarian."
+    },
+    {
+      "front": "Level-1C versus Level-2A",
+      "back": "L1C reflektansi puncak atmosfer; L2A reflektansi permukaan terkoreksi atmosfer plus peta SCL."
+    },
+    {
+      "front": "Reflektansi Sentinel-2 (PB 04.00+)",
+      "back": "(DN + offset) / 10000 dengan offset -1000; DN 0 nodata."
+    },
+    {
+      "front": "Reflektansi Landsat C2 L2",
+      "back": "DN × 0,0000275 - 0,2; nodata 0."
+    },
+    {
+      "front": "SCL",
+      "back": "Peta klasifikasi scene Sentinel-2 L2A; kelas 3, 8, 9, 10 untuk bayangan dan awan."
+    },
+    {
+      "front": "True color dan false color",
+      "back": "True color: merah-hijau-biru; false color vegetasi: NIR-merah-hijau sehingga vegetasi tampak merah."
+    },
+    {
+      "front": "Stretch persentil",
+      "back": "Memangkas ekstrem pada persentil (misalnya 2 dan 98) lalu menskalakan linear ke 0-255."
+    },
+    {
+      "front": "NDVI",
+      "back": "(NIR - merah) / (NIR + merah); Sentinel-2 B8 dan B4, Landsat 8/9 band 5 dan 4."
+    },
+    {
+      "front": "NDWI dan MNDWI",
+      "back": "(Hijau - NIR) / (Hijau + NIR) dan (Hijau - SWIR1) / (Hijau + SWIR1); air bernilai positif."
+    },
+    {
+      "front": "NBR dan dNBR",
+      "back": "NBR = (NIR - SWIR2) / (NIR + SWIR2); dNBR = NBR sebelum - NBR sesudah."
+    },
+    {
+      "front": "OA, precision, recall, kappa",
+      "back": "OA = diagonal / total; precision per kolom; recall per baris; kappa = (po - pe) / (1 - pe)."
+    },
+    {
+      "front": "Deteksi perubahan",
+      "back": "Selisih indeks dua tanggal dengan ambang; syarat koregistrasi, level sama, musim sama, awan ditutup."
+    },
+    {
+      "front": "Backscatter SAR dalam dB",
+      "back": "dB = 10 log10(σ0); air tenang gelap, sekitar -15 sampai -20 dB atau lebih rendah."
+    },
+    {
+      "front": "Hotspot FIRMS",
+      "back": "Piksel deteksi panas MODIS 1 km atau VIIRS 375 m; bukan lokasi api pasti dan bukan luas terbakar."
+    },
+    {
+      "front": "titiler",
+      "back": "Server tile dinamis berbasis FastAPI yang membuat tile saat diminta dari COG."
+    }
+  ],
+  "practice_questions": [
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Rantai penginderaan jauh optik yang benar dari awal sampai akhir adalah",
+      "code": "",
+      "options": [
+        "Matahari, atmosfer, permukaan, atmosfer, sensor",
+        "sensor, permukaan, atmosfer, Matahari, atmosfer, sensor",
+        "permukaan, Matahari, sensor, atmosfer, atmosfer",
+        "atmosfer, sensor, Matahari, permukaan, atmosfer"
+      ],
+      "answer": 0,
+      "explanation": "Energi datang dari Matahari, melewati atmosfer, dipantulkan permukaan, melewati atmosfer lagi, lalu direkam sensor."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Band Sentinel-2 yang berfungsi mengukur uap air atmosfer, bukan memetakan lahan, adalah",
+      "code": "",
+      "options": [
+        "B2",
+        "B8",
+        "B12",
+        "B9"
+      ],
+      "answer": 3,
+      "explanation": "Band 9 sekitar 945 nm berada di penyerapan uap air dan dipakai untuk koreksi atmosfer."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Dua satelit Landsat 8 dan 9 yang bekerja bersama memberi pengamatan di lokasi yang sama kira-kira setiap",
+      "code": "",
+      "options": [
+        "16 hari",
+        "8 hari",
+        "5 hari",
+        "1 hari"
+      ],
+      "answer": 1,
+      "explanation": "Tiap satelit 16 hari; dua satelit berselang menghasilkan sekitar 8 hari."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Berapa hektare luas 2500 piksel Sentinel-2 beresolusi 10 m?",
+      "code": "",
+      "options": [
+        "2,5 hektare",
+        "250 hektare",
+        "25 hektare",
+        "0,25 hektare"
+      ],
+      "answer": 2,
+      "explanation": "2500 × 100 m² = 250.000 m² = 25 hektare."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Koordinat sudut kiri atas piksel kolom 5, baris 3 untuk GT yang sama dengan latihan bab 3 adalah",
+      "code": "GT = (500000, 10, 0, 9300000, 0, -10)\nprint(GT[0] + 5 * GT[1], GT[3] + 3 * GT[5])",
+      "options": [
+        "500050 9299970",
+        "500055 9299965",
+        "500050 9300030",
+        "500005 9299995"
+      ],
+      "answer": 0,
+      "explanation": "x = 500000 + 5 × 10 dan y = 9300000 + 3 × (-10)."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Baris pertama array raster (baris 0) berada di sisi paling utara citra utara-ke-atas.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Baris bertambah ke arah selatan, sehingga baris 0 adalah yang paling utara."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Reflektansi Landsat Collection 2 Level-2 untuk DN 20000 adalah",
+      "code": "",
+      "options": [
+        "0,55",
+        "0,2",
+        "3,5",
+        "0,35"
+      ],
+      "answer": 3,
+      "explanation": "20000 × 0,0000275 = 0,55; dikurangi 0,2 menjadi 0,35."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Komposit warna alami pada Landsat 8 dan 9 memakai band",
+      "code": "",
+      "options": [
+        "5, 4, 3",
+        "4, 3, 2",
+        "7, 6, 4",
+        "6, 5, 2"
+      ],
+      "answer": 1,
+      "explanation": "Merah (4), hijau (3), dan biru (2)."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "NDWI (McFeeters) untuk hijau 0,10 dan NIR 0,05 bernilai",
+      "code": "hijau, nir = 0.10, 0.05\nprint(round((hijau - nir) / (hijau + nir), 2))",
+      "options": [
+        "0.5",
+        "-0.33",
+        "0.33",
+        "0.05"
+      ],
+      "answer": 2,
+      "explanation": "(0,10 - 0,05) / (0,10 + 0,05) = 0,05 / 0,15 = 0,33."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Dari confusion matrix, recall suatu kelas dihitung dengan membagi diagonal dengan",
+      "code": "",
+      "options": [
+        "total baris kelas itu",
+        "total kolom kelas itu",
+        "jumlah seluruh sampel uji",
+        "jumlah kelas"
+      ],
+      "answer": 0,
+      "explanation": "Recall: dari semua piksel yang sebenarnya kelas ini, berapa yang ditemukan."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Menurunkan ambang perubahan NDVI membuat peta perubahan lebih peka tetapi juga lebih berderau.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Ambang kecil menangkap perubahan halus bersama derau."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Parameter titiler yang menerapkan aljabar band seperti NDVI langsung saat tile diminta adalah",
+      "code": "",
+      "options": [
+        "bidx",
+        "colormap_name",
+        "rescale",
+        "expression"
+      ],
+      "answer": 3,
+      "explanation": "expression menerima rumus seperti (b2-b1)/(b2+b1)."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Titik hotspot VIIRS yang biasanya dibuang untuk mengurangi alarm palsu memiliki confidence",
+      "code": "",
+      "options": [
+        "h (tinggi)",
+        "l (rendah)",
+        "n (nominal)",
+        "semua nilai sama dipakai"
+      ],
+      "answer": 1,
+      "explanation": "Confidence l menandai deteksi yang kurang yakin."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Satu hotspot FIRMS sama dengan satu hektare area terbakar.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Hotspot adalah piksel deteksi panas, bukan ukuran luas area terbakar."
+    }
+  ],
+  "exam_questions": [
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Sensor yang membawa sumber energi sendiri disebut",
+      "code": "",
+      "options": [
+        "sensor pasif",
+        "sensor termal",
+        "sensor aktif",
+        "sensor pankromatik"
+      ],
+      "answer": 2,
+      "explanation": "Radar mengirim pulsa lalu mengukur gema, itulah sensor aktif."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Wilayah spektrum 1,3 sampai 3 µm disebut",
+      "code": "",
+      "options": [
+        "inframerah gelombang pendek (SWIR)",
+        "inframerah dekat (NIR)",
+        "ultraviolet (di bawah 0,4 µm)",
+        "inframerah termal"
+      ],
+      "answer": 0,
+      "explanation": "SWIR peka terhadap kadar air daun dan tanah."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Pada tanda spektral, peralihan tajam dari merah yang rendah ke NIR yang tinggi pada vegetasi disebut",
+      "code": "",
+      "options": [
+        "jendela atmosfer",
+        "piksel campuran",
+        "offset radiometrik",
+        "red edge"
+      ],
+      "answer": 3,
+      "explanation": "Red edge adalah dasar banyak indeks vegetasi."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Air bersih memantulkan hampir nol pada NIR dan SWIR.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Air menyerap energi di panjang gelombang itu sehingga tampak sangat gelap."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Lebar sapuan Sentinel-2 kira-kira",
+      "code": "",
+      "options": [
+        "185 km",
+        "290 km",
+        "10 km",
+        "2000 km"
+      ],
+      "answer": 1,
+      "explanation": "Sapuan MSI adalah 290 km; Landsat sekitar 185 km."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Kunjungan ulang nominal Sentinel-2 dengan dua satelit di khatulistiwa adalah",
+      "code": "",
+      "options": [
+        "16 hari",
+        "1 jam",
+        "5 hari",
+        "30 hari"
+      ],
+      "answer": 2,
+      "explanation": "Satu satelit 10 hari, dua satelit 5 hari."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Satelit geostasioner Himawari-9 paling berguna untuk",
+      "code": "",
+      "options": [
+        "memantau awan, hujan, dan asap hampir kontinu",
+        "memetakan batas kavling tanah satu per satu",
+        "mengukur ketinggian tanah ke sentimeter",
+        "memetakan dasar laut"
+      ],
+      "answer": 0,
+      "explanation": "Resolusi 0,5 sampai 2 km dan pemindaian tiap 10 menit cocok untuk cuaca."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Perubahan lembaga yang terjadi pada LAPAN pada 2021 adalah",
+      "code": "",
+      "options": [
+        "diubah menjadi perusahaan swasta",
+        "dipindahkan ke Eropa",
+        "ditutup tanpa pengganti",
+        "dilebur ke BRIN"
+      ],
+      "answer": 3,
+      "explanation": "Stasiun bumi Parepare kini berada di bawah BRIN."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Piksel 30 m pada Landsat seluas",
+      "code": "",
+      "options": [
+        "0,009 hektare",
+        "0,09 hektare",
+        "0,03 hektare",
+        "9 hektare"
+      ],
+      "answer": 1,
+      "explanation": "30 × 30 = 900 m² = 0,09 hektare."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Memperkecil piksel 10 kali lipat membuat jumlah piksel naik 100 kali lipat.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Pengecilan berlaku pada dua arah, baris dan kolom."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Overview pada raster berfungsi sebagai",
+      "code": "",
+      "options": [
+        "cadangan data bila berkas rusak",
+        "daftar nama band dan satuannya yang tersimpan",
+        "salinan beresolusi lebih rendah untuk zoom keluar",
+        "kunci enkripsi berkas"
+      ],
+      "answer": 2,
+      "explanation": "Piramida overview mempercepat tampilan pada skala kecil."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Geotransform GDAL (100, 5, 0, 200, 0, -5). Koordinat sudut piksel kolom 2, baris 4 adalah",
+      "code": "gt = (100, 5, 0, 200, 0, -5)\nprint(gt[0] + 2 * gt[1], gt[3] + 4 * gt[5])",
+      "options": [
+        "110 180",
+        "105,5 195,5",
+        "110 220",
+        "102 196"
+      ],
+      "answer": 0,
+      "explanation": "x = 100 + 2 × 5 = 110; y = 200 + 4 × (-5) = 180."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Koleksi STAC yang berisi item sejenis, misalnya sentinel-2-l2a, disebut",
+      "code": "",
+      "options": [
+        "asset (berkas milik item)",
+        "bbox",
+        "overview",
+        "collection"
+      ],
+      "answer": 3,
+      "explanation": "Collection mengelompokkan item; asset adalah berkas milik item."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Produk Sentinel-2 L1C berisi",
+      "code": "",
+      "options": [
+        "reflektansi permukaan terkoreksi atmosfer",
+        "reflektansi puncak atmosfer",
+        "suhu permukaan laut",
+        "hanya data piksel awan"
+      ],
+      "answer": 1,
+      "explanation": "L1C belum dikoreksi atmosfer; L2A sudah."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Offset reflektansi Sentinel-2 ditentukan oleh baseline produk, bukan tanggal pengamatan.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Produk yang diproses ulang bisa memakai baseline baru untuk tanggal lama."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Reflektansi Sentinel-2 untuk DN 3000 dengan offset -1000 adalah",
+      "code": "",
+      "options": [
+        "0,3 (tanpa offset)",
+        "0,4",
+        "0,2",
+        "2,0"
+      ],
+      "answer": 2,
+      "explanation": "(3000 - 1000) / 10000 = 0,2."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Output kode ini adalah",
+      "code": "band = [10, 20, 30]\nscl = [4, 9, 6]\nprint([v if s != 9 else None for v, s in zip(band, scl)])",
+      "options": [
+        "[10, None, 30]",
+        "[10, 20, 30]",
+        "[None, 20, None]",
+        "[10, 30]"
+      ],
+      "answer": 0,
+      "explanation": "Hanya piksel dengan SCL 9 (awan tinggi) yang diganti None."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Landsat Collection 2 memakai DN 0 sebagai nilai nodata.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Fill value Collection 2 adalah 0, bukan -9999 seperti Collection 1."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Komposit B11-B8-B2 pada Sentinel-2 umumnya dipakai untuk",
+      "code": "",
+      "options": [
+        "warna alami seperti foto biasa",
+        "pemetaan air dalam",
+        "peta suhu permukaan",
+        "pemantauan pertanian"
+      ],
+      "answer": 3,
+      "explanation": "Kombinasi SWIR1, NIR, dan biru membedakan fase tanaman dan lahan."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Stretch persentil 2-98 dipilih terutama karena",
+      "code": "",
+      "options": [
+        "menambah resolusi spasial",
+        "tidak terseret piksel ekstrem seperti awan",
+        "mengoreksi hamburan atmosfer",
+        "mengubah CRS citra"
+      ],
+      "answer": 1,
+      "explanation": "Pemangkasan ekstrem membuat kontras sebagian besar piksel tampil baik."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Perhitungan indeks sebaiknya memakai nilai asli reflektansi, bukan nilai hasil stretch 0 sampai 255.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Stretch hanya untuk tampilan dan menghapus makna fisik nilai."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Interpolasi bilinear pada [[0, 10], [20, 30]] di posisi (0,5, 0,5) memberi",
+      "code": "",
+      "options": [
+        "10 (piksel terdekat)",
+        "20",
+        "15",
+        "30"
+      ],
+      "answer": 2,
+      "explanation": "Rata-rata empat piksel: (0 + 10 + 20 + 30) / 4 = 15."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Nilai NDVI di bawah 0 paling mungkin menandakan",
+      "code": "",
+      "options": [
+        "air, salju, atau awan",
+        "hutan lebat dan rapat",
+        "sawah yang matang",
+        "vegetasi rapat"
+      ],
+      "answer": 0,
+      "explanation": "Pada air NIR lebih rendah daripada merah sehingga hasil negatif."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Rumus EVI memakai band biru terutama untuk",
+      "code": "",
+      "options": [
+        "menambah resolusi",
+        "menandai awan tebal saja",
+        "menghitung suhu",
+        "mengurangi pengaruh atmosfer"
+      ],
+      "answer": 3,
+      "explanation": "Band biru membantu mengoreksi hamburan atmosfer pada EVI."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Hasil kode ini adalah",
+      "code": "nir, swir2 = 0.10, 0.25\nprint(round((nir - swir2) / (nir + swir2), 2))",
+      "options": [
+        "0.43",
+        "-0.43",
+        "-0.15",
+        "0.35"
+      ],
+      "answer": 1,
+      "explanation": "(0,10 - 0,25) / (0,10 + 0,25) = -0,15 / 0,35, nilai negatif khas bekas bakar."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Dengan L = 0,5 dan NIR 0,45 serta merah 0,05, SAVI sama dengan",
+      "code": "",
+      "options": [
+        "0,8",
+        "0,4",
+        "0,6",
+        "1,0"
+      ],
+      "answer": 2,
+      "explanation": "1,5 × 0,40 / (0,45 + 0,05 + 0,5) = 0,6."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Dalam k-means, pusat klaster dihitung ulang sebagai",
+      "code": "",
+      "options": [
+        "rata-rata anggota klaster",
+        "nilai maksimum klaster",
+        "titik pertama yang masuk klaster",
+        "median seluruh data"
+      ],
+      "answer": 0,
+      "explanation": "Pusat baru adalah rata-rata nilai piksel yang tergabung."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Klaster hasil k-means otomatis sama dengan kelas informasi seperti hutan dan sawah.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Klaster bersifat spektral; kamu yang menafsirkan dan menamai."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Pada confusion matrix, baris menyatakan",
+      "code": "",
+      "options": [
+        "kelas prediksi",
+        "nomor band",
+        "tanggal akuisisi citra",
+        "kelas referensi"
+      ],
+      "answer": 3,
+      "explanation": "Konvensi bab ini: baris referensi, kolom prediksi."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Jika 16 dari 20 titik uji diklasifikasi benar, overall accuracy-nya",
+      "code": "",
+      "options": [
+        "0,16 (16 persen)",
+        "0,80",
+        "0,20",
+        "0,64"
+      ],
+      "answer": 1,
+      "explanation": "16 dibagi 20 sama dengan 0,80."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Data uji dan data latih boleh berupa piksel yang sama selama jumlahnya besar.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Piksel yang sama membuat akurasi terlalu optimis; pisahkan per poligon."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Model yang selalu menjawab \"tidak banjir\" pada wilayah 95 persen kering akan memiliki OA",
+      "code": "",
+      "options": [
+        "0 persen",
+        "50 persen",
+        "95 persen",
+        "5 persen"
+      ],
+      "answer": 2,
+      "explanation": "OA tinggi walau recall kelas banjir nol, bukti OA menyesatkan."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Perubahan NDVI paling tepat dibandingkan antara",
+      "code": "",
+      "options": [
+        "dua tanggal pada musim yang sama",
+        "musim hujan dan musim kemarau",
+        "satu tanggal dan tanggal mana saja",
+        "dua sensor tanpa koreksi"
+      ],
+      "answer": 0,
+      "explanation": "Musim yang sama menghindari perubahan fenologi."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "dNBR dihitung sebagai NBR sebelum dikurangi NBR sesudah.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Agar nilai positif tinggi berarti kerusakan vegetasi akibat kebakaran."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Hasil kode ini adalah",
+      "code": "print(10 * __import__('math').log10(0.1))",
+      "options": [
+        "-1.0",
+        "10.0",
+        "0.1",
+        "-10.0"
+      ],
+      "answer": 3,
+      "explanation": "log10(0,1) = -1 dikali 10 sama dengan -10 dB."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Pada radar, air tenang tampil gelap karena",
+      "code": "",
+      "options": [
+        "air menyerap semua cahaya Matahari",
+        "gelombang dipantulkan menjauh dari sensor",
+        "air memancarkan panas yang terukur sensor",
+        "sensor mati di atas air"
+      ],
+      "answer": 1,
+      "explanation": "Pantulan cermin membuat sedikit energi kembali ke antena."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Perintah untuk mengubah GeoTIFF menjadi COG dengan GDAL memakai",
+      "code": "",
+      "options": [
+        "gdalinfo -cog berkas.tif",
+        "gdalwarp -cutline",
+        "gdal_translate -of COG",
+        "gdal_calc.py -cog"
+      ],
+      "answer": 2,
+      "explanation": "Driver COG ada pada gdal_translate dan gdalwarp."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Opsi gdalwarp untuk memotong raster dengan poligon adalah",
+      "code": "",
+      "options": [
+        "-cutline",
+        "-projwin (milik gdal_translate)",
+        "-co",
+        "-of COG"
+      ],
+      "answer": 0,
+      "explanation": "-cutline memakai geometri sebagai pemotong; -projwin milik gdal_translate."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "titiler mengharuskan kamu merender semua tile terlebih dahulu sebelum disajikan.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "titiler membuat tile saat diminta dari COG."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Cara FIRMS memberi tahu angka tingkat keyakinan pada deteksi VIIRS adalah dengan huruf",
+      "code": "",
+      "options": [
+        "a, b, dan c",
+        "0 sampai 100 persen untuk semua sensor",
+        "x, y, dan z",
+        "l, n, dan h"
+      ],
+      "answer": 3,
+      "explanation": "Pada VIIRS confidence bernilai l, n, atau h; MODIS memakai angka."
+    }
+  ],
+  "prerequisites": [
+    "python",
+    "dasar-sig-dan-data-spasial"
+  ],
+  "chapters": [
+    {
+      "slug": "fisika-penginderaan-jauh",
+      "title": "Fisika penginderaan jauh: spektrum, jendela atmosfer, tanda spektral",
+      "est_minutes": 30,
+      "slide_from": 2,
+      "slide_to": 4,
+      "body": "## Tujuan\n\n- Menjelaskan prinsip penginderaan jauh: sumber energi, interaksi dengan permukaan, dan sensor.\n- Menyebut wilayah spektrum elektromagnetik yang dipakai satelit dan alasan adanya jendela atmosfer.\n- Membaca tanda spektral vegetasi, air, dan tanah, lalu menghubungkannya dengan indeks seperti NDVI.\n- Membedakan sensor pasif dan aktif.\n\n## Dari mana datangnya sebuah piksel\n\nDi kelas Dasar SIG kamu sudah mengenal raster sebagai grid sel bernilai. Kelas ini membahas raster yang paling sering kamu temui di dunia kerja: **citra satelit**. Sebelum menghitung apa pun, kamu perlu tahu dari mana angka dalam piksel itu berasal, karena semua keputusan analisis (band mana yang dipakai, kapan citra boleh dibandingkan, kenapa hasilnya aneh) kembali ke fisika dasarnya.\n\n**Penginderaan jauh** adalah pengukuran sifat objek tanpa menyentuhnya, dengan merekam energi elektromagnetik yang dipantulkan atau dipancarkan objek itu. Rantainya sederhana:\n\n1. Sumber energi, biasanya Matahari, mengirim radiasi ke permukaan bumi.\n2. Radiasi menembus atmosfer, sebagian diserap atau dihamburkan.\n3. Permukaan (daun, air, tanah, aspal) memantulkan sebagian dan menyerap sisanya, dengan pola yang bergantung pada panjang gelombang.\n4. Energi yang kembali melewati atmosfer lagi dan ditangkap sensor di satelit.\n5. Sensor mengubahnya menjadi angka, dikirim ke stasiun bumi, diolah menjadi citra.\n\n**Sensor pasif** hanya merekam energi yang sudah ada, misalnya cahaya Matahari yang dipantulkan. Landsat dan Sentinel-2 adalah sensor pasif: tanpa Matahari (malam hari) citra optiknya gelap. **Sensor aktif** membawa sumber energinya sendiri. Radar seperti Sentinel-1 mengirim pulsa gelombang mikro lalu mengukur gema yang kembali, sehingga bisa bekerja siang dan malam.\n\n## Spektrum elektromagnetik\n\nCahaya hanyalah satu bagian kecil dari spektrum elektromagnetik. Semua gelombang elektromagnetik merambat dengan kecepatan cahaya c sekitar 3 x 10^8 m/s, dan hubungan antara panjang gelombang λ dan frekuensi f adalah:\n\n```text\nc = λ × f\n```\n\nPanjang gelombang pendek berarti frekuensi tinggi. Dalam penginderaan jauh optik, panjang gelombang biasanya dinyatakan dalam mikrometer (µm) atau nanometer (nm); 1 µm = 1000 nm. Pembagian yang lazim dipakai:\n\n| Wilayah | Rentang kira-kira | Catatan |\n|---|---|---|\n| Ultraviolet | di bawah 0,4 µm | Hampir seluruhnya diserap ozon |\n| Tampak | 0,4 sampai 0,7 µm | Biru, hijau, merah |\n| Inframerah dekat (NIR) | 0,7 sampai 1,3 µm | Sangat penting untuk vegetasi |\n| Inframerah gelombang pendek (SWIR) | 1,3 sampai 3 µm | Peka terhadap kadar air daun dan tanah |\n| Inframerah termal (TIR) | sekitar 8 sampai 14 µm | Suhu permukaan, bukan pantulan |\n| Gelombang mikro | milimeter sampai sentimeter | Radar, tembus awan |\n\nBatas antarwilayah tidak mutlak; sumber berbeda menarik garis di tempat yang sedikit berbeda. Latihan di akhir bab memakai batas pada tabel ini supaya hasilnya pasti.\n\n## Jendela atmosfer\n\nAtmosfer bukan kaca bening. Uap air, karbon dioksida, ozon, dan partikel menyerap serta menghamburkan sebagian panjang gelombang. Ada rentang yang hampir buntu (misalnya sekitar 1,4 µm dan 1,9 µm yang diserap uap air), dan ada rentang yang cukup bening sehingga energi bisa lewat. Rentang yang bening itu disebut **jendela atmosfer**.\n\n![Spektrum dan jendela atmosfer](slide:3)\n\nPerancang sensor memilih band di dalam jendela atmosfer. Sentinel-2 punya band 9 (sekitar 945 nm, penyerapan uap air) dan band 10 (sekitar 1375 nm, sirus) bukan untuk melihat permukaan, tetapi untuk mengukur uap air dan awan tipis agar koreksi atmosfer lebih tepat. Itu sebabnya band 9 dan 10 tidak dipakai untuk memetakan lahan.\n\nHamburan atmosfer paling kuat pada panjang gelombang pendek. Karena itu band biru paling terpengaruh kabut dan aerosol, sedangkan SWIR hampir tidak. Efek ini nanti kamu temui lagi saat membahas koreksi atmosfer dan perbedaan produk L1C dan L2A.\n\nGelombang mikro hampir tidak terpengaruh awan, sehingga radar memberi data di daerah yang hampir selalu berawan. Indonesia, dengan musim hujan panjang, sangat diuntungkan oleh hal ini.\n\n## Pantulan spektral\n\nSetiap jenis permukaan memantulkan energi dengan pola khas di setiap panjang gelombang. Grafik pantulan terhadap panjang gelombang disebut **tanda spektral** (*spectral signature*). Pantulan dinyatakan sebagai perbandingan energi yang dipantulkan terhadap energi yang datang, bernilai 0 sampai 1 (atau 0 sampai 100 persen).\n\n**Vegetasi sehat.** Klorofil menyerap cahaya biru dan merah untuk fotosintesis, jadi pantulan merah rendah dan hijau sedikit lebih tinggi (itulah sebabnya daun tampak hijau). Pada NIR, struktur sel daun memantulkan sangat kuat, bisa 40 sampai 60 persen. Peralihan tajam dari merah yang rendah ke NIR yang tinggi disebut *red edge*. Pada SWIR pantulan turun lagi karena kandungan air daun.\n\n**Air.** Air bersih menyerap hampir semua energi di NIR dan SWIR, jadi pantulannya nyaris nol di sana. Di wilayah tampak, air memantulkan sedikit cahaya biru dan hijau. Air keruh (banyak sedimen) memantulkan lebih banyak di merah.\n\n**Tanah dan lahan terbuka.** Pantulan naik pelan dari tampak ke SWIR. Tanah lembap lebih gelap daripada tanah kering. Kandungan bahan organik dan oksida besi mengubah bentuk kurvanya.\n\nGambar kasarnya, dengan nilai ilustrasi:\n\n```text\n            Merah   NIR    SWIR\nVegetasi    0,04    0,45   0,20\nAir         0,03    0,01   0,005\nTanah       0,25    0,30   0,38\n```\n\nAngka ini hanya contoh untuk belajar; nilai nyata berubah menurut spesies, musim, kelembapan, dan sudut matahari. Namun polanya konsisten, dan pola itulah yang dipakai di seluruh kelas ini.\n\n## Dari pola ke indeks\n\nPerhatikan tabel di atas. Pada vegetasi, NIR jauh lebih besar daripada merah. Pada tanah keduanya mirip. Pada air, NIR lebih kecil daripada merah atau keduanya rendah. Selisih ternormalisasi antara NIR dan merah dengan demikian membedakan ketiganya:\n\n```text\nNDVI = (NIR - Merah) / (NIR + Merah)\nVegetasi: (0,45 - 0,04) / (0,45 + 0,04) = 0,84\nTanah   : (0,30 - 0,25) / (0,30 + 0,25) = 0,09\nAir     : (0,01 - 0,03) / (0,01 + 0,03) = -0,50\n```\n\nItulah ide di balik hampir semua indeks spektral: pilih dua band yang perilakunya berlawanan pada objek yang kamu cari, lalu normalkan selisihnya agar tidak terlalu terpengaruh terang-gelapnya cahaya. Bab 6 membahasnya lengkap.\n\n## Mengenali kelas dari tanda spektral\n\nCara paling dasar untuk mengklasifikasi: bandingkan nilai piksel dengan tanda spektral acuan, lalu pilih yang paling dekat. Jarak Euclid antara dua titik di ruang band adalah akar jumlah kuadrat selisih tiap band:\n\n```python\nimport math\n\ndef jarak(a, b):\n    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))\n```\n\nBila sebuah piksel punya nilai (merah, NIR, SWIR) = (0,05, 0,50, 0,22), jaraknya ke vegetasi sangat kecil, sehingga ia ditebak sebagai vegetasi. Metode ini disebut klasifikasi jarak minimum dan akan kembali di bab klasifikasi. Latihan kedua di bab ini memintamu menulisnya.\n\n## Kesalahan yang sering terjadi\n\n- **Menganggap citra sebagai foto.** Nilai piksel adalah ukuran fisik (radiansi atau pantulan), bukan sekadar warna. Warna baru muncul saat kamu menugaskan band ke kanal layar.\n- **Mencampur band dari sensor berbeda tanpa memeriksa panjang gelombangnya.** Band merah Landsat 8 (0,64 sampai 0,67 µm) dan Sentinel-2 B4 (sekitar 665 nm) mirip, tetapi tidak identik.\n- **Lupa bahwa sensor optik tidak melihat menembus awan.** Untuk daerah berawan permanen, pertimbangkan radar atau komposit banyak tanggal.\n- **Menyimpulkan dari satu piksel.** Satu piksel 10 m adalah campuran banyak benda. Tanda spektral murni jarang ada; yang ada adalah campuran.\n\n## Rangkuman\n\n- Penginderaan jauh mengukur energi elektromagnetik yang dipantulkan atau dipancarkan permukaan; sensor pasif memakai Matahari, sensor aktif membawa sumber sendiri.\n- Hubungan c = λ × f; satelit memakai band di jendela atmosfer, dan radar tembus awan.\n- Wilayah penting: tampak, NIR, SWIR, termal, dan gelombang mikro.\n- Vegetasi rendah di merah dan tinggi di NIR, air nyaris nol di NIR dan SWIR, tanah naik pelan ke SWIR.\n- Pola berlawanan antarband menjadi dasar indeks seperti NDVI, dan jarak ke tanda spektral menjadi dasar klasifikasi paling sederhana.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Landsat 8 dan Sentinel-2 termasuk sensor",
+          "code": "",
+          "options": [
+            "aktif, karena membawa sumber energi sendiri",
+            "aktif, karena mengirim pulsa gelombang mikro ke permukaan",
+            "pasif",
+            "pasif, tetapi hanya bekerja pada malam hari"
+          ],
+          "answer": 2,
+          "explanation": "Keduanya optik dan mengandalkan cahaya Matahari yang dipantulkan; radar seperti Sentinel-1 yang aktif."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Hubungan antara kecepatan cahaya, panjang gelombang, dan frekuensi adalah",
+          "code": "",
+          "options": [
+            "c = λ × f",
+            "c = λ / f (dibagi frekuensi)",
+            "c = f / λ",
+            "c = λ + f"
+          ],
+          "answer": 0,
+          "explanation": "Kecepatan rambat sama dengan panjang gelombang dikali frekuensi, jadi panjang gelombang pendek berarti frekuensi tinggi."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Ciri tanda spektral vegetasi sehat yang menjadi dasar NDVI adalah",
+          "code": "",
+          "options": [
+            "pantulan merah tinggi dan pantulan NIR rendah",
+            "pantulan hampir sama di semua band tampak dan inframerah",
+            "pantulan nol di semua band tampak dan SWIR",
+            "pantulan merah rendah dan pantulan NIR tinggi"
+          ],
+          "answer": 3,
+          "explanation": "Klorofil menyerap merah, sedangkan struktur sel daun memantulkan NIR dengan kuat."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Radar dapat merekam permukaan bumi menembus awan karena gelombang mikro hampir tidak terpengaruh awan.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Gelombang mikro tembus awan, sehingga radar bekerja dalam kondisi berawan dan juga malam hari."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Wilayah spektrum dari panjang gelombang",
+          "prompt": "Tulis `wilayah(nm)` yang menerima panjang gelombang dalam nanometer dan mengembalikan nama wilayah spektrum:\n\n| Rentang (nm) | Hasil |\n|---|---|\n| di bawah 400 | `UV` |\n| 400 sampai kurang dari 700 | `tampak` |\n| 700 sampai kurang dari 1300 | `NIR` |\n| 1300 sampai kurang dari 3000 | `SWIR` |\n| 3000 sampai kurang dari 8000 | `MWIR` |\n| 8000 sampai 14000 | `TIR` |\n| lebih dari 14000 | `lainnya` |",
+          "starter": {
+            "code": "def wilayah(nm):\n    # TODO: kembalikan nama wilayah spektrum\n    return None\n"
+          },
+          "solution": {
+            "code": "def wilayah(nm):\n    if nm < 400: return 'UV'\n    if nm < 700: return 'tampak'\n    if nm < 1300: return 'NIR'\n    if nm < 3000: return 'SWIR'\n    if nm < 8000: return 'MWIR'\n    if nm <= 14000: return 'TIR'\n    return 'lainnya'\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Hijau 550 nm adalah tampak",
+              "check": "wilayah(550) == 'tampak'"
+            },
+            {
+              "name": "Batas 400 nm sudah tampak",
+              "check": "wilayah(400) == 'tampak'"
+            },
+            {
+              "name": "Batas 700 nm sudah NIR",
+              "check": "wilayah(700) == 'NIR' and wilayah(842) == 'NIR'"
+            },
+            {
+              "name": "Sentinel-2 B11 (1610 nm) adalah SWIR",
+              "check": "wilayah(1610) == 'SWIR' and wilayah(2190) == 'SWIR'"
+            },
+            {
+              "name": "Termal 11000 nm adalah TIR",
+              "check": "wilayah(11000) == 'TIR' and wilayah(14000) == 'TIR'"
+            },
+            {
+              "name": "UV, MWIR, dan lainnya",
+              "check": "wilayah(300) == 'UV' and wilayah(3000) == 'MWIR' and wilayah(20000) == 'lainnya'"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Kenali permukaan dari tanda spektral",
+          "prompt": "Setiap piksel punya tiga nilai pantulan: `(merah, NIR, SWIR)`. Tulis `jarak(a, b)` (jarak Euclid dua tupel) dan `tebak(piksel)` yang mengembalikan nama kelas dari `REF` dengan tanda spektral paling dekat.",
+          "starter": {
+            "code": "def jarak(a, b):\n    # TODO\n    return None\n\ndef tebak(piksel):\n    # TODO: nama kelas di REF yang paling dekat\n    return None\n"
+          },
+          "solution": {
+            "code": "import math\n\ndef jarak(a, b):\n    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))\n\ndef tebak(piksel):\n    return min(REF, key=lambda k: jarak(REF[k], piksel))\n"
+          },
+          "setup": "REF = {\n    'vegetasi': (0.04, 0.45, 0.20),\n    'air': (0.03, 0.01, 0.005),\n    'tanah': (0.25, 0.30, 0.38),\n}\n",
+          "tests": [
+            {
+              "name": "jarak 3-4-5",
+              "check": "jarak((0, 0, 0), (3, 4, 0)) == 5.0"
+            },
+            {
+              "name": "jarak dengan diri sendiri nol",
+              "check": "jarak((0.1, 0.2, 0.3), (0.1, 0.2, 0.3)) == 0.0"
+            },
+            {
+              "name": "Piksel hijau subur adalah vegetasi",
+              "check": "tebak((0.05, 0.50, 0.22)) == 'vegetasi'"
+            },
+            {
+              "name": "Piksel gelap NIR rendah adalah air",
+              "check": "tebak((0.04, 0.02, 0.01)) == 'air'"
+            },
+            {
+              "name": "Piksel terang adalah tanah",
+              "check": "tebak((0.22, 0.28, 0.35)) == 'tanah'"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "resolusi-dan-sensor",
+      "title": "Empat resolusi dan sensor: Landsat, Sentinel, MODIS, Himawari",
+      "est_minutes": 35,
+      "slide_from": 5,
+      "slide_to": 8,
+      "body": "## Tujuan\n\n- Membedakan empat resolusi citra: spasial, spektral, radiometrik, dan temporal.\n- Menyebut karakter utama Landsat 8/9, Sentinel-2, Sentinel-1, MODIS, dan Himawari-9.\n- Memilih sensor yang cocok untuk sebuah pertanyaan.\n- Menghitung luas, jumlah piksel, dan ukuran data mentah dari resolusi.\n- Mengenal sumber data citra yang relevan untuk Indonesia beserta batas lisensinya.\n\n## Empat resolusi, empat kompromi\n\nOrang sering berkata \"citranya beresolusi tinggi\" tanpa menyebut resolusi yang mana. Dalam penginderaan jauh ada empat, dan menaikkan satu biasanya mengorbankan yang lain, karena sensor punya batas jumlah data yang bisa direkam dan dikirim ke bumi.\n\n**Resolusi spasial** adalah ukuran piksel di lapangan. Piksel 10 m mewakili kotak 10 m × 10 m. Makin kecil pikselnya, makin halus detailnya, tetapi makin sempit sapuan yang bisa dicakup dan makin besar datanya.\n\n**Resolusi spektral** adalah jumlah dan lebar band. Citra multispektral punya beberapa band lebar (Sentinel-2: 13 band, Landsat 8: 11 band). Citra hiperspektral punya ratusan band sempit sehingga kurva pantulannya hampir kontinu.\n\n**Resolusi radiometrik** adalah jumlah tingkat nilai yang bisa dibedakan sensor, dinyatakan dalam bit. 8 bit berarti 256 tingkat, 12 bit berarti 4096 tingkat, 16 bit berarti 65.536 tingkat. Resolusi radiometrik tinggi membuat perbedaan halus (misalnya antara air jernih dan agak keruh) tetap terbaca. Sentinel-2 merekam 12 bit lalu menyimpannya dalam bilangan bulat 16 bit.\n\n**Resolusi temporal** adalah selang waktu antara dua pengamatan di lokasi yang sama. Untuk memantau banjir atau kebakaran, hitungan hari sangat penting. Untuk memantau perubahan tutupan hutan tahunan, selang beberapa minggu sudah memadai.\n\n![Empat jenis resolusi](slide:5)\n\nUkuran praktis resolusi spasial yang sering kamu hitung:\n\n```python\ndef luas_ha(n_piksel, res_m):\n    return n_piksel * res_m * res_m / 10000\n\nprint(luas_ha(1000, 10))   # 10.0 hektare\nprint(luas_ha(50, 30))     # 4.5 hektare\n```\n\nSatu piksel 10 m seluas 100 m², yaitu 0,01 hektare. Satu piksel Landsat 30 m seluas 900 m², yaitu 0,09 hektare.\n\n## Berapa besar datanya\n\nMemperkecil piksel 10 kali lipat menambah jumlah piksel 100 kali lipat. Satu tile Sentinel-2 mencakup sekitar 110 km × 110 km, jadi pada 10 m ada sekitar 10.980 × 10.980 piksel. Ukuran mentah satu band 16 bit tanpa kompresi:\n\n```text\n10980 × 10980 piksel × 2 byte = 241.120.800 byte ≈ 230 MiB\n```\n\nSatu produk lengkap dengan 13 band, sebagian pada 20 m dan 60 m, berukuran ratusan MiB sampai sekitar satu GB setelah dikompresi dan dibungkus. Karena itu kamu hampir selalu ingin memotong area yang dibutuhkan, bukan mengunduh semuanya. Format dan akses data yang memungkinkan itu dibahas di bab 3 dan 4.\n\n## Landsat 8 dan 9\n\nProgram Landsat (USGS dan NASA) adalah arsip citra satelit sipil terpanjang di dunia, sejak 1972. Landsat 8 diluncurkan 2013 dan Landsat 9 pada 2021, keduanya membawa sensor OLI (optik) dan TIRS (termal).\n\n| Band | Nama | Panjang gelombang (µm) | Resolusi |\n|---|---|---|---|\n| 1 | Coastal aerosol | 0,43 - 0,45 | 30 m |\n| 2 | Biru | 0,45 - 0,51 | 30 m |\n| 3 | Hijau | 0,53 - 0,59 | 30 m |\n| 4 | Merah | 0,64 - 0,67 | 30 m |\n| 5 | NIR | 0,85 - 0,88 | 30 m |\n| 6 | SWIR 1 | 1,57 - 1,65 | 30 m |\n| 7 | SWIR 2 | 2,11 - 2,29 | 30 m |\n| 8 | Pankromatik | 0,50 - 0,68 | 15 m |\n| 9 | Sirus | 1,36 - 1,38 | 30 m |\n| 10, 11 | Termal | 10,6 - 11,19 dan 11,50 - 12,51 | 100 m (disampel ulang 30 m) |\n\nTiap satelit melintasi lokasi yang sama setiap 16 hari; dua satelit yang bekerja berselang menghasilkan pengamatan sekitar tiap 8 hari. Lebar sapuan sekitar 185 km. Data Landsat gratis tanpa batasan penggunaan.\n\n## Sentinel-2\n\nSentinel-2 adalah misi Copernicus (Uni Eropa dan ESA). Sensor MSI-nya memiliki 13 band dengan lebar sapuan 290 km.\n\n| Band | Nama | Panjang gelombang tengah | Resolusi |\n|---|---|---|---|\n| B2 | Biru | sekitar 490 nm | 10 m |\n| B3 | Hijau | sekitar 560 nm | 10 m |\n| B4 | Merah | sekitar 665 nm | 10 m |\n| B5, B6, B7 | Red edge | sekitar 705, 740, 783 nm | 20 m |\n| B8 | NIR | sekitar 833 nm | 10 m |\n| B8A | NIR sempit | sekitar 865 nm | 20 m |\n| B11 | SWIR 1 | sekitar 1610 nm | 20 m |\n| B12 | SWIR 2 | sekitar 2190 nm | 20 m |\n| B1, B9, B10 | Aerosol, uap air, sirus | 443, 945, 1375 nm | 60 m |\n\nDengan dua satelit, kunjungan ulang nominal adalah 5 hari di khatulistiwa. Per awal 2025, Sentinel-2C mengambil alih operasi dari Sentinel-2A (21 Januari 2025), dan Sentinel-2D direncanakan menggantikan Sentinel-2B. Konstelasi berganti anggota dari waktu ke waktu, jadi jangan menghafal nama satelit; yang stabil adalah band dan produknya.\n\n## Sentinel-1, MODIS, dan Himawari-9\n\n**Sentinel-1** membawa radar apertur sintetik (SAR) pada band C (sekitar 5,4 GHz). Mode utama untuk daratan, Interferometric Wide (IW), menyapu sekitar 250 km dengan produk GRD berpiksel 10 m. Karena sensor aktif dan gelombangnya tembus awan, Sentinel-1 menjadi andalan pemetaan banjir. Konstelasi saat ini bertumpu pada Sentinel-1C (Desember 2024) dan Sentinel-1D (diluncurkan November 2025), setelah Sentinel-1B berhenti beroperasi pada 2021 hingga 2022.\n\n**MODIS** ada di satelit Terra (1999) dan Aqua (2002), 36 band dengan piksel 250 m, 500 m, dan 1 km, mengamati hampir seluruh bumi tiap hari. Resolusi kasar tetapi temporal tinggi, cocok untuk tren vegetasi dan kebakaran skala regional.\n\n**Himawari-9** adalah satelit geostasioner Jepang di atas sekitar 141° BT, mengambil alih peran operasional dari Himawari-8 pada 13 Desember 2022. Sensornya AHI memiliki 16 band dan memindai seluruh cakram bumi tiap 10 menit. Resolusinya 0,5 sampai 2 km. Itu terlalu kasar untuk memetakan lahan, tetapi sangat berguna untuk awan, hujan, siklon, dan asap.\n\nPrinsip memilih: butuh detail lahan, pakai Sentinel-2 atau Landsat; butuh menembus awan, pakai Sentinel-1; butuh pengamatan sangat sering di area luas, pakai MODIS atau Himawari.\n\n## Data untuk Indonesia\n\nSejak 2021 LAPAN dilebur ke BRIN (Badan Riset dan Inovasi Nasional). Stasiun Bumi Penginderaan Jauh di Parepare, Sulawesi Selatan, yang dulu unit LAPAN, kini berada di bawah BRIN dan menerima sejumlah data satelit. Layanan dan produk turunan data BRIN ditawarkan lewat portal layanan sains BRIN (ELSA); sebagian gratis, sebagian berbayar. Sebelum memakai data apa pun dari instansi, cek ketentuan lisensinya.\n\nCitra beresolusi sangat tinggi seperti SPOT 6/7 (sekitar 1,5 m) dan Pleiades (0,5 m) bersifat **komersial**. Kamu boleh melihat contohnya, tetapi umumnya tidak boleh membagikan ulang citranya. **Foto drone** memberi resolusi sentimeter; hasil pemrosesannya berupa ortofoto dan model elevasi dalam format GeoTIFF yang kamu olah dengan alat yang sama seperti citra satelit. Untuk belajar dan banyak proyek nyata, Sentinel-2 dan Landsat sudah cukup, dan keduanya gratis.\n\n## Rangkuman\n\n- Empat resolusi: spasial (ukuran piksel), spektral (band), radiometrik (bit), temporal (kunjungan ulang); menaikkan satu biasanya mengorbankan yang lain.\n- Piksel 10 m = 0,01 ha; piksel 30 m = 0,09 ha; piksel 10 kali lebih kecil berarti data 100 kali lebih besar.\n- Landsat 8/9: 30 m, 16 hari per satelit; Sentinel-2: 10/20/60 m, 13 band, 5 hari; Sentinel-1: radar, tembus awan.\n- MODIS dan Himawari-9 kasar tetapi sangat sering; Himawari untuk cuaca dan asap.\n- Data komersial (SPOT, Pleiades) berlisensi; Sentinel dan Landsat gratis; status misi berubah, cek halaman resmi.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Resolusi temporal adalah",
+          "code": "",
+          "options": [
+            "ukuran piksel di lapangan",
+            "selang waktu antara dua pengamatan di lokasi yang sama",
+            "jumlah tingkat nilai yang dapat dibedakan sensor",
+            "jumlah band yang direkam sensor sekaligus"
+          ],
+          "answer": 1,
+          "explanation": "Resolusi spasial adalah ukuran piksel, spektral adalah jumlah band, radiometrik adalah bit."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Luas satu piksel Sentinel-2 pada resolusi 10 m adalah",
+          "code": "",
+          "options": [
+            "1 hektare (10.000 m2)",
+            "0,09 hektare",
+            "0,01 hektare",
+            "0,1 hektare"
+          ],
+          "answer": 2,
+          "explanation": "10 m × 10 m = 100 m², dan 1 hektare = 10.000 m², jadi 0,01 hektare."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Sensor yang tepat untuk memetakan banjir saat langit tertutup awan tebal adalah",
+          "code": "",
+          "options": [
+            "Sentinel-1 (radar)",
+            "Sentinel-2 (optik)",
+            "Landsat 8 (optik band tampak)",
+            "MODIS band tampak"
+          ],
+          "answer": 0,
+          "explanation": "Radar adalah sensor aktif yang gelombangnya menembus awan."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Pada Himawari-9, seluruh cakram bumi dipindai kira-kira setiap 10 menit.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "AHI memindai cakram penuh tiap 10 menit, itulah kekuatan satelit geostasioner untuk cuaca dan asap."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Citra SPOT 6/7 dan Pleiades untuk Indonesia umumnya bersifat",
+          "code": "",
+          "options": [
+            "gratis dan boleh dibagikan ulang",
+            "hanya untuk lembaga pemerintah luar negeri",
+            "dilarang digunakan untuk pemetaan",
+            "komersial dan berlisensi"
+          ],
+          "answer": 3,
+          "explanation": "Citra resolusi sangat tinggi ini berbayar; baca lisensi sebelum membagikannya."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Luas, ukuran berkas, dan jumlah piksel",
+          "prompt": "Tiga fungsi hitungan dasar:\n\n- `luas_ha(n_piksel, res_m)`: luas hektare dari jumlah piksel dan resolusi (1 ha = 10.000 m2)\n- `ukuran_mb(lebar, tinggi, n_band, bit)`: ukuran mentah tanpa kompresi dalam MiB (1 MiB = 1024 x 1024 byte)\n- `piksel_untuk_km2(luas_km2, res_m)`: jumlah piksel yang menutup luas itu",
+          "starter": {
+            "code": "def luas_ha(n_piksel, res_m):\n    return None\n\ndef ukuran_mb(lebar, tinggi, n_band, bit):\n    return None\n\ndef piksel_untuk_km2(luas_km2, res_m):\n    return None\n"
+          },
+          "solution": {
+            "code": "def luas_ha(n_piksel, res_m):\n    return n_piksel * res_m * res_m / 10000\n\ndef ukuran_mb(lebar, tinggi, n_band, bit):\n    return lebar * tinggi * n_band * bit / 8 / 1024 ** 2\n\ndef piksel_untuk_km2(luas_km2, res_m):\n    return luas_km2 * 1_000_000 / (res_m * res_m)\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "1000 piksel 10 m = 10 ha",
+              "check": "luas_ha(1000, 10) == 10.0"
+            },
+            {
+              "name": "50 piksel 30 m = 4,5 ha",
+              "check": "luas_ha(50, 30) == 4.5"
+            },
+            {
+              "name": "Tile Sentinel-2 satu band 16 bit sekitar 230 MiB",
+              "check": "round(ukuran_mb(10980, 10980, 1, 16)) == 230"
+            },
+            {
+              "name": "Citra kecil 100x100, 3 band, 8 bit",
+              "check": "abs(ukuran_mb(1024, 1024, 3, 8) - 3.0) < 1e-9"
+            },
+            {
+              "name": "1 km2 pada 10 m = 10.000 piksel",
+              "check": "piksel_untuk_km2(1, 10) == 10000"
+            },
+            {
+              "name": "1 km2 pada 30 m sekitar 1111 piksel",
+              "check": "round(piksel_untuk_km2(1, 30)) == 1111"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "model-data-raster",
+      "title": "Model data raster: band, nodata, geotransform, GeoTIFF, COG, STAC",
+      "est_minutes": 40,
+      "slide_from": 9,
+      "slide_to": 12,
+      "body": "## Tujuan\n\n- Menggambarkan raster sebagai array berdimensi baris, kolom, dan band dengan nilai nodata.\n- Menerjemahkan antara indeks piksel dan koordinat peta memakai geotransform GDAL.\n- Menjelaskan GeoTIFF, tiling, overview, dan Cloud Optimized GeoTIFF.\n- Menjelaskan peran STAC sebagai katalog aset geospasial.\n\n## Raster sebagai array\n\nDi dalam komputer, satu band citra hanyalah array dua dimensi: `r[baris][kolom]`. Citra multiband adalah tumpukan beberapa array seperti itu, satu per band. Dalam rasterio dan GDAL, band diberi nomor mulai dari 1, tetapi di Python array diindeks mulai dari 0. Baris 0 adalah baris paling utara (atas), kolom 0 paling barat (kiri). Ingat dua hal ini: **baris bertambah ke selatan**, **kolom bertambah ke timur**.\n\n```python\nband = [\n    [1200, 1350, 1100],\n    [1500, 1600, 1250],\n]\nprint(len(band), len(band[0]))   # 2 baris, 3 kolom\nprint(band[1][2])                # baris 1, kolom 2 -> 1250\n```\n\nSetiap band punya **tipe data**: `uint8` (0 sampai 255), `uint16` (0 sampai 65535), `int16`, `float32`, dan seterusnya. Produk Sentinel-2 menyimpan reflektansi sebagai `uint16` yang diskalakan (bab 4), sedangkan indeks seperti NDVI biasanya disimpan sebagai `float32` karena bernilai pecahan antara -1 dan 1. Memilih tipe yang terlalu kecil memotong nilai; memilih yang terlalu besar memboroskan ruang.\n\n## Nodata\n\nTidak semua piksel punya nilai yang berarti. Citra satelit berbentuk miring pada peta, jadi tepi grid kosong. Awan yang ditutup (mask) juga tidak berisi data berguna. Untuk menandai ini, band memiliki nilai **nodata**, misalnya `0` pada banyak produk Sentinel-2 dan Landsat, atau `-9999` pada raster hasil olahan.\n\nAturan emas: **piksel nodata tidak boleh ikut dihitung**. Kalau kamu merata-rata band yang berisi 0 sebagai nodata, rata-ratanya turun tanpa alasan nyata. Kalau kamu menghitung NDVI dari piksel nodata, kamu membagi 0 dengan 0. Cara umum menanganinya adalah memetakan nodata menjadi `None` (di Python murni) atau `NaN` (di numpy) sebelum menghitung, lalu menulis kembali nodata saat menyimpan.\n\n```python\ndef hitung_valid(raster, nodata):\n    return sum(1 for baris in raster for v in baris if v != nodata)\n\nprint(hitung_valid([[0, 5], [7, 0]], 0))   # 2\n```\n\n## Georeferensi: dari piksel ke peta\n\nArray tidak tahu apa pun tentang lokasi. Untuk menempatkannya di bumi, raster butuh dua hal: **CRS** (misalnya EPSG:32748, UTM zona 48 selatan) dan **transform** yang menghubungkan indeks piksel dengan koordinat CRS itu. Di GDAL transform disebut *geotransform*, enam bilangan:\n\n```text\nGT = (GT0, GT1, GT2, GT3, GT4, GT5)\n\nx = GT0 + kolom × GT1 + baris × GT2\ny = GT3 + kolom × GT4 + baris × GT5\n```\n\nUntuk citra yang menghadap utara (yang paling umum), `GT2 = GT4 = 0`, sehingga yang tersisa:\n\n| Elemen | Arti |\n|---|---|\n| GT0 | Koordinat x sudut **kiri atas** piksel kiri atas |\n| GT1 | Lebar piksel (positif) |\n| GT3 | Koordinat y sudut kiri atas piksel kiri atas |\n| GT5 | Tinggi piksel, **negatif**, karena y turun ke bawah |\n\nContoh: `GT = (500000, 10, 0, 9300000, 0, -10)` berarti citra 10 m yang sudut kiri atasnya di x = 500000 dan y = 9300000 (koordinat UTM dalam meter).\n\n![Affine transform dan konvensi GDAL](slide:10)\n\nTitik krusial: `(GT0, GT3)` adalah **sudut** piksel, bukan pusatnya. Kalau kamu butuh koordinat pusat piksel, tambah setengah piksel pada kolom dan baris:\n\n```python\nGT = (500000.0, 10.0, 0.0, 9300000.0, 0.0, -10.0)\n\ndef piksel_ke_koord(gt, kol, baris, tengah=True):\n    d = 0.5 if tengah else 0\n    return (gt[0] + (kol + d) * gt[1], gt[3] + (baris + d) * gt[5])\n\nprint(piksel_ke_koord(GT, 0, 0, False))  # (500000.0, 9300000.0) sudut\nprint(piksel_ke_koord(GT, 0, 0))         # (500005.0, 9299995.0) pusat\n```\n\nArah sebaliknya, dari koordinat ke indeks piksel, memakai pembagian dan pembulatan ke bawah (`floor`, bukan `int`, karena `int` membulatkan ke nol untuk bilangan negatif):\n\n```python\nimport math\n\ndef koord_ke_piksel(gt, x, y):\n    return (math.floor((x - gt[0]) / gt[1]), math.floor((y - gt[3]) / gt[5]))\n```\n\nRasterio menyajikan transform yang sama sebagai objek `Affine` (`src.transform`) dengan urutan elemen berbeda: `Affine(a, b, c, d, e, f)` setara `GT = (c, a, b, f, d, e)`. Jangan tertukar saat menyalin angka antara GDAL dan rasterio. Bila ada rotasi (`GT2` atau `GT4` tidak nol), rumus dua arah di atas tidak cukup dan kamu perlu membalik matriks affine penuh. Citra yang sudah diproses ortorektifikasi dan diproyeksikan umumnya tidak berotasi.\n\nSatu hal lagi: bounding box raster dihitung dari transform dan ukuran grid.\n\n```python\ndef bbox(gt, ncols, nrows):\n    x1 = gt[0] + ncols * gt[1]\n    y1 = gt[3] + nrows * gt[5]\n    return (gt[0], y1, x1, gt[3])   # xmin, ymin, xmax, ymax\n```\n\n## Format berkas: GeoTIFF\n\nFormat raster geospasial yang paling umum adalah **GeoTIFF**: berkas TIFF dengan tag tambahan untuk CRS dan transform. Isi band, tipe data, nodata, serta skala dan offset ikut tersimpan sebagai metadata. Kelebihannya, hampir semua perangkat lunak SIG membacanya.\n\nDua fitur internal sangat menentukan kecepatan:\n\n- **Tiling.** TIFF biasa menyimpan piksel berurutan per baris (*strip*). Untuk membaca kotak kecil di tengah, pembaca harus melewati banyak baris. GeoTIFF bertile menyimpan blok persegi (misalnya 512 × 512) yang bisa dibaca sendiri-sendiri.\n- **Overview.** Salinan resolusi lebih rendah di dalam berkas yang sama (setengah, seperempat, dan seterusnya), disebut juga piramida. Saat kamu zoom keluar, aplikasi membaca overview kecil, bukan jutaan piksel penuh.\n\nKompresi lossless seperti DEFLATE atau LZW mengecilkan berkas tanpa mengubah nilai.\n\n## Cloud Optimized GeoTIFF (COG)\n\n**COG** adalah GeoTIFF yang disusun khusus: bertile, berisi overview, dan header-nya di awal berkas. Karena itu klien dapat meminta bagian tertentu lewat **HTTP range request** (\"kirim byte ke-X sampai ke-Y saja\"). Kamu tidak perlu mengunduh seluruh berkas ratusan MiB untuk melihat satu kota.\n\nMembuat COG dengan GDAL:\n\n```text\ngdal_translate -of COG -co COMPRESS=DEFLATE in.tif out_cog.tif\n```\n\nBanyak arsip Sentinel-2 dan Landsat di penyimpanan awan berbentuk COG, dan server tile seperti titiler (bab 10) membaca langsung dari COG tanpa menyimpan tile satu per satu.\n\n## STAC: katalog aset\n\nBagaimana kamu menemukan puluhan ribu COG itu? Lewat **STAC** (SpatioTemporal Asset Catalog), standar terbuka untuk mendeskripsikan data geospasial. Istilah intinya:\n\n- **Item**: satu pengamatan (misalnya satu tile Sentinel-2 pada satu tanggal) dengan bbox, waktu, dan properti seperti `eo:cloud_cover`.\n- **Asset**: berkas nyata milik item, misalnya band merah atau SCL, lengkap dengan URL dan tipe media.\n- **Collection**: kumpulan item sejenis (misalnya `sentinel-2-l2a`).\n- **API pencarian**: kamu mengirim filter (bbox, rentang tanggal, collection, awan maksimum) dan menerima item yang cocok.\n\nSpesifikasi STAC versi 1.1.0 adalah rilis terkini yang dikenal saat kelas ini ditulis. Ide besarnya: format data tidak perlu diubah, kamu hanya butuh katalognya. Bab 4 memakai STAC untuk mencari data.\n\n## Rangkuman\n\n- Band adalah array 2D `r[baris][kolom]`; baris 0 di utara, kolom 0 di barat; nodata tidak boleh ikut dihitung.\n- Geotransform GDAL: `x = GT0 + kol × GT1`, `y = GT3 + baris × GT5`, dengan GT5 negatif untuk citra utara-ke-atas.\n- `(GT0, GT3)` adalah sudut kiri atas piksel kiri atas; pusat piksel berada di +0,5.\n- GeoTIFF menyimpan georeferensi dan metadata; tiling dan overview mempercepat pembacaan; COG membuatnya bisa dibaca sebagian lewat HTTP.\n- STAC mengatur item, aset, dan koleksi sehingga data bisa dicari lewat API tanpa mengubah formatnya.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pada raster dengan geotransform GDAL utara-ke-atas, nilai GT5 (tinggi piksel) biasanya",
+          "code": "",
+          "options": [
+            "positif",
+            "negatif",
+            "nol",
+            "sama dengan GT0"
+          ],
+          "answer": 1,
+          "explanation": "Koordinat y menurun ke arah baris yang bertambah, sehingga GT5 negatif."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Koordinat (GT0, GT3) pada geotransform GDAL merujuk ke",
+          "code": "",
+          "options": [
+            "pusat piksel kiri atas",
+            "sudut kanan bawah raster",
+            "sudut kiri atas piksel kiri atas",
+            "pusat seluruh raster"
+          ],
+          "answer": 2,
+          "explanation": "Untuk pusat piksel, tambahkan 0,5 pada kolom dan baris."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Keunggulan utama Cloud Optimized GeoTIFF adalah",
+          "code": "",
+          "options": [
+            "dapat dibaca sebagian lewat HTTP range request",
+            "ukuran berkasnya selalu lebih kecil dari JPEG",
+            "menyimpan semua band sebagai teks biasa",
+            "tidak membutuhkan CRS"
+          ],
+          "answer": 0,
+          "explanation": "COG bertile dan beroverview sehingga klien hanya mengunduh blok yang diperlukan."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "STAC adalah format gambar baru yang menggantikan GeoTIFF.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "STAC adalah standar katalog metadata untuk mencari aset seperti COG; formatnya tidak diganti."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Jumlah piksel valid pada [[0, 5], [7, 0]] dengan nodata 0 adalah",
+          "code": "",
+          "options": [
+            "4",
+            "0",
+            "12",
+            "2"
+          ],
+          "answer": 3,
+          "explanation": "Hanya nilai 5 dan 7 yang bukan nodata."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Affine transform: piksel dan koordinat",
+          "prompt": "`gt` mengikuti konvensi GDAL, `(x0, lebar, 0, y0, 0, -tinggi)`, dengan `(x0, y0)` di sudut kiri atas piksel kiri atas.\n\n- `piksel_ke_koord(gt, kol, baris, tengah=True)`: koordinat `(x, y)`; `tengah=True` memberi pusat piksel, `False` sudut kiri atas\n- `koord_ke_piksel(gt, x, y)`: `(kol, baris)` bilangan bulat (pakai `math.floor`)",
+          "starter": {
+            "code": "import math\n\ndef piksel_ke_koord(gt, kol, baris, tengah=True):\n    return None\n\ndef koord_ke_piksel(gt, x, y):\n    return None\n"
+          },
+          "solution": {
+            "code": "import math\n\ndef piksel_ke_koord(gt, kol, baris, tengah=True):\n    d = 0.5 if tengah else 0\n    return (gt[0] + (kol + d) * gt[1], gt[3] + (baris + d) * gt[5])\n\ndef koord_ke_piksel(gt, x, y):\n    return (math.floor((x - gt[0]) / gt[1]), math.floor((y - gt[3]) / gt[5]))\n"
+          },
+          "setup": "GT = (500000.0, 10.0, 0.0, 9300000.0, 0.0, -10.0)\n",
+          "tests": [
+            {
+              "name": "Sudut kiri atas piksel (0, 0)",
+              "check": "piksel_ke_koord(GT, 0, 0, False) == (500000.0, 9300000.0)"
+            },
+            {
+              "name": "Pusat piksel (0, 0)",
+              "check": "piksel_ke_koord(GT, 0, 0) == (500005.0, 9299995.0)"
+            },
+            {
+              "name": "Pusat piksel kolom 3, baris 2",
+              "check": "piksel_ke_koord(GT, 3, 2) == (500035.0, 9299975.0)"
+            },
+            {
+              "name": "Balik: pusat kembali ke piksel asal",
+              "check": "koord_ke_piksel(GT, 500035.0, 9299975.0) == (3, 2)"
+            },
+            {
+              "name": "Titik tepat di dalam piksel (0, 0)",
+              "check": "koord_ke_piksel(GT, 500009.99, 9299990.01) == (0, 0)"
+            },
+            {
+              "name": "Batas piksel masuk piksel berikutnya",
+              "check": "koord_ke_piksel(GT, 500010.0, 9299990.0) == (1, 1)"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Bounding box dan piksel valid",
+          "prompt": "- `bbox(gt, ncols, nrows)`: `(xmin, ymin, xmax, ymax)` cakupan raster utara-ke-atas\n- `hitung_valid(raster, nodata)`: jumlah piksel yang bukan `nodata` pada list 2D",
+          "starter": {
+            "code": "def bbox(gt, ncols, nrows):\n    return None\n\ndef hitung_valid(raster, nodata):\n    return None\n"
+          },
+          "solution": {
+            "code": "def bbox(gt, ncols, nrows):\n    x1 = gt[0] + ncols * gt[1]\n    y1 = gt[3] + nrows * gt[5]\n    return (gt[0], y1, x1, gt[3])\n\ndef hitung_valid(raster, nodata):\n    return sum(1 for b in raster for v in b if v != nodata)\n"
+          },
+          "setup": "GT = (500000.0, 10.0, 0.0, 9300000.0, 0.0, -10.0)\n",
+          "tests": [
+            {
+              "name": "bbox 100 x 50 piksel",
+              "check": "bbox(GT, 100, 50) == (500000.0, 9299500.0, 501000.0, 9300000.0)"
+            },
+            {
+              "name": "bbox 1 piksel",
+              "check": "bbox(GT, 1, 1) == (500000.0, 9299990.0, 500010.0, 9300000.0)"
+            },
+            {
+              "name": "Dua piksel valid",
+              "check": "hitung_valid([[0, 5], [7, 0]], 0) == 2"
+            },
+            {
+              "name": "Nodata -9999",
+              "check": "hitung_valid([[-9999, -9999], [3, 4]], -9999) == 2"
+            },
+            {
+              "name": "Semua nodata",
+              "check": "hitung_valid([[0, 0]], 0) == 0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "akses-data-dan-level-produk",
+      "title": "Akses data, level produk L1C dan L2A, reflektansi, dan mask awan",
+      "est_minutes": 40,
+      "slide_from": 13,
+      "slide_to": 16,
+      "body": "## Tujuan\n\n- Menyebut layanan akses data utama dan perbedaan cara kerjanya.\n- Mencari citra lewat API STAC dengan filter lokasi, tanggal, dan tutupan awan.\n- Membedakan produk L1C (reflektansi puncak atmosfer) dan L2A (reflektansi permukaan).\n- Mengubah nilai DN menjadi reflektansi dengan skala dan offset yang benar.\n- Menutup awan dan bayangannya dengan band SCL.\n\n## Peta layanan akses data\n\nData penginderaan jauh bukan lagi sesuatu yang dikirim lewat pos. Kamu punya beberapa pintu masuk, dan masing-masing cocok untuk keperluan berbeda. Kebijakan, kuota, dan alamat layanan berubah dari waktu ke waktu, jadi anggap daftar berikut sebagai peta, lalu baca dokumentasi resmi sebelum memulai proyek besar.\n\n**Copernicus Data Space Ecosystem (CDSE).** Pengganti SciHub sejak akhir 2023 untuk data Sentinel, gratis dengan akun. Menyediakan antarmuka web (Browser), API katalog OData, katalog STAC (`stac.dataspace.copernicus.eu/v1`), openEO untuk pemrosesan di server, dan layanan Sentinel Hub. Pemrosesan di server dibatasi kuota kredit bulanan; baca halaman *Quotas* untuk angka terkini.\n\n**USGS EarthExplorer.** Portal pencarian arsip Landsat (dan banyak produk lain: MODIS, DEM, foto udara historis). Perlu akun gratis. Landsat Collection 2 Level-2 (reflektansi permukaan siap pakai) tersedia dari sini.\n\n**Earth Search (Element 84, di AWS).** API STAC publik di atas data terbuka AWS, mencakup koleksi seperti `sentinel-2-l2a`. Tidak perlu akun atau kunci untuk mencari, dan aset berupa COG yang bisa dibaca sebagian lewat HTTP.\n\n**Microsoft Planetary Computer.** Katalog STAC besar (Sentinel-2, Landsat, banyak koleksi lain). Aset dibuka dengan tanda tangan sementara (*sign*) yang disediakan paket `planetary-computer`.\n\n**Google Earth Engine.** Platform komputasi di server Google dengan katalog data raksasa; kamu menulis skrip (JavaScript atau Python) dan komputasi berjalan di sana. Penggunaan nonkomersial gratis tetapi diatur kuota bulanan dan verifikasi tahunan; penggunaan komersial berbayar. Aturan tingkat kuota diperbarui berkala, jadi cek halaman *noncommercial tiers* sebelum memutuskan.\n\nAturan umum memilih: ingin sekadar melihat citra? Browser CDSE atau EarthExplorer. Ingin skrip Python yang mengunduh bagian kecil dari banyak tanggal? STAC (Earth Search atau Planetary Computer) ditambah rasterio. Ingin analisis skala benua tanpa mengunduh apa pun? Earth Engine atau openEO.\n\n## Mencari data dengan STAC\n\nAlur kerja Python yang umum dengan `pystac-client`:\n\n```python\nfrom pystac_client import Client\n\nkatalog = Client.open(\"https://earth-search.aws.element84.com/v1\")\nhasil = katalog.search(\n    collections=[\"sentinel-2-l2a\"],\n    bbox=[106.7, -6.4, 107.0, -6.1],          # barat, selatan, timur, utara\n    datetime=\"2025-06-01/2025-06-30\",\n    query={\"eo:cloud_cover\": {\"lt\": 20}},\n)\nfor item in hasil.items():\n    print(item.id, item.properties[\"eo:cloud_cover\"])\n    print(item.assets[\"red\"].href)           # COG band merah\n```\n\nHal yang perlu kamu waspadai:\n\n- **Nama aset berbeda tiap layanan.** Earth Search memakai nama deskriptif (`red`, `nir`, `swir16`, `scl`); Planetary Computer memakai nama band (`B04`, `B08`, `B11`, `SCL`). Selalu cetak `item.assets.keys()` dulu.\n- **`bbox` berurutan barat, selatan, timur, utara**, dalam derajat EPSG:4326, bukan koordinat UTM.\n- **Awan dihitung per scene**, bukan per area minatmu. Scene berawan 40 persen bisa saja bersih tepat di kotamu.\n\n## Level produk: L1C versus L2A\n\nSatelit tidak mengukur \"warna daun\". Ia mengukur radiansi yang sampai ke sensor, termasuk cahaya yang dihamburkan atmosfer. Beberapa tahap pemrosesan mengubahnya menjadi sesuatu yang bisa dibandingkan:\n\n- **Level-1C (Sentinel-2).** Reflektansi di puncak atmosfer (*top of atmosphere*, TOA), sudah dikoreksi geometri dan radiometri, **belum** dikoreksi atmosfer. Nilai band biru tinggi karena hamburan kabut.\n- **Level-2A.** Reflektansi di permukaan (*bottom of atmosphere*, BOA), hasil koreksi atmosfer oleh prosesor Sen2Cor, ditambah peta klasifikasi scene (SCL) dan peta aerosol serta uap air. Ini produk yang sebaiknya kamu pakai untuk indeks dan perbandingan antar-tanggal.\n- **Landsat Collection 2 Level-2.** Padanannya: reflektansi permukaan dan suhu permukaan siap pakai.\n\n![Level produk dan skala](slide:15)\n\nAlasan L2A lebih baik: dua citra bulan Mei dan Oktober punya kondisi atmosfer berbeda. Tanpa koreksi atmosfer, selisih NDVI antar-tanggal bercampur antara perubahan permukaan dan perubahan udara.\n\n## Dari DN ke reflektansi\n\nBerkas produk menyimpan bilangan bulat yang disebut **DN** (*digital number*), bukan pecahan reflektansi. Kamu harus mengubahnya.\n\n**Sentinel-2.** Reflektansi = (DN + offset) / 10000, dengan offset dibaca dari metadata produk. Sejak *processing baseline* 04.00 (diberlakukan Januari 2022), offset radiometrik bernilai -1000, jadi:\n\n```text\nreflektansi = (DN - 1000) / 10000\nDN 1452 -> (1452 - 1000) / 10000 = 0,0452\nDN 1000 -> 0,0 (reflektansi nol)\nDN 900  -> -0,01 (negatif mungkin terjadi)\n```\n\nProduk dengan baseline lebih lama (dan arsip yang diproses ulang tanpa offset) memakai offset 0. Penentu adalah *baseline produk*, bukan tanggal pengamatan. Menerapkan offset yang salah menggeser seluruh nilai sebesar 0,1, dan itu cukup untuk membuat NDVI di area yang sama berbeda dari yang ditampilkan Copernicus Browser. Nilai DN 0 adalah nodata.\n\n**Landsat Collection 2 Level-2.** Reflektansi permukaan = DN × 0,0000275 - 0,2. Nodata bernilai 0 pada Collection 2.\n\n```python\ndef s2_refl(dn, offset=-1000):\n    if dn == 0:                     # nodata\n        return None\n    return round((dn + offset) / 10000, 4)\n\ndef landsat_sr(dn):\n    if dn == 0:\n        return None\n    return round(dn * 0.0000275 - 0.2, 4)\n\nprint(s2_refl(1452))       # 0.0452\nprint(landsat_sr(18639))   # 0.3126 (USGS menulis 0,313)\n```\n\nKebiasaan bagus: jangan menghafal angka offset buta. Baca `BOA_ADD_OFFSET` dan nilai kuantifikasi dari metadata produk, atau dari properti STAC, lalu terapkan.\n\n## Awan dan peta SCL\n\nAwan memantulkan hampir semua band, jadi piksel berawan terlihat seperti permukaan sangat terang atau sangat putih dan merusak setiap indeks. Bayangan awan membuat permukaan tampak gelap seperti air. Keduanya harus ditutup (*masking*) sebelum analisis.\n\nPada Sentinel-2 L2A tersedia band **SCL** (*Scene Classification Layer*) beresolusi 20 m dengan kelas bilangan bulat:\n\n| Kode | Arti |\n|---|---|\n| 0 | Tidak ada data |\n| 1 | Jenuh atau rusak |\n| 2 | Area gelap |\n| 3 | Bayangan awan |\n| 4 | Vegetasi |\n| 5 | Tanah dan lahan terbuka |\n| 6 | Air |\n| 7 | Tidak terklasifikasi |\n| 8 | Awan probabilitas sedang |\n| 9 | Awan probabilitas tinggi |\n| 10 | Sirus tipis |\n| 11 | Salju atau es |\n\nMask yang umum membuang kelas 3, 8, 9, dan 10 (dan kadang 1). Karena SCL beresolusi 20 m sedangkan band 10 m perlu disamakan, kamu harus mengambil sampel ulang SCL (nearest neighbour) ke grid 10 m sebelum menerapkannya; bab 5 membahas resampling. Di Landsat, informasi serupa ada pada band `QA_PIXEL` yang menyimpan bit-bit awan, bayangan, dan salju.\n\n```python\ndef mask_scl(band, scl, buruk=(3, 8, 9, 10)):\n    return [[None if s in buruk else v for v, s in zip(rb, rs)]\n            for rb, rs in zip(band, scl)]\n```\n\nSCL adalah klasifikasi otomatis, bukan kebenaran mutlak: awan tipis bisa lolos dan permukaan sangat terang (pasir, atap seng) kadang salah ditandai awan. Selalu periksa hasilnya secara visual, dan untuk komposit tanpa awan, ambil nilai median dari banyak tanggal.\n\n## Rangkuman\n\n- CDSE (Sentinel), EarthExplorer (Landsat), Earth Search dan Planetary Computer (STAC), dan Earth Engine (komputasi di server) punya cara kerja dan kebijakan berbeda; cek dokumentasi resmi.\n- Pencarian STAC memakai `bbox` (barat, selatan, timur, utara), rentang tanggal, dan filter tutupan awan; nama aset berbeda per layanan.\n- L1C adalah reflektansi puncak atmosfer; L2A adalah reflektansi permukaan dan yang tepat untuk indeks dan perbandingan antar-tanggal.\n- Sentinel-2 baseline 04.00 ke atas: (DN + offset) / 10000 dengan offset -1000; Landsat C2 L2: DN × 0,0000275 - 0,2; DN 0 adalah nodata.\n- Tutup awan dan bayangan memakai SCL (kelas 3, 8, 9, 10) atau QA_PIXEL sebelum menghitung indeks.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Untuk indeks dan perbandingan antar-tanggal, produk Sentinel-2 yang sebaiknya dipakai adalah",
+          "code": "",
+          "options": [
+            "Level-1C (reflektansi puncak atmosfer)",
+            "Level-2A (reflektansi permukaan)",
+            "Level-0 mentah",
+            "hanya band SCL"
+          ],
+          "answer": 1,
+          "explanation": "L2A sudah dikoreksi atmosfer sehingga lebih sebanding antar-tanggal."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Sentinel-2 baseline 04.00 ke atas. Keluaran kode berikut adalah",
+          "code": "dn = 1452\nprint((dn - 1000) / 10000)",
+          "options": [
+            "0.1452",
+            "0.452",
+            "0.0452",
+            "-0.0452"
+          ],
+          "answer": 2,
+          "explanation": "Offset -1000 dikurangkan lebih dulu, lalu dibagi 10000."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Kelas SCL yang umumnya ditutup sebagai awan atau bayangan adalah",
+          "code": "",
+          "options": [
+            "3, 8, 9, dan 10",
+            "4, 5, 6, dan 7 sekaligus",
+            "0 dan 7 saja",
+            "6 dan 11"
+          ],
+          "answer": 0,
+          "explanation": "Kelas 3 bayangan awan, 8 dan 9 awan, 10 sirus tipis."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Pada Landsat Collection 2 Level-2, reflektansi permukaan dihitung dengan DN × 0,0000275 - 0,2.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Itulah faktor skala dan offset resmi USGS untuk Collection 2 Level-2."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Urutan koordinat bbox pada pencarian STAC adalah",
+          "code": "",
+          "options": [
+            "utara, timur, selatan, barat",
+            "lintang, bujur, lintang, bujur",
+            "x_min, x_max, y_min, y_max",
+            "barat, selatan, timur, utara"
+          ],
+          "answer": 3,
+          "explanation": "Urutan baku GeoJSON dan STAC adalah barat, selatan, timur, utara dalam derajat."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "DN ke reflektansi",
+          "prompt": "- `s2_refl(dn, offset=-1000)`: reflektansi Sentinel-2 L2A baseline 04.00 ke atas, `(dn + offset) / 10000`, dibulatkan 4 desimal; `dn == 0` adalah nodata, kembalikan `None`\n- `landsat_sr(dn)`: reflektansi permukaan Landsat Collection 2 Level-2, `dn * 0.0000275 - 0.2`, 4 desimal; `dn == 0` nodata",
+          "starter": {
+            "code": "def s2_refl(dn, offset=-1000):\n    return None\n\ndef landsat_sr(dn):\n    return None\n"
+          },
+          "solution": {
+            "code": "def s2_refl(dn, offset=-1000):\n    if dn == 0: return None\n    return round((dn + offset) / 10000, 4)\n\ndef landsat_sr(dn):\n    if dn == 0: return None\n    return round(dn * 0.0000275 - 0.2, 4)\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "DN 1452 menjadi 0,0452",
+              "check": "s2_refl(1452) == 0.0452"
+            },
+            {
+              "name": "DN 1000 menjadi nol",
+              "check": "s2_refl(1000) == 0.0"
+            },
+            {
+              "name": "DN 0 adalah nodata",
+              "check": "s2_refl(0) is None and landsat_sr(0) is None"
+            },
+            {
+              "name": "Baseline lama tanpa offset",
+              "check": "s2_refl(3000, 0) == 0.3"
+            },
+            {
+              "name": "Landsat DN 18639 sekitar 0,3126",
+              "check": "landsat_sr(18639) == 0.3126"
+            },
+            {
+              "name": "DN di bawah offset boleh negatif",
+              "check": "s2_refl(900) == -0.01"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Mask awan dengan SCL",
+          "prompt": "Kelas SCL Sentinel-2 L2A: 3 bayangan awan, 8 dan 9 awan, 10 sirus tipis.\n\n- `mask_scl(band, scl, buruk=(3, 8, 9, 10))`: salinan `band` dengan `None` di piksel yang SCL-nya termasuk `buruk`\n- `persen_awan(scl, awan=(8, 9, 10))`: persentase piksel berawan dari semua piksel SCL bukan 0, dibulatkan 1 desimal",
+          "starter": {
+            "code": "def mask_scl(band, scl, buruk=(3, 8, 9, 10)):\n    return None\n\ndef persen_awan(scl, awan=(8, 9, 10)):\n    return None\n"
+          },
+          "solution": {
+            "code": "def mask_scl(band, scl, buruk=(3, 8, 9, 10)):\n    return [[None if s in buruk else v for v, s in zip(rb, rs)] for rb, rs in zip(band, scl)]\n\ndef persen_awan(scl, awan=(8, 9, 10)):\n    valid = [s for r in scl for s in r if s != 0]\n    return round(100 * sum(1 for s in valid if s in awan) / len(valid), 1)\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Piksel awan dan bayangan ditutup",
+              "check": "mask_scl([[0.1, 0.2], [0.3, 0.4]], [[4, 9], [3, 6]]) == [[0.1, None], [None, 0.4]]"
+            },
+            {
+              "name": "Vegetasi dan air dipertahankan",
+              "check": "mask_scl([[1, 2]], [[4, 6]]) == [[1, 2]]"
+            },
+            {
+              "name": "Daftar buruk bisa diganti",
+              "check": "mask_scl([[1, 2]], [[4, 6]], buruk=(6,)) == [[1, None]]"
+            },
+            {
+              "name": "Persen awan 2 dari 8",
+              "check": "persen_awan([[4, 9, 10, 4], [4, 4, 6, 5]]) == 25.0"
+            },
+            {
+              "name": "Piksel nodata (0) tidak dihitung",
+              "check": "persen_awan([[0, 0, 8, 4]]) == 50.0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "komposit-warna-dan-resampling",
+      "title": "Komposit warna, histogram stretch, dan resampling",
+      "est_minutes": 35,
+      "slide_from": 17,
+      "slide_to": 19,
+      "body": "## Tujuan\n\n- Menugaskan band ke kanal merah, hijau, dan biru untuk membuat komposit true color dan false color.\n- Memilih kombinasi band yang benar untuk Sentinel-2 dan Landsat 8/9.\n- Menjelaskan dan menghitung stretch persentil dengan nodata.\n- Membedakan resampling nearest neighbour dan bilinear, serta tahu kapan memakainya.\n\n## Layar hanya punya tiga kanal\n\nLayar menampilkan warna dari tiga kanal: merah (R), hijau (G), dan biru (B), masing-masing 0 sampai 255. Citra satelit punya belasan band. Untuk menampilkannya, kamu memilih **tiga band** dan menugaskan masing-masing ke satu kanal. Itu disebut **komposit warna**. Perlu diingat sejak awal: komposit hanya mengubah *tampilan*; nilai data di berkas tidak berubah.\n\n**True color** (warna alami) menugaskan band merah ke R, hijau ke G, biru ke B. Hasilnya mirip foto: hutan hijau, laut biru gelap, tanah cokelat. Pada Sentinel-2 itu B4-B3-B2, pada Landsat 8 dan 9 band 4-3-2.\n\n**False color** (warna semu) menugaskan band yang tidak tampak ke kanal tampak. Karena mata kita tidak melihat NIR, kita memberinya warna.\n\n![Komposit warna](slide:17)\n\nYang paling terkenal adalah komposit **inframerah warna (CIR)**: NIR ke R, merah ke G, hijau ke B. Karena vegetasi sehat memantulkan NIR sangat kuat, vegetasi tampil **merah terang**, makin rapat makin merah. Air tampil gelap kebiruan atau hitam, lahan terbangun tampil biru keabu-abuan. Komposit ini membuat batas hutan dan lahan terbuka jauh lebih jelas daripada true color.\n\n## Kombinasi band yang benar\n\nNomor band **berbeda antar-sensor**. Kesalahan paling sering pada pemula adalah memakai kombinasi Landsat pada Sentinel-2 atau sebaliknya.\n\n| Tujuan | Sentinel-2 (R-G-B) | Landsat 8/9 (R-G-B) |\n|---|---|---|\n| Warna alami | B4-B3-B2 | 4-3-2 |\n| Inframerah warna (vegetasi) | B8-B4-B3 | 5-4-3 |\n| Pertanian | B11-B8-B2 | 6-5-2 |\n| SWIR (bekas bakar, tembus asap tipis) | B12-B8A-B4 | 7-6-4 |\n\nPerhatikan polanya: untuk vegetasi, **NIR selalu di kanal merah**. NIR adalah B8 di Sentinel-2 tetapi band 5 di Landsat 8 dan 9. Pada Landsat 7 dan lebih tua NIR adalah band 4, sehingga banyak tutorial lama yang memakai \"4-3-2\" untuk false color tidak berlaku lagi di Landsat 8.\n\nResolusi band juga perlu diperhatikan. Komposit B12-B8A-B4 mencampur band 20 m dan 10 m; perangkat lunak akan mengambil sampel ulang ke satu grid. Itu masalah resampling, dibahas di bagian akhir bab ini.\n\n## Histogram stretch\n\nReflektansi vegetasi dan tanah umumnya berkisar 0 sampai 0,4, sedangkan layar butuh 0 sampai 255. Kalau nilai 0 sampai 0,4 langsung dipetakan ke 0 sampai 255, kemungkinan besar citra tampil gelap dan datar. Kalau kamu meregangkan (*stretch*) rentang nilai agar mengisi 0 sampai 255, kontras muncul.\n\nCara termudah, **min-max stretch**, memetakan nilai minimum ke 0 dan maksimum ke 255. Kelemahannya: satu piksel ekstrem (awan, pantulan atap seng, piksel rusak) menarik maksimum sangat tinggi, dan sisa citra tampil gelap. Solusinya **stretch persentil**: pakai misalnya persentil ke-2 sebagai batas bawah dan ke-98 sebagai batas atas, pangkas nilai di luar batas itu, lalu skalakan linear.\n\n```text\nnilai tampil = (nilai - bawah) / (atas - bawah) × 255   (dipangkas ke 0..255)\n```\n\nPersentil ke-p dari n nilai terurut dihitung dengan interpolasi linear pada posisi `k = (n - 1) × p / 100`:\n\n```python\ndef persentil(data, p):\n    v = sorted(data)\n    k = (len(v) - 1) * p / 100\n    f = int(k)\n    c = min(f + 1, len(v) - 1)\n    return v[f] + (v[c] - v[f]) * (k - f)\n\nprint(persentil([1, 2, 3, 4, 5], 50))        # 3\nprint(persentil([10, 20, 30, 40], 25))       # 17.5\n```\n\nDengan data `[0, 10, 20, 30, 40]`, persentil ke-2 adalah 0,8 dan ke-98 adalah 39,2. Nilai 0 dipangkas ke 0, nilai 40 dipangkas ke 255, dan nilai 10 menjadi `(10 - 0,8) / 38,4 × 255 ≈ 61`.\n\nDua aturan penting:\n\n1. **Hitung batas hanya dari piksel valid.** Piksel nodata (0 atau `None`) akan menyeret persentil bawah ke nol dan merusak kontras.\n2. **Stretch hanya untuk tampilan.** Jangan menghitung indeks dari nilai yang sudah di-stretch (0 sampai 255); selalu pakai reflektansi asli. Kalau tidak, NDVI-mu tidak punya arti fisik.\n\n## Resampling: mengambil nilai di antara piksel\n\nSaat kamu menyamakan band 20 m dengan 10 m, memperbesar tampilan, membuat overview, atau mereproyeksi raster, grid baru tidak jatuh persis di atas grid lama. Nilai piksel baru harus diambil dari piksel lama. Cara pengambilannya disebut **resampling**. Dua cara yang paling sering:\n\n**Nearest neighbour (tetangga terdekat).** Ambil nilai piksel lama yang paling dekat. Nilai asli tidak berubah, tidak ada nilai baru yang muncul. Wajib untuk data **kategori** seperti SCL dan peta tutupan lahan, karena rata-rata antara kelas 4 (vegetasi) dan kelas 6 (air) tidak berarti kelas 5.\n\n**Bilinear.** Interpolasi linear dari empat piksel di sekitar titik. Hasilnya halus, cocok untuk data **kontinu** seperti reflektansi, suhu, dan elevasi. Ada juga *cubic* yang lebih halus lagi, dan *average* yang rata-rata (berguna saat memperkecil).\n\nUntuk bilinear, bayangkan pusat piksel pada bilangan bulat `(baris, kolom)`. Titik di antara empat pusat dibobot berdasarkan jarak:\n\n```python\nR = [[0, 10],\n     [20, 30]]\n\ndef bilinear(r, baris, kolom):\n    jepit = lambda x, n: min(max(x, 0), n - 1)\n    b, k = jepit(baris, len(r)), jepit(kolom, len(r[0]))\n    i, j = int(b), int(k)\n    i2, j2 = min(i + 1, len(r) - 1), min(j + 1, len(r[0]) - 1)\n    fb, fk = b - i, k - j\n    atas = r[i][j] * (1 - fk) + r[i][j2] * fk\n    bawah = r[i2][j] * (1 - fk) + r[i2][j2] * fk\n    return atas * (1 - fb) + bawah * fb\n\nprint(bilinear(R, 0.5, 0.5))   # 15.0, rata-rata empat piksel\nprint(bilinear(R, 0.25, 0))    # 5.0\nprint(bilinear(R, 1.5, 1.5))   # 30.0, di luar tepi dijepit ke piksel tepi\n```\n\nPerhatikan perlakuan **tepi**: titik yang berada di luar pusat piksel terluar tidak punya empat tetangga lengkap. Salah satu cara sederhana adalah menjepit koordinat ke piksel tepi (seperti di atas); ada juga yang mengisi dengan nodata. Pilih salah satu dan konsisten.\n\nAturan pegangan: **kategori pakai nearest, kontinu pakai bilinear atau cubic**. Memakai bilinear pada peta kelas menghasilkan \"kelas\" fiktif yang tidak ada di data aslinya.\n\n## Rangkuman\n\n- Komposit warna menugaskan tiga band ke R, G, B; true color memakai merah-hijau-biru, false color vegetasi memakai NIR-merah-hijau sehingga vegetasi tampak merah.\n- Nomor band berbeda antar-sensor: NIR adalah B8 di Sentinel-2 tetapi band 5 di Landsat 8/9.\n- Stretch persentil (misalnya 2 sampai 98) memangkas ekstrem lalu menskalakan linear; hitung dari piksel valid saja dan jangan pakai hasilnya untuk menghitung indeks.\n- Nearest neighbour untuk data kategori, bilinear atau cubic untuk data kontinu.\n- Tepi raster butuh aturan eksplisit: jepit ke piksel tepi atau isi nodata.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Komposit inframerah warna (CIR) pada Sentinel-2 memakai urutan kanal R-G-B berikut",
+          "code": "",
+          "options": [
+            "B4, B3, B2",
+            "B8, B4, B3",
+            "B12, B8A, B4",
+            "B11, B8, B2"
+          ],
+          "answer": 1,
+          "explanation": "NIR ke merah, merah ke hijau, hijau ke biru, sehingga vegetasi tampak merah."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pada Landsat 8 dan 9, band NIR adalah",
+          "code": "",
+          "options": [
+            "band 4 (merah)",
+            "band 3",
+            "band 5",
+            "band 7"
+          ],
+          "answer": 2,
+          "explanation": "Band 4 adalah merah; band 5 adalah NIR pada Landsat 8 dan 9."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Hasil kode ini adalah",
+          "code": "data = [0, 10, 20, 30, 40]\nk = (len(data) - 1) * 50 / 100\nprint(k)",
+          "options": [
+            "2.0",
+            "20.0",
+            "5.0",
+            "1.0"
+          ],
+          "answer": 0,
+          "explanation": "Posisi median pada lima data terurut adalah 2,0, yaitu nilai 20."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Untuk peta kelas tutupan lahan, resampling bilinear lebih tepat daripada nearest neighbour.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Bilinear menghasilkan nilai antara yang tidak punya arti sebagai kelas; pakai nearest neighbour."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Alasan menghitung batas stretch hanya dari piksel valid adalah",
+          "code": "",
+          "options": [
+            "nodata membuat layar mati",
+            "nodata mengubah CRS seluruh raster",
+            "nodata selalu bernilai 255",
+            "nodata akan menyeret persentil bawah dan merusak kontras"
+          ],
+          "answer": 3,
+          "explanation": "Nilai 0 atau None yang ikut dihitung menggeser batas bawah."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Stretch persentil",
+          "prompt": "- `persentil(data, p)`: persentil ke-`p` (0-100) dengan interpolasi linear; posisi `k = (n - 1) * p / 100` pada data terurut\n- `stretch(r, p_bawah=2, p_atas=98, nodata=None)`: ubah raster (list 2D) menjadi 0-255. Hitung batas dari piksel valid saja (bukan `None` dan bukan `nodata`), pangkas di luar batas, skala linear, bulatkan dengan `round`. Piksel tidak valid menjadi `None`. Bila batas atas sama dengan bawah, semua piksel valid menjadi 0.",
+          "starter": {
+            "code": "def persentil(data, p):\n    return None\n\ndef stretch(r, p_bawah=2, p_atas=98, nodata=None):\n    return None\n"
+          },
+          "solution": {
+            "code": "def persentil(data, p):\n    v = sorted(data)\n    k = (len(v) - 1) * p / 100\n    f = int(k)\n    c = min(f + 1, len(v) - 1)\n    return v[f] + (v[c] - v[f]) * (k - f)\n\ndef stretch(r, p_bawah=2, p_atas=98, nodata=None):\n    ok = lambda x: x is not None and x != nodata\n    v = [x for b in r for x in b if ok(x)]\n    lo, hi = persentil(v, p_bawah), persentil(v, p_atas)\n    def f(x):\n        if not ok(x): return None\n        if hi == lo: return 0\n        t = min(max((x - lo) / (hi - lo), 0), 1)\n        return round(t * 255)\n    return [[f(x) for x in b] for b in r]\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Median 1..5",
+              "check": "persentil([1, 2, 3, 4, 5], 50) == 3"
+            },
+            {
+              "name": "Interpolasi di antara dua nilai",
+              "check": "persentil([10, 20, 30, 40], 25) == 17.5"
+            },
+            {
+              "name": "Data tunggal",
+              "check": "persentil([5], 90) == 5"
+            },
+            {
+              "name": "Stretch 0-100 penuh",
+              "check": "stretch([[0, 25, 100]], 0, 100) == [[0, 64, 255]]"
+            },
+            {
+              "name": "Nodata menjadi None dan tidak ikut batas",
+              "check": "stretch([[-9999, 0, 10]], 0, 100, -9999) == [[None, 0, 255]]"
+            },
+            {
+              "name": "Ekstrem terpangkas pada stretch 2-98",
+              "check": "(lambda h: h[0] == 0 and h[1] == 61 and h[4] == 255)(stretch([[0, 10, 20, 30, 40]], 2, 98)[0])"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Resampling: terdekat dan bilinear",
+          "prompt": "Gunakan koordinat indeks pecahan `(baris, kolom)` dengan pusat piksel pada bilangan bulat; di luar tepi, jepit ke piksel tepi.\n\n- `terdekat(r, baris, kolom)`: nilai piksel terdekat (pembulatan `int(x + 0.5)`)\n- `bilinear(r, baris, kolom)`: interpolasi dari empat piksel di sekitar titik (nilai `float`)",
+          "starter": {
+            "code": "def terdekat(r, baris, kolom):\n    return None\n\ndef bilinear(r, baris, kolom):\n    return None\n"
+          },
+          "solution": {
+            "code": "def _jepit(x, n):\n    return min(max(x, 0), n - 1)\n\ndef terdekat(r, baris, kolom):\n    i = int(_jepit(baris, len(r)) + 0.5)\n    j = int(_jepit(kolom, len(r[0])) + 0.5)\n    return r[i][j]\n\ndef bilinear(r, baris, kolom):\n    b = _jepit(baris, len(r)); k = _jepit(kolom, len(r[0]))\n    i, j = int(b), int(k)\n    i2, j2 = min(i + 1, len(r) - 1), min(j + 1, len(r[0]) - 1)\n    fb, fk = b - i, k - j\n    atas = r[i][j] * (1 - fk) + r[i][j2] * fk\n    bawah = r[i2][j] * (1 - fk) + r[i2][j2] * fk\n    return atas * (1 - fb) + bawah * fb\n"
+          },
+          "setup": "R = [[0, 10], [20, 30]]\n",
+          "tests": [
+            {
+              "name": "Tengah empat piksel",
+              "check": "bilinear(R, 0.5, 0.5) == 15.0"
+            },
+            {
+              "name": "Tepat di pusat piksel",
+              "check": "bilinear(R, 0, 0) == 0 and bilinear(R, 0, 1) == 10"
+            },
+            {
+              "name": "Seperempat jalan ke bawah",
+              "check": "bilinear(R, 0.25, 0) == 5.0"
+            },
+            {
+              "name": "Di luar tepi dijepit",
+              "check": "bilinear(R, 1.5, 1.5) == 30 and bilinear(R, -0.5, 0) == 0"
+            },
+            {
+              "name": "Terdekat memilih piksel (1, 0)",
+              "check": "terdekat(R, 0.6, 0.4) == 20"
+            },
+            {
+              "name": "Terdekat di luar tepi dijepit",
+              "check": "terdekat(R, -3, 5) == 10"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "indeks-spektral",
+      "title": "Indeks spektral: NDVI, NDWI, MNDWI, NBR, EVI, SAVI",
+      "est_minutes": 40,
+      "slide_from": 20,
+      "slide_to": 23,
+      "body": "## Tujuan\n\n- Menghitung NDVI, NDWI, MNDWI, NBR, EVI, dan SAVI dengan band Sentinel-2 dan Landsat 8/9 yang benar.\n- Menangani nodata dan pembagian nol saat menghitung indeks per piksel.\n- Memilih indeks yang sesuai pertanyaan: vegetasi, air, atau bekas bakar.\n- Mengenali jebakan umum: skala reflektansi, band salah, dan resolusi band berbeda.\n\n## Mengapa indeks\n\nBab 1 menunjukkan bahwa vegetasi tinggi di NIR dan rendah di merah. Alih-alih membaca dua band lalu menilai sendiri, kita ringkas keduanya menjadi satu angka per piksel. Indeks spektral adalah rumus aljabar antarband, yang dirancang agar menonjolkan satu fenomena dan menekan gangguan seperti perbedaan pencahayaan.\n\nSebagian besar indeks berbentuk **selisih ternormalisasi**: `(A - B) / (A + B)`. Pembagian oleh jumlahnya membuat hasil berada di antara -1 dan 1 dan relatif tidak terpengaruh seberapa terang scene.\n\n## NDVI\n\n**NDVI** (*Normalized Difference Vegetation Index*) adalah indeks vegetasi paling dikenal:\n\n```text\nNDVI = (NIR - Merah) / (NIR + Merah)\n```\n\n| Sensor | NIR | Merah |\n|---|---|---|\n| Sentinel-2 | B8 (10 m) | B4 (10 m) |\n| Landsat 8/9 | Band 5 | Band 4 |\n\n![NDVI dan nilai khasnya](slide:20)\n\nPegangan nilai (bukan batas pasti, sesuaikan dengan lokasi dan musim):\n\n| NDVI | Biasanya berarti |\n|---|---|\n| di bawah 0 | Air, salju, awan |\n| 0 sampai 0,2 | Tanah kosong, bangunan, batuan |\n| 0,2 sampai 0,5 | Semak, padang rumput, tanaman muda |\n| 0,6 sampai 0,9 | Vegetasi lebat sehat |\n\nDengan nilai bab 1: vegetasi (0,45 - 0,04) / (0,45 + 0,04) = 0,84; tanah (0,30 - 0,25) / (0,30 + 0,25) = 0,09; air (0,01 - 0,03) / (0,01 + 0,03) = -0,50.\n\nKode per piksel yang aman terhadap nodata dan bagi nol:\n\n```python\ndef ndvi(nir, red):\n    if nir is None or red is None or nir + red == 0:\n        return None\n    return round((nir - red) / (nir + red), 4)\n\ndef ndvi_raster(nir_r, red_r, nodata=None):\n    def f(n, r):\n        if n == nodata or r == nodata:\n            return None\n        return ndvi(n, r)\n    return [[f(n, r) for n, r in zip(bn, br)] for bn, br in zip(nir_r, red_r)]\n\nprint(ndvi(0.5, 0.1))       # 0.6667\nprint(ndvi(0, 0))           # None\n```\n\nKeterbatasan NDVI: ia **jenuh** pada vegetasi sangat rapat (nilai tidak naik lagi walau biomassa naik), dan sensitif terhadap warna tanah di bawah vegetasi jarang.\n\n## NDWI dan MNDWI: air\n\nAir menyerap NIR dan SWIR, tetapi masih memantulkan sedikit hijau. Dua indeks memanfaatkannya:\n\n```text\nNDWI  = (Hijau - NIR) / (Hijau + NIR)          (McFeeters, 1996)\nMNDWI = (Hijau - SWIR1) / (Hijau + SWIR1)      (Xu, 2006)\n```\n\n| Indeks | Sentinel-2 | Landsat 8/9 |\n|---|---|---|\n| NDWI | B3 dan B8 | Band 3 dan 5 |\n| MNDWI | B3 dan B11 | Band 3 dan 6 |\n\nAir biasanya bernilai positif, vegetasi negatif. MNDWI umumnya lebih baik di sekitar kawasan terbangun, karena bangunan memantulkan NIR sehingga NDWI bisa salah mengira bangunan sebagai air. Ambang 0 sering dipakai sebagai titik awal, tetapi bukan hukum: air keruh, bayangan, dan tambak dangkal butuh penyesuaian. Hati-hati dengan nama: ada indeks lain bernama NDWI yang dirumuskan Gao (1996) dengan NIR dan SWIR untuk kadar air vegetasi; selalu tuliskan rumus dalam laporanmu.\n\nSatu catatan praktis untuk Sentinel-2: B3 10 m, B8 10 m, sedangkan B11 hanya 20 m. MNDWI menggabungkan keduanya, sehingga salah satu band harus disamakan grid-nya lebih dulu.\n\n## NBR: bekas bakar\n\n**NBR** (*Normalized Burn Ratio*) memanfaatkan perilaku berlawanan NIR dan SWIR2 pada vegetasi sehat versus bekas bakar. Vegetasi sehat tinggi di NIR dan rendah di SWIR2; area terbakar sebaliknya.\n\n```text\nNBR = (NIR - SWIR2) / (NIR + SWIR2)\nSentinel-2: B8 dan B12 (atau B8A dan B12)\nLandsat 8/9: Band 5 dan 7\n```\n\nTingkat keparahan kebakaran diukur dari selisih sebelum dan sesudah: `dNBR = NBR_sebelum - NBR_sesudah`. Makin besar dNBR, makin parah kerusakan vegetasi. Bab 8 memakai ide ini.\n\n## EVI dan SAVI\n\n**EVI** (*Enhanced Vegetation Index*) memperbaiki NDVI di vegetasi rapat dan mengurangi pengaruh atmosfer lewat band biru:\n\n```text\nEVI = 2,5 × (NIR - Merah) / (NIR + 6 × Merah - 7,5 × Biru + 1)\nSentinel-2: B8, B4, B2.  Landsat 8/9: Band 5, 4, 2.\n```\n\n**SAVI** (*Soil Adjusted Vegetation Index*) menambahkan faktor penyesuaian tanah `L` untuk area dengan vegetasi jarang:\n\n```text\nSAVI = (1 + L) × (NIR - Merah) / (NIR + Merah + L)      L = 0,5 umum dipakai\n```\n\nBila `L = 0`, SAVI sama persis dengan NDVI; makin besar `L`, makin kuat koreksi terhadap pengaruh tanah. Contoh angka: NIR 0,45, merah 0,05, biru 0,03 memberi EVI = 2,5 × 0,40 / (0,45 + 0,30 - 0,225 + 1) = 1,0 / 1,525 = 0,6557, dan SAVI (L = 0,5) = 1,5 × 0,40 / (0,45 + 0,05 + 0,5) = 0,60.\n\nPerhatikan bahwa EVI dan SAVI memakai konstanta mutlak (1, 7,5, 0,5), sehingga **band harus dalam skala reflektansi 0 sampai 1**. Memasukkan DN mentah (0 sampai 10000) membuat angka tidak berarti. NDVI yang berupa rasio murni tidak terpengaruh skala, tetapi offset Sentinel-2 -1000 tetap memengaruhinya, sehingga selalu ubah ke reflektansi dulu.\n\n```python\ndef evi(nir, merah, biru):\n    return round(2.5 * (nir - merah) / (nir + 6 * merah - 7.5 * biru + 1), 4)\n\ndef savi(nir, merah, L=0.5):\n    return round((1 + L) * (nir - merah) / (nir + merah + L), 4)\n\ndef nbr(nir, swir2):\n    return round((nir - swir2) / (nir + swir2), 4)\n\nprint(evi(0.45, 0.05, 0.03))   # 0.6557\nprint(savi(0.45, 0.05))        # 0.6\nprint(nbr(0.40, 0.10))         # 0.6\n```\n\n## Memilih band yang benar\n\nBand yang berbeda memberi hasil yang berbeda secara diam-diam, dan program tidak akan protes. Ringkasan yang perlu kamu hafal dan verifikasi:\n\n| Peran | Sentinel-2 | Landsat 8/9 |\n|---|---|---|\n| Biru | B2 | Band 2 |\n| Hijau | B3 | Band 3 |\n| Merah | B4 | Band 4 |\n| NIR | B8 | Band 5 |\n| SWIR 1 | B11 | Band 6 |\n| SWIR 2 | B12 | Band 7 |\n\nJebakan yang sering terjadi:\n\n- **Memakai rumus Landsat 7 pada Landsat 8.** Pada Landsat 5 dan 7 NIR adalah band 4 dan merah band 3. Pada Landsat 8 dan 9 NIR adalah band 5 dan merah band 4.\n- **Mencampur resolusi.** Band yang berbeda resolusi harus disamakan (resample) sebelum dihitung.\n- **Mengabaikan nodata dan awan.** Nodata 0 dan piksel berawan harus ditutup lebih dulu (bab 4).\n- **Tidak memeriksa hasil.** Selalu lihat histogram atau peta hasilnya: NDVI di hutan lebat harus tinggi dan di laut harus negatif. Kalau tidak, curigai band, skala, atau nodata.\n\n## Rangkuman\n\n- Indeks spektral adalah rumus antarband, kebanyakan selisih ternormalisasi `(A - B) / (A + B)`.\n- NDVI = (NIR - merah) / (NIR + merah): Sentinel-2 B8 dan B4, Landsat 8/9 band 5 dan 4.\n- NDWI memakai hijau dan NIR (B3, B8 atau band 3, 5); MNDWI memakai hijau dan SWIR1 (B3, B11 atau band 3, 6); NBR memakai NIR dan SWIR2 (B8, B12 atau band 5, 7).\n- EVI dan SAVI butuh reflektansi 0 sampai 1; SAVI dengan L = 0 sama dengan NDVI.\n- Cek band, resolusi, nodata, dan skala sebelum percaya pada hasil indeks.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Rumus NDVI pada Sentinel-2 memakai band",
+          "code": "",
+          "options": [
+            "B3 dan B8",
+            "B8 dan B4",
+            "B8 dan B12",
+            "B11 dan B4"
+          ],
+          "answer": 1,
+          "explanation": "NDVI = (B8 - B4) / (B8 + B4), yaitu NIR dan merah."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Keluaran kode ini adalah",
+          "code": "nir, red = 0.6, 0.2\nprint(round((nir - red) / (nir + red), 2))",
+          "options": [
+            "0.4",
+            "0.80",
+            "0.5",
+            "2.0"
+          ],
+          "answer": 2,
+          "explanation": "(0,6 - 0,2) / (0,6 + 0,2) = 0,4 / 0,8 = 0,5."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Indeks yang cocok untuk mengenali air di sekitar kawasan terbangun adalah",
+          "code": "",
+          "options": [
+            "MNDWI (hijau dan SWIR1)",
+            "NDVI (indeks vegetasi)",
+            "NBR",
+            "SAVI"
+          ],
+          "answer": 0,
+          "explanation": "MNDWI memakai SWIR1 sehingga bangunan tidak mudah salah dikira air seperti pada NDWI NIR."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Dengan L = 0, SAVI sama persis dengan NDVI.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Rumus SAVI menjadi (NIR - merah) / (NIR + merah), tepat NDVI."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pada Landsat 8 dan 9, NBR dihitung dari band",
+          "code": "",
+          "options": [
+            "4 dan 5 (merah dan NIR)",
+            "3 dan 6",
+            "2 dan 4",
+            "5 dan 7"
+          ],
+          "answer": 3,
+          "explanation": "NBR memakai NIR (band 5) dan SWIR2 (band 7)."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "NDVI per piksel dengan nodata",
+          "prompt": "- `ndvi(nir, red)`: `(nir - red) / (nir + red)` dibulatkan 4 desimal; `None` bila salah satu `None` atau `nir + red == 0`\n- `ndvi_raster(nir_r, red_r, nodata=None)`: terapkan per piksel pada dua list 2D; piksel yang bernilai `nodata` di salah satu band menjadi `None`",
+          "starter": {
+            "code": "def ndvi(nir, red):\n    return None\n\ndef ndvi_raster(nir_r, red_r, nodata=None):\n    return None\n"
+          },
+          "solution": {
+            "code": "def ndvi(nir, red):\n    if nir is None or red is None or nir + red == 0: return None\n    return round((nir - red) / (nir + red), 4)\n\ndef ndvi_raster(nir_r, red_r, nodata=None):\n    def f(n, r):\n        if n == nodata or r == nodata: return None\n        return ndvi(n, r)\n    return [[f(n, r) for n, r in zip(bn, br)] for bn, br in zip(nir_r, red_r)]\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Vegetasi sehat",
+              "check": "ndvi(0.5, 0.1) == 0.6667"
+            },
+            {
+              "name": "NIR sama dengan merah memberi nol",
+              "check": "ndvi(0.1, 0.1) == 0.0"
+            },
+            {
+              "name": "Air bernilai negatif",
+              "check": "ndvi(0.02, 0.04) == -0.3333"
+            },
+            {
+              "name": "Bagi nol menjadi None",
+              "check": "ndvi(0, 0) is None"
+            },
+            {
+              "name": "Raster dengan nodata -9999",
+              "check": "ndvi_raster([[0.5, 0], [0.3, -9999]], [[0.1, 0], [0.3, 0.1]], -9999) == [[0.6667, None], [0.0, None]]"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Indeks lain: NDWI, EVI, SAVI, NBR",
+          "prompt": "Semua dibulatkan 4 desimal, masukan berupa reflektansi 0-1:\n\n- `ndwi(hijau, nir)` = (hijau - nir) / (hijau + nir)\n- `evi(nir, merah, biru)` = 2,5 x (nir - merah) / (nir + 6 x merah - 7,5 x biru + 1)\n- `savi(nir, merah, L=0.5)` = (1 + L) x (nir - merah) / (nir + merah + L)\n- `nbr(nir, swir2)` = (nir - swir2) / (nir + swir2)",
+          "starter": {
+            "code": "def ndwi(hijau, nir):\n    return None\n\ndef evi(nir, merah, biru):\n    return None\n\ndef savi(nir, merah, L=0.5):\n    return None\n\ndef nbr(nir, swir2):\n    return None\n"
+          },
+          "solution": {
+            "code": "def ndwi(hijau, nir):\n    return round((hijau - nir) / (hijau + nir), 4)\n\ndef evi(nir, merah, biru):\n    return round(2.5 * (nir - merah) / (nir + 6 * merah - 7.5 * biru + 1), 4)\n\ndef savi(nir, merah, L=0.5):\n    return round((1 + L) * (nir - merah) / (nir + merah + L), 4)\n\ndef nbr(nir, swir2):\n    return round((nir - swir2) / (nir + swir2), 4)\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "NDWI air positif",
+              "check": "ndwi(0.08, 0.02) == 0.6"
+            },
+            {
+              "name": "EVI vegetasi",
+              "check": "evi(0.45, 0.05, 0.03) == 0.6557"
+            },
+            {
+              "name": "SAVI dengan L bawaan",
+              "check": "savi(0.45, 0.05) == 0.6"
+            },
+            {
+              "name": "SAVI dengan L = 0 sama dengan NDVI",
+              "check": "savi(0.5, 0.1, 0) == 0.6667"
+            },
+            {
+              "name": "NBR hutan sehat",
+              "check": "nbr(0.40, 0.10) == 0.6"
+            },
+            {
+              "name": "NBR bekas bakar negatif",
+              "check": "nbr(0.10, 0.25) < 0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "klasifikasi-dan-akurasi",
+      "title": "Klasifikasi citra dan penilaian akurasi",
+      "est_minutes": 45,
+      "slide_from": 24,
+      "slide_to": 27,
+      "body": "## Tujuan\n\n- Mengklasifikasi piksel dengan ambang (threshold) pada indeks.\n- Menjalankan k-means 1D dan menjelaskan langkahnya.\n- Menjelaskan alur klasifikasi terawasi: data latih, data uji, dan algoritma.\n- Menghitung confusion matrix, overall accuracy, kappa, precision, dan recall, lalu menafsirkannya.\n\n## Klasifikasi: dari angka ke kelas\n\nKlasifikasi citra memberi setiap piksel sebuah **kelas**: hutan, air, permukiman, sawah. Hasilnya raster kategori. Ada tiga pendekatan yang makin canggih: aturan ambang, klasifikasi tak terawasi, dan klasifikasi terawasi. Ketiganya berujung pada pertanyaan yang sama: seberapa bisa dipercaya hasilnya? Karena itu separuh bab ini tentang cara menilai akurasi.\n\n## Ambang (threshold)\n\nCara paling sederhana adalah aturan eksplisit pada indeks:\n\n```python\ndef kelas(ndvi, ndwi):\n    if ndwi > 0:\n        return \"air\"\n    if ndvi > 0.4:\n        return \"vegetasi\"\n    return \"lainnya\"\n```\n\nKelebihannya: transparan, cepat, dan hasilnya mudah dijelaskan ke orang lain. Kelemahannya: ambang bergantung musim, sensor, atmosfer, dan lokasi. NDVI 0,4 bisa berarti hutan di satu tempat dan sawah muda di tempat lain. Perlakukan ambang sebagai garis dasar (*baseline*) dan validasi seperti metode lain.\n\n## Klasifikasi tak terawasi: k-means\n\nPada klasifikasi **tak terawasi** (*unsupervised*), kamu tidak memberi contoh. Algoritma mengelompokkan piksel yang mirip, dan kamu yang kemudian menamai klaster. Algoritma klasik adalah **k-means**:\n\n1. Pilih jumlah klaster `k` dan `k` pusat awal.\n2. Tetapkan setiap piksel ke pusat terdekat.\n3. Hitung ulang setiap pusat sebagai rata-rata anggotanya.\n4. Ulangi langkah 2 dan 3 sampai penetapan tidak lagi berubah.\n\n![k-means pada nilai NDVI](slide:25)\n\nUntuk satu band (1D) algoritmanya hanya beberapa baris:\n\n```python\ndef kmeans_1d(data, pusat, maks_iter=50):\n    pusat = list(pusat)\n    label = None\n    for _ in range(maks_iter):\n        baru = [min(range(len(pusat)), key=lambda k: abs(x - pusat[k])) for x in data]\n        if baru == label:\n            break\n        label = baru\n        for k in range(len(pusat)):\n            m = [x for x, l in zip(data, label) if l == k]\n            if m:\n                pusat[k] = sum(m) / len(m)\n    return [round(p, 4) for p in pusat], label\n\nndvi = [0.10, 0.12, 0.15, 0.60, 0.65, 0.70, 0.90, 0.95]\nprint(kmeans_1d(ndvi, [0.0, 0.5, 1.0]))\n# ([0.1233, 0.65, 0.925], [0, 0, 0, 1, 1, 1, 2, 2])\n```\n\nTiga klaster ditemukan: nilai rendah (sekitar 0,12), sedang (0,65), dan tinggi (0,93). Kamu kemudian menafsirkannya: mungkin lahan terbuka, tanaman muda, dan hutan. Untuk dua atau lebih band, jarak dihitung di ruang band (jarak Euclid, seperti bab 1) dan pusatnya menjadi vektor.\n\nHal yang perlu diingat: hasil bergantung pada **pusat awal** dan pada pilihan `k`. Klaster yang ditemukan adalah klaster *spektral*, belum tentu kelas *informasi* yang kamu inginkan; dua jenis lahan berbeda bisa jatuh ke satu klaster.\n\n## Klasifikasi terawasi\n\nPada klasifikasi **terawasi** (*supervised*), kamu memberi contoh berlabel, lalu model mempelajari pola yang membedakan kelas. Langkahnya:\n\n1. **Tentukan skema kelas** yang jelas dan saling lepas (hutan, mangrove, tambak, permukiman, air).\n2. **Kumpulkan data latih.** Gambar poligon sampel di atas citra untuk tiap kelas, atau pakai titik lapangan. Setiap piksel dalam poligon menjadi satu contoh berlabel.\n3. **Pilih fitur.** Nilai band, ditambah indeks seperti NDVI dan MNDWI.\n4. **Latih model.** Pilihan umum: jarak minimum (seperti bab 1), *maximum likelihood*, atau *random forest*.\n5. **Klasifikasi seluruh citra** dan **nilai** dengan data uji.\n\nAturan yang tidak boleh dilanggar: **data uji harus terpisah dari data latih.** Menguji dengan piksel yang sama dengan yang dipakai melatih memberi akurasi yang terlalu bagus. Piksel bertetangga mirip satu sama lain, jadi pisahkan per *poligon*, bukan per piksel acak. Sampel juga harus mewakili variasi tiap kelas (hutan di lereng dan di dataran, air jernih dan keruh).\n\n## Menilai akurasi: confusion matrix\n\nUntuk menilai, bandingkan prediksi dengan **referensi** (kebenaran lapangan atau interpretasi citra resolusi tinggi) di titik-titik uji. Hasil perbandingan dirangkum dalam **confusion matrix**: baris = kelas referensi, kolom = kelas prediksi.\n\nContoh 20 sampel uji, tiga kelas:\n\n```text\n                prediksi\n              hutan  air  bangun | total baris\nreferensi\n  hutan          8     0      2   |   10\n  air            1     5      0   |    6\n  bangun         0     1      3   |    4\ntotal kolom      9     6      5   |   20\n```\n\nDiagonal adalah prediksi benar: 8 + 5 + 3 = 16.\n\n**Overall accuracy (OA)** = diagonal / total = 16 / 20 = 0,80.\n\n**Precision** per kelas = benar / total *kolom* kelas itu (dari semua piksel yang diprediksi kelas ini, berapa yang benar). Di kalangan SIG disebut *user's accuracy*. Hutan 8/9 = 0,8889; air 5/6 = 0,8333; bangunan 3/5 = 0,60.\n\n**Recall** per kelas = benar / total *baris* kelas itu (dari semua piksel yang sebenarnya kelas ini, berapa yang ditemukan). Disebut *producer's accuracy*. Hutan 8/10 = 0,80; air 5/6 = 0,8333; bangunan 3/4 = 0,75.\n\n**Kappa** mengoreksi kebetulan. Bila pembagian kelas acak pun menghasilkan sebagian kecocokan, kappa mengukur seberapa jauh hasilmu melampaui kebetulan itu:\n\n```text\npo = OA = 0,80\npe = Σ (total baris_i × total kolom_i) / N²\n   = (10×9 + 6×6 + 4×5) / 400 = 146 / 400 = 0,365\nkappa = (po - pe) / (1 - pe) = (0,80 - 0,365) / 0,635 = 0,685\n```\n\n```python\ndef evaluasi(ref, pred, kelas):\n    n = len(ref)\n    idx = {k: i for i, k in enumerate(kelas)}\n    m = [[0] * len(kelas) for _ in kelas]\n    for r, p in zip(ref, pred):\n        m[idx[r]][idx[p]] += 1\n    diag = sum(m[i][i] for i in range(len(kelas)))\n    baris = [sum(r) for r in m]\n    kol = [sum(m[i][j] for i in range(len(kelas))) for j in range(len(kelas))]\n    po = diag / n\n    pe = sum(b * k for b, k in zip(baris, kol)) / n ** 2\n    return {\"oa\": po, \"kappa\": (po - pe) / (1 - pe)}\n```\n\n## Membaca angka akurasi dengan benar\n\nOA satu angka yang mudah diingat, tetapi bisa menipu pada kelas yang tidak seimbang. Bayangkan memetakan banjir di wilayah tempat 95 dari 100 piksel tidak banjir. Model malas yang selalu menjawab \"tidak banjir\" mendapat OA 95 persen, padahal recall kelas banjir 0 persen. Itu sebabnya selalu lihat **precision dan recall per kelas**, terutama untuk kelas langka yang menjadi tujuan pemetaanmu. Kappa membantu karena ikut memperhitungkan ketidakseimbangan, tetapi bukan pengganti membaca matriks.\n\nPanduan membaca:\n\n- **Recall rendah** berarti banyak yang terlewat (kelas itu sering salah dikira kelas lain).\n- **Precision rendah** berarti banyak alarm palsu (kelas lain sering salah dikira kelas ini).\n- Selalu laporkan ukuran sampel uji dan cara pengambilannya; OA dari 20 titik jauh kurang bisa dipercaya daripada dari 400 titik.\n\n## Rangkuman\n\n- Ambang pada indeks adalah klasifikasi paling sederhana; cepat dan transparan tetapi bergantung lokasi dan musim.\n- k-means tak terawasi: tetapkan piksel ke pusat terdekat, hitung ulang pusat, ulangi sampai stabil; klaster perlu kamu tafsirkan dan namai.\n- Klasifikasi terawasi butuh data latih berlabel dan data uji yang terpisah dari data latih.\n- Confusion matrix (baris referensi, kolom prediksi) menghasilkan OA, precision (benar / total kolom), recall (benar / total baris), dan kappa = (po - pe) / (1 - pe).\n- Pada kelas tidak seimbang, OA bisa menipu; selalu periksa precision dan recall per kelas.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Kelas tidak seimbang paling membuat angka berikut menyesatkan",
+          "code": "",
+          "options": [
+            "precision per kelas",
+            "overall accuracy",
+            "recall per kelas",
+            "confusion matrix"
+          ],
+          "answer": 1,
+          "explanation": "Model yang selalu menjawab kelas mayoritas tetap mendapat OA tinggi."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Precision suatu kelas dihitung dari",
+          "code": "",
+          "options": [
+            "diagonal dibagi total baris kelas itu",
+            "total baris dibagi total kolom kelas",
+            "diagonal dibagi total kolom kelas itu",
+            "diagonal dibagi total seluruh sampel"
+          ],
+          "answer": 2,
+          "explanation": "Precision menjawab: dari semua yang diprediksi kelas ini, berapa yang benar."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Hasil kode ini adalah",
+          "code": "ref = ['a', 'a', 'b', 'b']\npred = ['a', 'b', 'b', 'b']\nprint(sum(r == p for r, p in zip(ref, pred)) / len(ref))",
+          "options": [
+            "0.75",
+            "0.500",
+            "1.0",
+            "0.25"
+          ],
+          "answer": 0,
+          "explanation": "Tiga dari empat prediksi cocok, sehingga akurasinya 0,75."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Data uji sebaiknya terpisah dari data latih agar akurasi tidak terlalu optimis.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Menguji dengan piksel yang dipakai melatih memberi akurasi yang menggelembung."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pada k-means, langkah yang diulang sampai tidak ada perubahan adalah",
+          "code": "",
+          "options": [
+            "menggambar poligon latih ulang",
+            "menghitung ulang CRS",
+            "memilih jumlah band baru untuk citra",
+            "menetapkan piksel ke pusat terdekat lalu menghitung ulang pusat"
+          ],
+          "answer": 3,
+          "explanation": "Kedua langkah itu berulang sampai penetapan label stabil."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "k-means 1D",
+          "prompt": "Tulis `kmeans_1d(data, pusat, maks_iter=50)` yang mengembalikan `(pusat_akhir, label)`.\n\n- Langkah: tetapkan tiap nilai ke indeks pusat terdekat (seri: indeks terkecil), hitung ulang tiap pusat sebagai rata-rata anggotanya (pusat kosong tetap), ulangi sampai label tidak berubah atau `maks_iter` tercapai\n- `pusat_akhir` dibulatkan 4 desimal",
+          "starter": {
+            "code": "def kmeans_1d(data, pusat, maks_iter=50):\n    return None\n"
+          },
+          "solution": {
+            "code": "def kmeans_1d(data, pusat, maks_iter=50):\n    pusat = list(pusat)\n    label = None\n    for _ in range(maks_iter):\n        baru = [min(range(len(pusat)), key=lambda k: abs(x - pusat[k])) for x in data]\n        if baru == label: break\n        label = baru\n        for k in range(len(pusat)):\n            m = [x for x, l in zip(data, label) if l == k]\n            if m: pusat[k] = sum(m) / len(m)\n    return [round(p, 4) for p in pusat], label\n"
+          },
+          "setup": "NDVI = [0.10, 0.12, 0.15, 0.60, 0.65, 0.70, 0.90, 0.95]\n",
+          "tests": [
+            {
+              "name": "Tiga klaster dikenali",
+              "check": "kmeans_1d(NDVI, [0.0, 0.5, 1.0])[1] == [0, 0, 0, 1, 1, 1, 2, 2]"
+            },
+            {
+              "name": "Pusat akhir adalah rata-rata klaster",
+              "check": "kmeans_1d(NDVI, [0.0, 0.5, 1.0])[0] == [0.1233, 0.65, 0.925]"
+            },
+            {
+              "name": "Dua klaster",
+              "check": "kmeans_1d(NDVI, [0.1, 0.9])[1] == [0, 0, 0, 1, 1, 1, 1, 1]"
+            },
+            {
+              "name": "Pusat kosong tetap di tempatnya",
+              "check": "kmeans_1d([1, 2], [1.5, 100])[0] == [1.5, 100]"
+            },
+            {
+              "name": "Satu klaster memberi rata-rata keseluruhan",
+              "check": "kmeans_1d([2, 4, 6], [3])[0] == [4.0]"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Confusion matrix, OA, kappa, precision, recall",
+          "prompt": "Tulis `evaluasi(ref, pred, kelas)` untuk dua list label sama panjang dan daftar `kelas`. Kembalikan dict:\n\n- `matriks`: list 2D, baris = referensi, kolom = prediksi, urutan sesuai `kelas`\n- `oa`: overall accuracy\n- `kappa`: (po - pe) / (1 - pe), dengan pe = jumlah (total baris_i x total kolom_i) / N^2\n- `precision` dan `recall`: dict per kelas (0.0 bila pembaginya nol)\n\nSemua angka dibulatkan 4 desimal.",
+          "starter": {
+            "code": "def evaluasi(ref, pred, kelas):\n    return None\n"
+          },
+          "solution": {
+            "code": "def evaluasi(ref, pred, kelas):\n    n = len(ref)\n    idx = {k: i for i, k in enumerate(kelas)}\n    m = [[0] * len(kelas) for _ in kelas]\n    for r, p in zip(ref, pred):\n        m[idx[r]][idx[p]] += 1\n    diag = sum(m[i][i] for i in range(len(kelas)))\n    baris = [sum(r) for r in m]\n    kol = [sum(m[i][j] for i in range(len(kelas))) for j in range(len(kelas))]\n    po = diag / n\n    pe = sum(b * k for b, k in zip(baris, kol)) / n ** 2\n    kappa = (po - pe) / (1 - pe) if pe != 1 else 0.0\n    prec = {k: round(m[i][i] / kol[i], 4) if kol[i] else 0.0 for i, k in enumerate(kelas)}\n    rec = {k: round(m[i][i] / baris[i], 4) if baris[i] else 0.0 for i, k in enumerate(kelas)}\n    return {'matriks': m, 'oa': round(po, 4), 'kappa': round(kappa, 4), 'precision': prec, 'recall': rec}\n"
+          },
+          "setup": "REF  = ['hutan'] * 10 + ['air'] * 6 + ['bangun'] * 4\nPRED = ['hutan'] * 8 + ['bangun'] * 2 + ['air'] * 5 + ['hutan'] + ['bangun'] * 3 + ['air']\nKELAS = ['hutan', 'air', 'bangun']\nHASIL = None\n",
+          "tests": [
+            {
+              "name": "Matriks 3 x 3",
+              "check": "evaluasi(REF, PRED, KELAS)['matriks'] == [[8, 0, 2], [1, 5, 0], [0, 1, 3]]"
+            },
+            {
+              "name": "Overall accuracy 16 dari 20",
+              "check": "evaluasi(REF, PRED, KELAS)['oa'] == 0.8"
+            },
+            {
+              "name": "Kappa",
+              "check": "evaluasi(REF, PRED, KELAS)['kappa'] == 0.685"
+            },
+            {
+              "name": "Precision per kelas",
+              "check": "evaluasi(REF, PRED, KELAS)['precision'] == {'hutan': 0.8889, 'air': 0.8333, 'bangun': 0.6}"
+            },
+            {
+              "name": "Recall per kelas",
+              "check": "evaluasi(REF, PRED, KELAS)['recall'] == {'hutan': 0.8, 'air': 0.8333, 'bangun': 0.75}"
+            },
+            {
+              "name": "Prediksi sempurna memberi kappa 1",
+              "check": "evaluasi(['a', 'b', 'a', 'b'], ['a', 'b', 'a', 'b'], ['a', 'b'])['kappa'] == 1.0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "deteksi-perubahan-dan-sar",
+      "title": "Deteksi perubahan, deforestasi, dan banjir dengan radar",
+      "est_minutes": 40,
+      "slide_from": 28,
+      "slide_to": 30,
+      "body": "## Tujuan\n\n- Menghitung peta perubahan dari selisih dua raster indeks.\n- Menghitung luas area berubah dalam hektare dari jumlah piksel dan resolusi.\n- Menjelaskan syarat agar dua citra layak dibandingkan.\n- Memetakan air baru (banjir) dari citra radar Sentinel-1 dengan ambang desibel.\n\n## Syarat membandingkan dua tanggal\n\n**Deteksi perubahan** (*change detection*) membandingkan dua citra dari tanggal berbeda di tempat yang sama. Idenya sederhana, tetapi hasilnya hanya sahih bila perbedaan yang kamu ukur benar-benar berasal dari permukaan, bukan dari alat atau musim. Periksa lima hal:\n\n1. **Koregistrasi.** Kedua raster harus tumpang tepat; pergeseran satu piksel di tepi hutan sudah menghasilkan \"perubahan\" palsu. Sebaiknya satu CRS, satu transform, dan satu ukuran grid.\n2. **Level produk yang sama.** Bandingkan reflektansi permukaan (L2A atau Landsat L2) dengan reflektansi permukaan, bukan L1C dengan L2A.\n3. **Sensor yang sebanding.** Band merah dan NIR Sentinel-2 sedikit berbeda dari Landsat; membandingkan lintas sensor butuh kehati-hatian.\n4. **Musim yang sama.** NDVI sawah naik dan turun mengikuti masa tanam, dan vegetasi gugur daun pada musim kemarau. Bandingkan bulan yang sama antar-tahun supaya perubahan fenologi tidak terbaca sebagai deforestasi.\n5. **Awan ditutup** di kedua tanggal; piksel berawan pada salah satu tanggal menjadi nodata di hasil.\n\n## Selisih indeks dan ambang\n\nMetode paling dasar: hitung indeks yang sama pada dua tanggal, kurangkan piksel demi piksel, lalu beri ambang:\n\n```text\nselisih = indeks_tanggal2 - indeks_tanggal1\nselisih < -ambang  ->  turun   (kode -1)\nselisih >  ambang  ->  naik    (kode  1)\nselain itu         ->  tetap   (kode  0)\n```\n\n![Selisih indeks menjadi peta perubahan](slide:28)\n\n```python\ndef peta_perubahan(a, b, ambang=0.2):\n    def f(x, y):\n        if x is None or y is None:\n            return None\n        d = y - x\n        return -1 if d < -ambang else (1 if d > ambang else 0)\n    return [[f(x, y) for x, y in zip(ra, rb)] for ra, rb in zip(a, b)]\n\nA = [[0.8, 0.7, 0.6], [0.8, None, 0.3]]\nB = [[0.2, 0.7, 0.9], [0.7, 0.5, 0.0]]\nprint(peta_perubahan(A, B))   # [[-1, 0, 1], [0, None, -1]]\n```\n\nPerhatikan bahwa piksel bernilai `None` di salah satu tanggal menjadi `None` pada hasil. Jangan diam-diam menganggapnya \"tetap\"; itu berarti kamu tidak tahu.\n\nPilihan **ambang** menentukan hasil. Ambang kecil menangkap perubahan halus tetapi juga derau; ambang besar bersih tetapi melewatkan perubahan ringan. Tidak ada angka ajaib: pilih ambang dengan melihat histogram selisih (distribusi di sekitar nol adalah derau, ekor panjang di sisi negatif adalah perubahan nyata) dan validasi dengan data referensi.\n\nUntuk kebakaran, indeks yang dipakai adalah NBR dan selisihnya **dNBR = NBR sebelum - NBR sesudah** (urutan dibalik dibanding NDVI agar nilai positif berarti kerusakan). Hutan yang terbakar menurunkan NBR secara tajam sehingga dNBR tinggi.\n\n## Deforestasi dan menghitung luas\n\nPemantauan deforestasi menggabungkan dua syarat: piksel itu **hutan di tanggal awal** dan **kehilangan vegetasi di tanggal akhir**. Syarat pertama mencegah lahan yang memang tidak berhutan terbaca sebagai deforestasi. Misalnya, hutan = NDVI awal minimal 0,6 dan penurunan minimal 0,3.\n\nSetelah peta jadi, pertanyaan nyatanya biasanya \"berapa hektare?\". Luas dihitung dari **jumlah piksel × luas satu piksel**:\n\n```python\ndef luas_ha(peta, kode, res_m=10):\n    n = sum(1 for baris in peta for v in baris if v == kode)\n    return n * res_m * res_m / 10000\n\nprint(luas_ha(peta_perubahan(A, B), -1))   # 2 piksel -> 0.02 ha pada 10 m\n```\n\nPada piksel 10 m, tiap piksel 0,01 ha, jadi 100 piksel adalah 1 hektare. Pada Landsat (30 m), tiap piksel 0,09 ha. Dua catatan penting:\n\n- **Hitung di CRS dalam meter.** Raster UTM (misalnya EPSG:32748) langsung memberi luas piksel yang benar. Raster dalam derajat tidak punya luas piksel yang konstan; luas satu \"derajat\" berubah menurut lintang.\n- **Luas tanpa akurasi tidak lengkap.** Peta deforestasi yang menyatakan 10 ha dengan precision 60 persen berarti sebagian besar dari 10 ha itu mungkin bukan deforestasi. Laporkan luas bersama akurasinya, dan sebisa mungkin koreksi bias (bab 7). Piksel tepi dan campuran ikut menggelembungkan atau mengerutkan luas.\n\nPiksel nodata sebaiknya dilaporkan terpisah (berapa persen area tidak teramati), supaya pembaca tahu seberapa lengkap analisisnya.\n\n## Banjir dengan radar Sentinel-1\n\nCitra optik sulit dipakai saat banjir karena awan tebal. Radar tidak terhalang awan. Pada citra SAR, nilai piksel adalah **backscatter**, yaitu seberapa banyak energi yang dipantulkan kembali ke antena. Permukaan air tenang berperilaku seperti cermin: gelombang radar dipantulkan menjauh dari sensor, sehingga sangat sedikit yang kembali. Hasilnya, air tampil **gelap**.\n\nNilai backscatter biasanya dinyatakan dalam **desibel**: `dB = 10 × log10(σ0)`.\n\n```python\nimport math\n\ndef db(sigma0):\n    return round(10 * math.log10(sigma0), 2)\n\nprint(db(0.01))   # -20.0\nprint(db(0.1))    # -10.0\n```\n\nAir tenang pada polarisasi VV umumnya berada di sekitar -15 sampai -20 dB atau lebih rendah, sedangkan vegetasi, tanah, dan bangunan lebih terang. Ambang pastinya bergantung pada lokasi, sudut, dan angin; angin menggelombangkan permukaan air dan membuatnya lebih terang. Ambang bisa dipilih dari histogram (dua puncak: air dan non-air), atau otomatis dengan metode Otsu.\n\nPemetaan banjir memakai **dua tanggal**: sebelum dan sesudah kejadian. Banjir adalah air yang ada di citra sesudah tetapi bukan air sebelumnya. Air permanen (sungai, danau, tambak) gelap di keduanya dan tidak boleh dihitung sebagai banjir:\n\n```python\ndef banjir_sar(pra, pasca, ambang=-15.0):\n    def f(x, y):\n        if x is None or y is None:\n            return None\n        return 1 if (y < ambang and x >= ambang) else 0\n    return [[f(x, y) for x, y in zip(ra, rb)] for ra, rb in zip(pra, pasca)]\n\nPRA   = [[-8.0, -20.0, -9.0, None]]\nPASCA = [[-22.0, -21.0, -10.0, -12.0]]\nprint(banjir_sar(PRA, PASCA))   # [[1, 0, 0, None]]\n```\n\nBeberapa kehati-hatian dalam praktik:\n\n- **Speckle.** Citra radar berbintik acak; terapkan filter (misalnya median atau Lee) sebelum memberi ambang.\n- **Bayangan radar.** Lereng yang membelakangi sensor tampak gelap seperti air; kecualikan area curam memakai model elevasi.\n- **Permukaan datar lain** seperti jalan aspal halus dan landasan bisa gelap. Gunakan data referensi dan peta air permanen.\n- **Vegetasi yang tergenang** (mangrove, sawah yang baru diairi) memberi pantulan ganda yang lebih terang, jadi banjir di bawah kanopi bisa terlewat.\n\nSeperti semua klasifikasi, validasi hasilnya dengan titik referensi dan laporkan akurasi bersama luasnya.\n\n## Rangkuman\n\n- Perubahan sahih bila kedua citra tertumpang tepat, sama levelnya, sensornya sebanding, musimnya sama, dan awannya ditutup.\n- Peta perubahan = selisih indeks dengan ambang; piksel nodata di salah satu tanggal tetap nodata.\n- Luas = jumlah piksel × luas piksel (0,01 ha pada 10 m); hitung di CRS meter dan laporkan bersama akurasi.\n- dNBR = NBR sebelum - NBR sesudah untuk tingkat kerusakan akibat kebakaran.\n- Banjir SAR: air gelap pada backscatter (dB = 10 log10 σ0), ambang sekitar -15 sampai -20 dB disesuaikan lokasi, air baru = gelap sesudah dan tidak gelap sebelum.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Syarat utama agar selisih dua citra mencerminkan perubahan permukaan adalah",
+          "code": "",
+          "options": [
+            "resolusi radiometrik berbeda di kedua citra",
+            "koregistrasi tepat, level produk sama, musim sebanding, awan ditutup",
+            "salah satu citra harus L1C",
+            "kedua citra diambil pada jam yang berbeda"
+          ],
+          "answer": 1,
+          "explanation": "Perbedaan alat dan musim harus disingkirkan agar sisa selisih berarti perubahan nyata."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Satu piksel 10 m yang dihitung sebagai deforestasi mewakili luas",
+          "code": "",
+          "options": [
+            "0,1 hektare",
+            "1 hektare",
+            "0,01 hektare",
+            "100 hektare (satu juta m2)"
+          ],
+          "answer": 2,
+          "explanation": "100 m² = 0,01 hektare."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Pada deteksi banjir SAR, air permanen yang gelap di kedua tanggal tidak dihitung sebagai banjir.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Banjir adalah air baru: gelap sesudah dan tidak gelap sebelum."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Keluaran kode ini adalah",
+          "code": "import math\nprint(round(10 * math.log10(0.001)))",
+          "options": [
+            "-30",
+            "-3.0",
+            "30",
+            "-10"
+          ],
+          "answer": 0,
+          "explanation": "log10(0,001) = -3, dikali 10 menjadi -30 dB."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Nilai dB -18 pada polarisasi VV dibanding ambang -15 dB berarti piksel itu",
+          "code": "",
+          "options": [
+            "lebih terang dan kandidat bangunan",
+            "tepat sama dengan ambang",
+            "nodata",
+            "lebih gelap dan kandidat air"
+          ],
+          "answer": 3,
+          "explanation": "-18 lebih rendah daripada -15, jadi backscatter lebih kecil."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Peta perubahan NDVI dan luasnya",
+          "prompt": "- `peta_perubahan(a, b, ambang=0.2)`: dua raster NDVI (tanggal 1 dan 2, list 2D). Selisih `b - a`: `-1` bila kurang dari `-ambang`, `1` bila lebih dari `ambang`, selain itu `0`. Piksel `None` di salah satu raster menjadi `None`.\n- `luas_ha(peta, kode, res_m=10)`: luas hektare piksel yang bernilai `kode`",
+          "starter": {
+            "code": "def peta_perubahan(a, b, ambang=0.2):\n    return None\n\ndef luas_ha(peta, kode, res_m=10):\n    return None\n"
+          },
+          "solution": {
+            "code": "def peta_perubahan(a, b, ambang=0.2):\n    def f(x, y):\n        if x is None or y is None: return None\n        d = y - x\n        return -1 if d < -ambang else (1 if d > ambang else 0)\n    return [[f(x, y) for x, y in zip(ra, rb)] for ra, rb in zip(a, b)]\n\ndef luas_ha(peta, kode, res_m=10):\n    n = sum(1 for r in peta for v in r if v == kode)\n    return n * res_m * res_m / 10000\n"
+          },
+          "setup": "A = [[0.8, 0.7, 0.6], [0.8, None, 0.3]]\nB = [[0.2, 0.7, 0.9], [0.7, 0.5, 0.0]]\n",
+          "tests": [
+            {
+              "name": "Penurunan besar bernilai -1",
+              "check": "peta_perubahan(A, B)[0][0] == -1"
+            },
+            {
+              "name": "Tidak berubah bernilai 0",
+              "check": "peta_perubahan(A, B)[0][1] == 0 and peta_perubahan(A, B)[1][0] == 0"
+            },
+            {
+              "name": "Kenaikan besar bernilai 1",
+              "check": "peta_perubahan(A, B)[0][2] == 1"
+            },
+            {
+              "name": "Nodata menjalar",
+              "check": "peta_perubahan(A, B)[1][1] is None"
+            },
+            {
+              "name": "Ambang dinaikkan menjadi 0,5",
+              "check": "peta_perubahan(A, B, 0.5)[1][2] == 0 and peta_perubahan(A, B, 0.5)[0][0] == -1"
+            },
+            {
+              "name": "Luas 2 piksel turun pada 10 m = 0,02 ha",
+              "check": "luas_ha(peta_perubahan(A, B), -1) == 0.02"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Air baru dari radar (SAR)",
+          "prompt": "- `db(sigma0)`: `10 * log10(sigma0)` dibulatkan 2 desimal\n- `banjir_sar(pra, pasca, ambang=-15.0)`: dua raster desibel. Piksel `1` bila `pasca` di bawah `ambang` dan `pra` tidak di bawah `ambang` (air baru), selain itu `0`. `None` bila salah satu `None`.",
+          "starter": {
+            "code": "import math\n\ndef db(sigma0):\n    return None\n\ndef banjir_sar(pra, pasca, ambang=-15.0):\n    return None\n"
+          },
+          "solution": {
+            "code": "import math\n\ndef db(sigma0):\n    return round(10 * math.log10(sigma0), 2)\n\ndef banjir_sar(pra, pasca, ambang=-15.0):\n    def f(x, y):\n        if x is None or y is None: return None\n        return 1 if (y < ambang and x >= ambang) else 0\n    return [[f(x, y) for x, y in zip(ra, rb)] for ra, rb in zip(pra, pasca)]\n"
+          },
+          "setup": "PRA = [[-8.0, -20.0, -9.0, None]]\nPASCA = [[-22.0, -21.0, -10.0, -12.0]]\n",
+          "tests": [
+            {
+              "name": "0,01 sama dengan -20 dB",
+              "check": "db(0.01) == -20.0"
+            },
+            {
+              "name": "0,1 sama dengan -10 dB",
+              "check": "db(0.1) == -10.0"
+            },
+            {
+              "name": "Air baru: gelap sesudah, terang sebelum",
+              "check": "banjir_sar(PRA, PASCA)[0][0] == 1"
+            },
+            {
+              "name": "Air permanen bukan banjir",
+              "check": "banjir_sar(PRA, PASCA)[0][1] == 0"
+            },
+            {
+              "name": "Tetap terang bukan banjir",
+              "check": "banjir_sar(PRA, PASCA)[0][2] == 0"
+            },
+            {
+              "name": "Nodata menjadi None",
+              "check": "banjir_sar(PRA, PASCA)[0][3] is None"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "python-gdal-rasterio",
+      "title": "Python, rasterio, xarray, GDAL, dan statistik zonal",
+      "est_minutes": 40,
+      "slide_from": 31,
+      "slide_to": 33,
+      "body": "## Tujuan\n\n- Membaca, menghitung, dan menulis raster dengan rasterio dan numpy.\n- Mengenali kapan xarray dan rioxarray lebih cocok, terutama untuk deret waktu.\n- Memakai gdalinfo, gdal_translate, gdalwarp, dan gdal_calc.py untuk pekerjaan umum.\n- Memahami cara kerja rasterisasi poligon dan statistik zonal dari dasar.\n\n## Peta alat\n\nKelas ini memakai Python murni untuk latihan karena kodenya harus jalan di browser. Di pekerjaan nyata kamu akan memakai pustaka yang dibuat untuk raster. Versi saat bab ini ditulis (Desember 2026): rasterio 1.5 (memerlukan Python 3.12 atau lebih baru), GDAL 3.13, rioxarray 0.25. Cek versi terbaru sebelum memasang karena pustaka ini aktif berkembang.\n\n| Alat | Kekuatan |\n|---|---|\n| **GDAL** (baris perintah dan pustaka) | Mesin di bawah hampir semua alat SIG; konversi, reproyeksi, mosaik |\n| **rasterio** | Antarmuka Python ke GDAL, array numpy lengkap dengan transform dan CRS |\n| **numpy** | Perhitungan array cepat |\n| **xarray + rioxarray** | Array berlabel (band, waktu, y, x), cocok untuk deret waktu |\n\nPilihan praktis: tugas satu kali dan konversi, pakai GDAL di terminal. Skrip analisis satu atau beberapa citra, pakai rasterio dan numpy. Banyak tanggal sekaligus, pakai xarray.\n\n## rasterio dan numpy\n\n```python\nimport numpy as np\nimport rasterio\n\nwith rasterio.open(\"B04.tif\") as src:\n    print(src.crs, src.transform, src.width, src.height, src.count, src.nodata)\n    merah = src.read(1).astype(\"float32\")      # band 1 sebagai array 2D\n    profil = src.profile                        # metadata untuk menulis hasil\n\nwith rasterio.open(\"B08.tif\") as src:\n    nir = src.read(1).astype(\"float32\")\n\n# Sentinel-2 L2A baseline 04.00+: ubah ke reflektansi (nodata 0 jadi NaN)\nmerah[merah == 0] = np.nan\nnir[nir == 0] = np.nan\nmerah = (merah - 1000) / 10000\nnir = (nir - 1000) / 10000\n\nwith np.errstate(divide=\"ignore\", invalid=\"ignore\"):\n    ndvi = (nir - merah) / (nir + merah)\n\nprofil.update(dtype=\"float32\", count=1, nodata=-9999, compress=\"deflate\")\nndvi_tulis = np.where(np.isnan(ndvi), -9999, ndvi).astype(\"float32\")\nwith rasterio.open(\"ndvi.tif\", \"w\", **profil) as dst:\n    dst.write(ndvi_tulis, 1)\n```\n\nPoin penting dalam kode ini:\n\n- **`astype(\"float32\")` sebelum menghitung.** Band `uint16` yang dikurangkan bisa melingkar (underflow) dan menghasilkan angka besar yang salah.\n- **Nodata menjadi `NaN`** selama perhitungan, lalu dikembalikan ke nilai nodata (-9999) saat menyimpan. Alternatifnya `src.read(1, masked=True)` yang menghasilkan masked array.\n- **`profil`** membawa CRS dan transform dari sumber, sehingga hasilnya tetap georeferensi. Kamu hanya mengubah tipe, jumlah band, dan nodata.\n- Kedua band harus punya grid yang sama (ukuran dan transform). Bila tidak, samakan dulu dengan reproyeksi atau resampling.\n\nRaster besar tidak perlu dibaca utuh. Baca sebagian dengan **window**:\n\n```python\nfrom rasterio.windows import from_bounds\n\nwith rasterio.open(\"https://example.org/B04.tif\") as src:     # COG lewat HTTP\n    jendela = from_bounds(500000, 9299000, 501000, 9300000, transform=src.transform)\n    potongan = src.read(1, window=jendela)\n```\n\nKarena COG punya tile dan overview, pembacaan ini hanya mengunduh blok yang diperlukan.\n\n## xarray dan rioxarray\n\n**xarray** menambahkan *label* pada dimensi array: `band`, `y`, `x`, dan `time`. Alih-alih mengingat \"sumbu 0 itu apa\", kamu memilih dengan nama. **rioxarray** menambahkan CRS dan operasi raster pada objek xarray lewat accessor `.rio`.\n\n```python\nimport rioxarray\n\nndvi = rioxarray.open_rasterio(\"ndvi.tif\", masked=True)    # nodata -> NaN\nprint(ndvi.dims, ndvi.rio.crs)\n\nndvi_4326 = ndvi.rio.reproject(\"EPSG:4326\")\ndesa = ndvi.rio.clip(geometri_desa, \"EPSG:4326\")           # potong dengan poligon\ndesa.rio.to_raster(\"ndvi_desa.tif\")\n```\n\nKekuatan terbesar xarray muncul pada deret waktu: kamu menumpuk puluhan tanggal menjadi satu objek dengan dimensi `time`, lalu menghitung median per piksel (komposit bebas awan) atau rata-rata bulanan dengan satu baris. Untuk data yang tidak muat di memori, xarray bisa bekerja per potongan lewat dask.\n\n## GDAL di baris perintah\n\nPerintah GDAL berguna untuk pekerjaan cepat tanpa menulis skrip:\n\n```text\ngdalinfo B04.tif\n```\n\n`gdalinfo` mencetak ukuran, CRS, transform, band, tipe data, nodata, dan overview. Biasakan menjalankannya pada data baru sebelum apa pun.\n\n```text\ngdal_translate -of COG -co COMPRESS=DEFLATE ndvi.tif ndvi_cog.tif\ngdal_translate -projwin 500000 9300000 501000 9299000 in.tif potongan.tif\ngdalwarp -t_srs EPSG:32748 -r bilinear in.tif utm.tif\ngdalwarp -cutline desa.geojson -crop_to_cutline -dstnodata -9999 in.tif desa.tif\ngdal_calc.py -A B08.tif -B B04.tif --outfile=ndvi.tif --type=Float32 --NoDataValue=-9999 --calc=\"(A.astype(float)-B)/(A+B)\"\n```\n\n- `gdal_translate`: ubah format (di sini ke COG), tipe data, dan potong menurut `-projwin` (kiri atas lalu kanan bawah).\n- `gdalwarp`: reproyeksi dan mosaik; `-r` memilih resampling (`near` untuk kategori, `bilinear` untuk kontinu); `-cutline` memotong dengan poligon.\n- `gdal_calc.py`: kalkulator raster; `A` dan `B` adalah band masukan. Perhatikan `astype(float)`: tanpa itu bagi bilangan bulat bisa memotong hasil.\n\nGDAL 3.11 memperkenalkan perintah terpadu `gdal` dengan subperintah seperti `gdal raster info`. Perintah lama di atas tetap berjalan, dan itulah yang banyak kamu temui di tutorial.\n\n## Rasterisasi poligon dan statistik zonal\n\nPertanyaan khas: \"berapa NDVI rata-rata tiap desa?\" Itu **statistik zonal**: ringkas nilai raster di dalam tiap zona poligon. Alat seperti `rasterstats` atau `rasterio.features` melakukannya untukmu, tetapi dua langkah dasarnya layak kamu pahami, karena di sinilah kesalahan sering bersembunyi.\n\n**Langkah 1: rasterisasi.** Ubah poligon menjadi *mask* seukuran raster: piksel bernilai 1 bila berada di dalam poligon. Aturan umum: sebuah piksel dianggap di dalam bila **pusat piksel** jatuh di dalam poligon. Uji titik-dalam-poligon dengan metode *ray casting*: tarik garis ke kanan dari titik, hitung berapa kali memotong sisi poligon; ganjil berarti di dalam.\n\n```python\ndef titik_dalam(poligon, x, y):\n    dalam = False\n    n = len(poligon)\n    for i in range(n):\n        x1, y1 = poligon[i]\n        x2, y2 = poligon[(i + 1) % n]\n        if (y1 > y) != (y2 > y):\n            if x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):\n                dalam = not dalam\n    return dalam\n\ndef rasterisasi(poligon, gt, ncols, nrows):\n    out = []\n    for b in range(nrows):\n        y = gt[3] + (b + 0.5) * gt[5]\n        out.append([1 if titik_dalam(poligon, gt[0] + (k + 0.5) * gt[1], y) else 0\n                    for k in range(ncols)])\n    return out\n```\n\nPerhatikan pemakaian pusat piksel `(k + 0.5)` dan `(b + 0.5)`; inilah konvensi GDAL dari bab 3 yang dipakai langsung.\n\n**Langkah 2: statistik.** Dengan raster zona (tiap piksel berisi kode zona), kumpulkan nilai per zona sambil mengabaikan nodata dan zona 0 (di luar semua poligon):\n\n```python\ndef zonal_mean(r, zona, abaikan=0):\n    jumlah, n = {}, {}\n    for rb, zb in zip(r, zona):\n        for v, z in zip(rb, zb):\n            if v is None or z == abaikan:\n                continue\n            jumlah[z] = jumlah.get(z, 0) + v\n            n[z] = n.get(z, 0) + 1\n    return {z: round(jumlah[z] / n[z], 4) for z in jumlah}\n```\n\nDua hal yang sering salah: lupa mengeluarkan nodata (rata-rata turun), dan memakai poligon dalam CRS berbeda dari raster (hasil mask kosong atau meleset). Selalu samakan CRS lebih dulu. Poligon kecil dibanding piksel juga bermasalah: desa seluas 5 hektare pada raster 30 m hanya mencakup beberapa piksel, dan pilihan \"pusat piksel\" membuat hasilnya sensitif.\n\n## Rangkuman\n\n- GDAL adalah mesin dasar; rasterio membawanya ke Python; xarray dan rioxarray cocok untuk deret waktu dan array berlabel.\n- Ubah band ke `float32` sebelum menghitung, ubah nodata menjadi `NaN`, dan tulis kembali dengan profil sumber agar georeferensi terjaga.\n- Baca COG sebagian dengan window; gunakan `gdalinfo` untuk memeriksa data baru.\n- `gdal_translate` untuk format dan potong, `gdalwarp` untuk reproyeksi dan cutline, `gdal_calc.py` untuk aljabar band.\n- Statistik zonal = rasterisasi poligon (pusat piksel di dalam poligon) lalu agregasi nilai valid per zona.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Sebelum menghitung indeks dengan numpy, band uint16 sebaiknya diubah ke",
+          "code": "",
+          "options": [
+            "uint8 (8 bit)",
+            "float32",
+            "bool",
+            "str"
+          ],
+          "answer": 1,
+          "explanation": "Pengurangan uint16 bisa melingkar; float32 menyimpan pecahan dan nilai negatif."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Perintah GDAL untuk melihat ukuran, CRS, dan transform sebuah raster adalah",
+          "code": "",
+          "options": [
+            "gdalwarp",
+            "gdal_calc.py",
+            "gdalinfo",
+            "gdal_translate"
+          ],
+          "answer": 2,
+          "explanation": "gdalinfo mencetak metadata raster tanpa mengubahnya."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Piksel dianggap berada di dalam poligon pada rasterisasi bila",
+          "code": "",
+          "options": [
+            "pusat piksel jatuh di dalam poligon",
+            "sudut kiri atas piksel jatuh di luar poligon",
+            "poligon menyentuh sisi mana pun",
+            "luas poligon lebih dari satu piksel"
+          ],
+          "answer": 0,
+          "explanation": "Ini konvensi umum yang dipakai latihan bab ini."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Statistik zonal yang benar mengabaikan piksel nodata saat menghitung rata-rata.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Nodata ikut dihitung akan menurunkan atau memiringkan rata-rata."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Rasterisasi poligon ke mask",
+          "prompt": "Poligon berupa list `(x, y)` (tanpa titik penutup). Tulis:\n\n- `titik_dalam(poligon, x, y)`: uji ray casting, `True` bila titik di dalam\n- `rasterisasi(poligon, gt, ncols, nrows)`: mask 2D berisi `1` bila **pusat piksel** berada di dalam poligon, selain itu `0`",
+          "starter": {
+            "code": "def titik_dalam(poligon, x, y):\n    return None\n\ndef rasterisasi(poligon, gt, ncols, nrows):\n    return None\n"
+          },
+          "solution": {
+            "code": "def titik_dalam(poligon, x, y):\n    dalam = False\n    n = len(poligon)\n    for i in range(n):\n        x1, y1 = poligon[i]\n        x2, y2 = poligon[(i + 1) % n]\n        if (y1 > y) != (y2 > y):\n            if x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):\n                dalam = not dalam\n    return dalam\n\ndef rasterisasi(poligon, gt, ncols, nrows):\n    out = []\n    for b in range(nrows):\n        y = gt[3] + (b + 0.5) * gt[5]\n        out.append([1 if titik_dalam(poligon, gt[0] + (k + 0.5) * gt[1], y) else 0 for k in range(ncols)])\n    return out\n"
+          },
+          "setup": "GT = (500000.0, 10.0, 0.0, 9300000.0, 0.0, -10.0)\nPOLI = [(500010.0, 9299970.0), (500030.0, 9299970.0), (500030.0, 9299990.0), (500010.0, 9299990.0)]\n",
+          "tests": [
+            {
+              "name": "Titik di tengah persegi",
+              "check": "titik_dalam(POLI, 500020.0, 9299980.0) is True"
+            },
+            {
+              "name": "Titik di luar",
+              "check": "titik_dalam(POLI, 500050.0, 9299980.0) is False"
+            },
+            {
+              "name": "Segitiga",
+              "check": "titik_dalam([(0, 0), (10, 0), (0, 10)], 2, 2) and not titik_dalam([(0, 0), (10, 0), (0, 10)], 8, 8)"
+            },
+            {
+              "name": "Mask 4 x 4",
+              "check": "rasterisasi(POLI, GT, 4, 4) == [[0, 0, 0, 0], [0, 1, 1, 0], [0, 1, 1, 0], [0, 0, 0, 0]]"
+            },
+            {
+              "name": "Poligon di luar raster menghasilkan mask kosong",
+              "check": "sum(sum(r) for r in rasterisasi([(0, 0), (1, 0), (1, 1)], GT, 4, 4)) == 0"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Statistik zonal",
+          "prompt": "Tulis `zonal_mean(r, zona, abaikan=0)`. `r` dan `zona` list 2D berukuran sama; `zona` berisi kode zona (misalnya desa). Kembalikan dict `{kode: rata-rata}` yang dibulatkan 4 desimal, tanpa piksel `None` di `r` dan tanpa zona `abaikan`.",
+          "starter": {
+            "code": "def zonal_mean(r, zona, abaikan=0):\n    return None\n"
+          },
+          "solution": {
+            "code": "def zonal_mean(r, zona, abaikan=0):\n    jumlah, n = {}, {}\n    for rb, zb in zip(r, zona):\n        for v, z in zip(rb, zb):\n            if v is None or z == abaikan: continue\n            jumlah[z] = jumlah.get(z, 0) + v\n            n[z] = n.get(z, 0) + 1\n    return {z: round(jumlah[z] / n[z], 4) for z in jumlah}\n"
+          },
+          "setup": "NDVI = [[0.8, 0.6, 0.2], [0.7, None, 0.1], [0.5, 0.4, 0.9]]\nZONA = [[1, 1, 2], [1, 1, 2], [0, 2, 2]]\n",
+          "tests": [
+            {
+              "name": "Rata-rata zona 1 tanpa nodata",
+              "check": "zonal_mean(NDVI, ZONA)[1] == 0.7"
+            },
+            {
+              "name": "Rata-rata zona 2",
+              "check": "zonal_mean(NDVI, ZONA)[2] == 0.4"
+            },
+            {
+              "name": "Zona 0 diabaikan",
+              "check": "0 not in zonal_mean(NDVI, ZONA)"
+            },
+            {
+              "name": "Hanya dua zona",
+              "check": "set(zonal_mean(NDVI, ZONA)) == {1, 2}"
+            },
+            {
+              "name": "Zona lain bisa diabaikan",
+              "check": "set(zonal_mean(NDVI, ZONA, abaikan=2)) == {0, 1}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "raster-di-web-dan-aplikasi-indonesia",
+      "title": "Raster di web dan aplikasi di Indonesia: hotspot, mangrove, banjir",
+      "est_minutes": 45,
+      "slide_from": 34,
+      "slide_to": 38,
+      "body": "## Tujuan\n\n- Menyajikan COG ke peta web lewat titiler sebagai tile server.\n- Menampilkan raster di Leaflet lewat tile layer atau georaster-layer-for-leaflet.\n- Mengolah titik hotspot FIRMS menjadi hitungan per sel grid.\n- Menyusun alur kerja untuk tiga aplikasi di Indonesia: kebakaran, mangrove, dan banjir.\n\n## Dari berkas ke peta web\n\nPeta web seperti Leaflet dan MapLibre menampilkan **tile** gambar kecil 256 × 256 piksel. Raster ilmiah seperti NDVI atau citra 16 bit tidak bisa langsung ditampilkan: nilainya perlu diskalakan menjadi warna dan dipotong menjadi tile. Ada tiga pendekatan:\n\n1. **Pra-render semua tile** (misalnya dengan `gdal2tiles`). Tile statis cepat disajikan, tetapi jumlahnya bisa jutaan pada zoom tinggi, dan mengubah warna berarti merender ulang semuanya.\n2. **Tile server dinamis** yang membuat tile saat diminta dari COG. Inilah pendekatan titiler.\n3. **Membaca GeoTIFF langsung di browser** (georaster-layer-for-leaflet), untuk raster kecil.\n\n## COG dan titiler\n\n**titiler** adalah tile server dinamis berbasis FastAPI dari Development Seed. Ia membaca COG, termasuk yang ada di penyimpanan awan lewat HTTP, dan membuat tile saat diminta, sehingga kamu tidak perlu menyimpan tile satu per satu. Karena COG punya tile internal dan overview (bab 3), titiler hanya membaca blok yang dibutuhkan satu tile.\n\nMenjalankannya secara lokal (di mesinmu, bukan di browser):\n\n```text\npip install titiler.application uvicorn\nuvicorn titiler.application.main:app --port 8000\n```\n\nTitiler kini ada di seri 2.x; baca dokumentasinya untuk nama paket dan opsi terbaru. Endpoint tile untuk COG:\n\n```text\n/cog/tiles/{TileMatrixSetId}/{z}/{x}/{y}[.format]?url=<alamat COG>\n```\n\nDengan `WebMercatorQuad`, tile ini sama dengan skema z/x/y peta web yang kamu kenal di Dasar SIG. Parameter yang paling berguna:\n\n| Parameter | Fungsi |\n|---|---|\n| `url` | Alamat COG (wajib) |\n| `bidx` | Pilih band, misalnya `bidx=1` atau `bidx=4&bidx=3&bidx=2` |\n| `rescale` | Rentang nilai ke 0-255, misalnya `rescale=-0.2,0.9` |\n| `colormap_name` | Palet warna bernama, misalnya `rdylgn` |\n| `expression` | Aljabar band, misalnya `expression=(b1-b2)/(b1+b2)` |\n\n![COG dan titiler](slide:34)\n\nParameter `expression` sangat menarik: kamu bisa menyajikan NDVI langsung dari dua band COG tanpa membuat berkas NDVI. Misalnya `expression=(b2-b1)/(b2+b1)` jika band 1 merah dan band 2 NIR. Sesuaikan `rescale` dengan jangkauan nilai (-1 sampai 1 untuk NDVI).\n\nDua hal praktis: titiler harus dapat membaca URL COG itu (akses publik atau kredensial), dan peramban hanya boleh memanggil titiler bila CORS-nya diatur. Selain itu, sertakan **atribusi** sumber data (Copernicus, USGS) di peta, dan jangan mengekspos tile server tanpa perlindungan bila datanya berlisensi terbatas.\n\n## Raster di Leaflet\n\nDengan tile server, menampilkan raster sama seperti menambah tile layer biasa:\n\n```javascript\nconst ndvi = L.tileLayer(\n  \"https://tiler.contoh.id/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png\" +\n  \"?url=https://data.contoh.id/ndvi_cog.tif&rescale=-0.2,0.9&colormap_name=rdylgn\",\n  { opacity: 0.7, attribution: \"Contains modified Copernicus Sentinel data\" }\n).addTo(map);\n```\n\nUntuk raster kecil (satu GeoTIFF beberapa MB), **georaster-layer-for-leaflet** membaca berkasnya di browser dan menggambarnya sendiri tanpa server:\n\n```javascript\nimport parseGeoraster from \"georaster\";\nimport GeoRasterLayer from \"georaster-layer-for-leaflet\";\n\nconst buf = await (await fetch(\"ndvi_kecil.tif\")).arrayBuffer();\nconst georaster = await parseGeoraster(buf);\nconst layer = new GeoRasterLayer({\n  georaster,\n  opacity: 0.7,\n  pixelValuesToColorFn: ([v]) => (v == null || v < 0.2 ? null : \"rgb(40,160,60)\"),\n});\nlayer.addTo(map);\nmap.fitBounds(layer.getBounds());\n```\n\nRaster besar akan membebani memori browser, jadi gunakan pendekatan ini hanya untuk data kecil. Apa pun metodenya, beri **legenda** yang menjelaskan warna dan satuan, serta kontrol transparansi supaya pengguna bisa melihat peta dasar di bawahnya.\n\n## Kebakaran hutan dan lahan: hotspot FIRMS\n\n**FIRMS** (Fire Information for Resource Management System, NASA) menyediakan lokasi deteksi panas aktif dari beberapa sensor, terutama MODIS (piksel 1 km) dan VIIRS (piksel 375 m dari Suomi NPP, NOAA-20, dan NOAA-21), dalam waktu hampir nyata. Ada peta web, unduhan, dan API CSV yang memerlukan **MAP_KEY** gratis:\n\n```text\nhttps://firms.modaps.eosdis.nasa.gov/api/area/csv/<MAP_KEY>/VIIRS_SNPP_NRT/<barat,selatan,timur,utara>/<jumlah hari>\n```\n\nTiap baris CSV adalah satu **hotspot** dengan antara lain `latitude`, `longitude`, tanggal dan waktu akuisisi, `frp` (daya radiasi api), dan `confidence`. Pada VIIRS, `confidence` bernilai `l` (rendah), `n` (nominal), atau `h` (tinggi); pada MODIS berupa angka 0 sampai 100. Memahami arti hotspot adalah kuncinya:\n\n- Hotspot adalah **piksel yang terdeteksi lebih panas dari sekitarnya**, bukan lokasi api yang pasti. Titiknya adalah pusat piksel (375 m atau 1 km), dan satu piksel bisa memuat lebih dari satu api.\n- Tidak ada hotspot **tidak** berarti tidak ada api: awan tebal, asap pekat, dan api kecil bisa tak terdeteksi, dan satelit hanya lewat beberapa kali sehari.\n- Satu hotspot bukan satu hektare. Untuk luas area terbakar, gunakan citra seperti dNBR (bab 8).\n\nKarena itulah hotspot biasanya dikumpulkan menjadi hitungan per sel grid atau per wilayah administrasi untuk melihat tren dan konsentrasi:\n\n```python\nimport math\n\ndef hitung_grid(titik, ukuran):\n    out = {}\n    for x, y, c in titik:\n        if c == \"l\":                 # buang confidence rendah\n            continue\n        k = (math.floor(x / ukuran), math.floor(y / ukuran))\n        out[k] = out.get(k, 0) + 1\n    return out\n\nT = [(102.1, -1.2, \"h\"), (102.4, -1.4, \"n\"), (102.6, -1.1, \"l\"),\n     (103.2, -1.3, \"h\"), (102.9, -1.9, \"n\")]\nprint(hitung_grid(T, 1.0))   # {(102, -2): 3, (103, -2): 1}\n```\n\nSel `(102, -2)` mencakup bujur 102 sampai 103 dan lintang -2 sampai -1 (karena `floor(-1.2) = -2`). Itulah alasan memakai `floor`, bukan `int`.\n\n## Pemantauan mangrove\n\nIndonesia memiliki salah satu mangrove terluas di dunia. Peta Mangrove Nasional 2021 yang diluncurkan KLHK mencatat luas sekitar 3,36 juta hektare; angka tiap tahun dan sumber berbeda-beda, jadi selalu sebut tahun dan sumbernya. Penginderaan jauh membantu memantau perubahannya: konversi menjadi tambak, abrasi, dan keberhasilan rehabilitasi.\n\nAlur kerja yang masuk akal dengan alat bab ini:\n\n1. Ambil beberapa citra Sentinel-2 L2A bebas awan untuk musim yang sama pada dua tahun berbeda (STAC, bab 4).\n2. Tutup awan dengan SCL, ubah ke reflektansi, hitung NDVI (vegetasi) dan MNDWI (air).\n3. Klasifikasikan: mangrove = NDVI tinggi di zona pesisir dengan kebasahan tinggi; tambak = air dengan tepi geometris.\n4. Bandingkan dua tahun dengan deteksi perubahan (bab 8) dan hitung luas hektare dalam CRS UTM.\n5. Validasi dengan titik lapangan atau citra resolusi tinggi, laporkan akurasi (bab 7).\n\nTantangannya khas: pasang surut mengubah penampakan zona pesisir, jadi bandingkan citra pada kondisi pasang yang mirip; dan mangrove muda dan semak sulit dibedakan hanya dari NDVI.\n\n## Banjir dan alur kerja yang baik\n\nUntuk banjir, kembali ke Sentinel-1: ambil citra sebelum dan sesudah kejadian pada orbit dan polarisasi yang sama, ubah ke dB, filter speckle, beri ambang, buang air permanen, hitung luas, lalu overlay dengan batas desa untuk menghitung wilayah terdampak (statistik zonal, bab 9). Hasil akhir yang baik biasanya berupa COG yang disajikan lewat titiler atau tile statis, dengan legenda dan metadata.\n\nSatu alur kerja yang sehat untuk semua aplikasi di atas:\n\n1. **Rumuskan pertanyaan** dan pilih sensor (bab 2).\n2. **Cari data** lewat STAC dengan filter wilayah, tanggal, dan awan (bab 4).\n3. **Prapengolahan**: reflektansi, mask awan, samakan grid (bab 4, 5).\n4. **Turunkan indeks** dan klasifikasi atau deteksi perubahan (bab 6 sampai 8).\n5. **Validasi** dan laporkan akurasi bersama luas (bab 7, 8).\n6. **Publikasikan** sebagai COG dan tile, dengan atribusi dan catatan metode.\n7. **Catat versi**: koleksi, tanggal, produk, ambang, dan versi pustaka, agar hasil dapat diulang.\n\n## Rangkuman\n\n- Raster ilmiah disajikan ke web lewat tile server dinamis (titiler membaca COG) atau, untuk raster kecil, georaster-layer-for-leaflet di browser.\n- Endpoint titiler `/cog/tiles/WebMercatorQuad/{z}/{x}/{y}` menerima `url`, `bidx`, `rescale`, `colormap_name`, dan `expression`.\n- FIRMS menyediakan hotspot MODIS (1 km) dan VIIRS (375 m) lewat API dengan MAP_KEY gratis; hotspot adalah piksel panas, bukan lokasi api atau luas terbakar.\n- Hotspot biasanya dihitung per sel grid dengan `floor`, setelah membuang confidence rendah.\n- Mangrove dan banjir mengikuti alur sama: cari data, mask, indeks, ambang atau klasifikasi, validasi, luas, dan publikasi dengan atribusi serta catatan versi.",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Endpoint tile titiler untuk COG berbentuk",
+          "code": "",
+          "options": [
+            "/cog/info/{z}/{x}/{y}.json",
+            "/stac/search/{z}/{x}/{y}",
+            "/raster/download/{z}/{x}/{y}",
+            "/cog/tiles/WebMercatorQuad/{z}/{x}/{y}"
+          ],
+          "answer": 3,
+          "explanation": "Parameter url menunjuk COG, dan titiler membuat tile saat diminta."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Satu hotspot FIRMS paling tepat dipahami sebagai",
+          "code": "",
+          "options": [
+            "satu hektare lahan terbakar",
+            "piksel yang terdeteksi lebih panas dari sekitarnya",
+            "lokasi api yang pasti dalam satu meter",
+            "luas area yang terbakar"
+          ],
+          "answer": 1,
+          "explanation": "Hotspot adalah pusat piksel 375 m atau 1 km, bukan lokasi api pasti ataupun luas terbakar."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Hasil kode ini adalah",
+          "code": "import math\nprint(math.floor(-1.2), int(-1.2))",
+          "options": [
+            "-1 -1",
+            "-2 -2",
+            "-2 -1",
+            "-1 -2"
+          ],
+          "answer": 2,
+          "explanation": "floor membulatkan ke bawah (-2), sedangkan int memotong ke nol (-1)."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "georaster-layer-for-leaflet cocok untuk raster yang sangat besar tanpa tile server.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Pustaka itu membaca raster di browser sehingga cocok hanya untuk raster kecil."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Hotspot per sel grid",
+          "prompt": "Titik hotspot berupa `(bujur, lintang, confidence)` dengan confidence VIIRS `'l'`, `'n'`, atau `'h'`.\n\n- `hitung_grid(titik, ukuran)`: dict `{(i, j): jumlah}`, `i = floor(bujur / ukuran)`, `j = floor(lintang / ukuran)`; titik berconfidence `'l'` dibuang\n- `sel_teratas(hitung)`: kunci dengan jumlah terbesar (seri: kunci terkecil), atau `None` bila kosong",
+          "starter": {
+            "code": "import math\n\ndef hitung_grid(titik, ukuran):\n    return None\n\ndef sel_teratas(hitung):\n    return None\n"
+          },
+          "solution": {
+            "code": "import math\n\ndef hitung_grid(titik, ukuran):\n    out = {}\n    for x, y, c in titik:\n        if c == 'l': continue\n        k = (math.floor(x / ukuran), math.floor(y / ukuran))\n        out[k] = out.get(k, 0) + 1\n    return out\n\ndef sel_teratas(hitung):\n    if not hitung: return None\n    return min(hitung, key=lambda k: (-hitung[k], k))\n"
+          },
+          "setup": "T = [(102.1, -1.2, 'h'), (102.4, -1.4, 'n'), (102.6, -1.1, 'l'), (103.2, -1.3, 'h'), (102.9, -1.9, 'n')]\n",
+          "tests": [
+            {
+              "name": "Titik confidence rendah dibuang",
+              "check": "sum(hitung_grid(T, 1.0).values()) == 4"
+            },
+            {
+              "name": "Grid 1 derajat",
+              "check": "hitung_grid(T, 1.0) == {(102, -2): 3, (103, -2): 1}"
+            },
+            {
+              "name": "Grid 0,5 derajat",
+              "check": "hitung_grid(T, 0.5) == {(204, -3): 2, (206, -3): 1, (205, -4): 1}"
+            },
+            {
+              "name": "Sel teratas",
+              "check": "sel_teratas(hitung_grid(T, 1.0)) == (102, -2)"
+            },
+            {
+              "name": "Seri dimenangkan kunci terkecil",
+              "check": "sel_teratas({(2, 1): 5, (1, 9): 5}) == (1, 9)"
+            },
+            {
+              "name": "Kosong menjadi None",
+              "check": "sel_teratas({}) is None"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "project": {
+    "kind": "python",
+    "title": "Pemantau Perubahan Vegetasi",
+    "brief": "Kamu menganalisis dua raster NDVI kecil dari lokasi yang sama (tanggal awal dan akhir), 6 x 6 piksel, resolusi 10 m. Piksel `None` adalah nodata (awan atau di luar citra). `REF` adalah data referensi hasil survei: `1` berarti benar-benar terjadi deforestasi, `0` tidak.\n\nTulis empat fungsi:\n\n1. `peta_deforestasi(awal, akhir, ambang_hutan=0.6, turun=0.3)`: piksel `1` bila NDVI awal >= `ambang_hutan` (hutan) **dan** `awal - akhir >= turun`; selain itu `0`; `None` bila salah satu raster `None`.\n2. `luas_ha(peta, res_m=10)`: luas hektare piksel yang bernilai `1`.\n3. `akurasi(peta, ref)`: dict `oa`, `precision`, `recall` (kelas 1), dibulatkan 4 desimal, hanya piksel yang valid di peta **dan** `ref`. Pembagi nol menghasilkan `0.0`.\n4. `laporan()`: dict `{'luas_ha': ..., 'oa': ..., 'precision': ..., 'recall': ...}` untuk data `AWAL`, `AKHIR`, `REF`.\n\nCatatan: dengan data ini, luas yang kamu hitung dan akurasinya hanya dapat dipercaya bila kamu paham kelemahan ambang tunggal. Coba ubah `turun` dan lihat dampaknya.",
+    "prompt": "Tulis empat fungsi sesuai brief proyek: peta_deforestasi, luas_ha, akurasi, dan laporan.",
+    "starter": {
+      "code": "def peta_deforestasi(awal, akhir, ambang_hutan=0.6, turun=0.3):\n    return None\n\ndef luas_ha(peta, res_m=10):\n    return None\n\ndef akurasi(peta, ref):\n    return None\n\ndef laporan():\n    return None\n"
+    },
+    "solution": {
+      "code": "def peta_deforestasi(awal, akhir, ambang_hutan=0.6, turun=0.3):\n    def f(a, b):\n        if a is None or b is None: return None\n        return 1 if (a >= ambang_hutan and a - b >= turun) else 0\n    return [[f(a, b) for a, b in zip(ra, rb)] for ra, rb in zip(awal, akhir)]\n\ndef luas_ha(peta, res_m=10):\n    return sum(1 for r in peta for v in r if v == 1) * res_m * res_m / 10000\n\ndef akurasi(peta, ref):\n    pasang = [(p, r) for rp, rr in zip(peta, ref) for p, r in zip(rp, rr) if p is not None and r is not None]\n    tp = sum(1 for p, r in pasang if p == 1 and r == 1)\n    fp = sum(1 for p, r in pasang if p == 1 and r == 0)\n    fn = sum(1 for p, r in pasang if p == 0 and r == 1)\n    oa = sum(1 for p, r in pasang if p == r) / len(pasang)\n    return {'oa': round(oa, 4),\n            'precision': round(tp / (tp + fp), 4) if tp + fp else 0.0,\n            'recall': round(tp / (tp + fn), 4) if tp + fn else 0.0}\n\ndef laporan():\n    peta = peta_deforestasi(AWAL, AKHIR)\n    a = akurasi(peta, REF)\n    return {'luas_ha': luas_ha(peta), 'oa': a['oa'], 'precision': a['precision'], 'recall': a['recall']}\n"
+    },
+    "setup": "AWAL = [\n    [0.82, 0.80, 0.78, 0.75, 0.30, 0.25],\n    [0.85, 0.81, 0.79, 0.72, 0.28, 0.22],\n    [0.84, 0.83, 0.77, 0.70, 0.65, 0.20],\n    [0.80, 0.82, 0.76, 0.68, 0.66, 0.18],\n    [0.78, 0.79, 0.74, None, 0.64, 0.15],\n    [0.75, 0.77, 0.73, 0.69, 0.62, 0.12],\n]\nAKHIR = [\n    [0.80, 0.25, 0.20, 0.74, 0.32, 0.24],\n    [0.83, 0.22, 0.18, 0.70, 0.27, 0.20],\n    [0.82, 0.21, 0.76, 0.69, 0.30, 0.19],\n    [0.79, 0.80, 0.75, 0.66, 0.28, 0.17],\n    [0.77, 0.78, 0.35, 0.50, 0.62, 0.14],\n    [0.74, 0.76, 0.72, None, 0.60, 0.10],\n]\nREF = [\n    [0, 1, 0, 0, 0, 0],\n    [0, 0, 1, 0, 0, 0],\n    [0, 1, 0, 0, 1, 0],\n    [0, 0, 0, 0, 1, 1],\n    [0, 0, 1, 0, 0, 0],\n    [0, 0, 0, 0, 0, 0],\n]\n",
+    "tests": [
+      {
+        "name": "Baris pertama peta deforestasi",
+        "check": "peta_deforestasi(AWAL, AKHIR)[0] == [0, 1, 1, 0, 0, 0]"
+      },
+      {
+        "name": "Nodata di salah satu tanggal menjadi None",
+        "check": "peta_deforestasi(AWAL, AKHIR)[4][3] is None and peta_deforestasi(AWAL, AKHIR)[5][3] is None"
+      },
+      {
+        "name": "Hutan yang bertahan bukan deforestasi",
+        "check": "peta_deforestasi(AWAL, AKHIR)[0][0] == 0"
+      },
+      {
+        "name": "Non-hutan awal diabaikan walau berubah",
+        "check": "peta_deforestasi(AWAL, AKHIR)[4][5] == 0 and peta_deforestasi(AWAL, AKHIR)[0][4] == 0"
+      },
+      {
+        "name": "Luas 8 piksel pada 10 m = 0,08 ha",
+        "check": "luas_ha(peta_deforestasi(AWAL, AKHIR)) == 0.08"
+      },
+      {
+        "name": "Luas pada resolusi 30 m",
+        "check": "abs(luas_ha(peta_deforestasi(AWAL, AKHIR), 30) - 0.72) < 1e-9"
+      },
+      {
+        "name": "Overall accuracy 0,9118",
+        "check": "akurasi(peta_deforestasi(AWAL, AKHIR), REF)['oa'] == 0.9118"
+      },
+      {
+        "name": "Precision 0,75 dan recall 0,8571",
+        "check": "akurasi(peta_deforestasi(AWAL, AKHIR), REF)['precision'] == 0.75 and akurasi(peta_deforestasi(AWAL, AKHIR), REF)['recall'] == 0.8571"
+      },
+      {
+        "name": "Ambang penurunan 0,5 mengecilkan luas",
+        "check": "luas_ha(peta_deforestasi(AWAL, AKHIR, 0.6, 0.5)) == 0.05"
+      },
+      {
+        "name": "Pembagi nol menghasilkan 0,0",
+        "check": "akurasi([[0]], [[0]]) == {'oa': 1.0, 'precision': 0.0, 'recall': 0.0}"
+      },
+      {
+        "name": "Laporan lengkap",
+        "check": "laporan() == {'luas_ha': 0.08, 'oa': 0.9118, 'precision': 0.75, 'recall': 0.8571}"
+      }
+    ]
+  }
+}

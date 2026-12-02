@@ -1,0 +1,2025 @@
+{
+ "title": "Routing & Analisis Jaringan Jalan",
+ "description": "Kelas tingkat lanjut WebGIS: menyusun jalan sebagai graf, mencari rute dengan Dijkstra, A*, dan pgRouting, memakai OSRM, menghitung matriks pengiriman, isochrone, dan aksesibilitas.",
+ "summary": "Kelas ini mengajarkan cara komputer menemukan rute di jaringan jalan. Kamu mulai dari ide paling dasar, yaitu jalan sebagai graf berarah berbobot, lalu belajar mengambil data jalan dari OpenStreetMap lewat Geofabrik dan osmium, dan menurunkan arah serta biaya dari tag seperti highway, oneway, dan maxspeed. Setelah itu kamu menulis sendiri BFS, Dijkstra dengan priority queue, A* dengan heuristik haversine, dan Bellman-Ford, sambil memahami kompleksitas dan konsep contraction hierarchies.\n\nBagian tengah kelas memindahkan semuanya ke PostgreSQL. Kamu membangun graf dengan pgr_extractVertices (pengganti pgr_createTopology yang dihapus di pgRouting 4.0), menghitung cost dan reverse_cost, lalu memanggil pgr_dijkstra, pgr_aStar, dan pgr_KSP, menempelkan titik pengguna ke jaringan dengan ST_ClosestPoint dan ST_LineLocatePoint, dan mengubah hasil rute menjadi GeoJSON. Kamu juga membandingkan mesin siap pakai OSRM, Valhalla, dan GraphHopper, membaca respons route dan table OSRM, serta mendekode polyline.\n\nBagian akhir membahas masalah yang lebih besar: matriks jarak dan urutan kunjungan (TSP dan VRP dengan nearest neighbour dan 2-opt), isochrone dan area layanan puskesmas dengan pgr_drivingDistance, ukuran aksesibilitas, closeness dan betweenness, menampilkan rute di Leaflet dan MapLibre, serta menangani jalan tutup dan kemacetan lewat bobot dinamis. Proyek akhirnya adalah Perencana Rute Ambulans: graf kota fiktif, rute dan ETA, jalan tutup, dan area layanan 10 menit.",
+ "tips": [
+  "Selalu tulis koordinat sebagai bujur dulu, lintang kemudian, kecuali di polyline dan GraphHopper yang memakai lintang dulu.",
+  "Satukan satuan bobot dan heuristik: meter dengan meter atau detik dengan detik. Heuristik A* yang bersatuan salah merusak hasil.",
+  "Simpan data mentah (panjang, kecepatan, arah) terpisah dari cost, supaya ganti profil cukup menjalankan ulang satu UPDATE.",
+  "Setelah mengimpor jalan, cek komponen terhubung dan uji beberapa rute yang kamu kenal sebelum memercayai hasilnya.",
+  "Mulai dengan pgr_dijkstra atau mesin siap pakai, dan baru pakai optimasi seperti A* setelah mengukur bahwa kamu membutuhkannya.",
+  "Tampilkan ETA sebagai perkiraan dan kalibrasi dengan data lapangan, karena kecepatan di graf hanyalah asumsi."
+ ],
+ "flashcards": [
+  {
+   "front": "Simpul (node)",
+   "back": "Persimpangan atau ujung jalan di graf; punya koordinat."
+  },
+  {
+   "front": "Tepi (edge)",
+   "back": "Ruas jalan di antara dua simpul; punya bobot dan geometri."
+  },
+  {
+   "front": "Bobot (cost)",
+   "back": "Angka yang diminimalkan algoritma: jarak, waktu, atau biaya campuran."
+  },
+  {
+   "front": "Daftar ketetanggaan",
+   "back": "Representasi graf yang menyimpan tepi keluar tiap simpul; hemat untuk graf jalan yang jarang."
+  },
+  {
+   "front": "oneway=-1",
+   "back": "Jalan satu arah yang berlawanan dengan urutan titik pada way OSM."
+  },
+  {
+   "front": "Geofabrik",
+   "back": "Layanan yang menyediakan ekstrak OSM (.osm.pbf) per negara dan wilayah, diperbarui harian."
+  },
+  {
+   "front": "osmium extract --bbox",
+   "back": "Memotong berkas OSM ke kotak batas lon_min,lat_min,lon_max,lat_max."
+  },
+  {
+   "front": "BFS",
+   "back": "Menjelajah graf lapis demi lapis dengan antrean; meminimalkan jumlah tepi, O(V + E)."
+  },
+  {
+   "front": "Dijkstra",
+   "back": "Memproses simpul berjarak sementara terkecil, merelaksasi tepi; syarat bobot tidak negatif."
+  },
+  {
+   "front": "Relaksasi tepi",
+   "back": "Jika dist[u] + w < dist[v], perbarui dist[v] dan catat prev[v] = u."
+  },
+  {
+   "front": "Min-heap",
+   "back": "Struktur data yang mengeluarkan elemen terkecil dalam O(log n); jantung priority queue."
+  },
+  {
+   "front": "Lazy deletion",
+   "back": "Alih-alih decrease-key, masukkan entri baru dan abaikan entri usang saat dikeluarkan."
+  },
+  {
+   "front": "Kompleksitas Dijkstra dengan heap",
+   "back": "O((V + E) log V)."
+  },
+  {
+   "front": "A*",
+   "back": "Dijkstra dengan prioritas f = g + h, h perkiraan sisa biaya ke tujuan."
+  },
+  {
+   "front": "Heuristik admissible",
+   "back": "Heuristik yang tidak pernah melebihi biaya sebenarnya; menjamin A* optimal."
+  },
+  {
+   "front": "Bellman-Ford",
+   "back": "Merelaksasi semua tepi V - 1 kali; mendukung bobot negatif dan mendeteksi siklus negatif, O(V x E)."
+  },
+  {
+   "front": "Contraction hierarchies",
+   "back": "Praproses yang menambah tepi pintas agar query super cepat; sulit untuk bobot yang sering berubah."
+  },
+  {
+   "front": "pgr_extractVertices",
+   "back": "Pengganti pgr_createTopology di pgRouting 4.0; membuat simpul dari geometri ruas."
+  },
+  {
+   "front": "reverse_cost",
+   "back": "Biaya dari target ke source; nilai negatif berarti arah itu tidak ada."
+  },
+  {
+   "front": "pgr_dijkstra",
+   "back": "Rute terpendek di pgRouting; hasil punya path_seq, node, edge, cost, agg_cost, dan edge = -1 di baris terakhir."
+  },
+  {
+   "front": "pgr_KSP",
+   "back": "Mencari K rute terpendek berbeda, dibedakan oleh path_id."
+  },
+  {
+   "front": "ST_LineLocatePoint",
+   "back": "Mengembalikan pecahan 0 sampai 1 posisi titik sepanjang garis."
+  },
+  {
+   "front": "Snapping",
+   "back": "Menempelkan titik koordinat ke jaringan jalan: simpul atau ruas terdekat."
+  },
+  {
+   "front": "OSRM route",
+   "back": "Layanan rute OSRM: URL lon,lat; respons berisi code, routes[].distance (m), duration (s), geometry, waypoints."
+  },
+  {
+   "front": "polyline6",
+   "back": "Encoded polyline presisi 6; urutan lat lalu lon, selisih tiap titik dikodekan per 5 bit."
+  },
+  {
+   "front": "OSRM table",
+   "back": "Layanan matriks durations (detik) dan distances (meter); sel null berarti tidak ada rute."
+  },
+  {
+   "front": "TSP",
+   "back": "Mencari urutan kunjungan semua titik dengan total biaya terkecil; NP-hard."
+  },
+  {
+   "front": "2-opt",
+   "back": "Membalik potongan rute di antara dua posisi bila total biaya turun; menghapus persilangan."
+  },
+  {
+   "front": "pgr_drivingDistance",
+   "back": "Mengembalikan simpul yang terjangkau dalam batas biaya dari satu atau beberapa asal; dasar isochrone."
+  },
+  {
+   "front": "Betweenness",
+   "back": "Seberapa sering simpul atau ruas dilewati jalur terpendek antar pasangan simpul lain."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pernyataan mana yang menggambarkan graf berarah?",
+   "code": "",
+   "options": [
+    "Setiap tepi selalu bisa dilewati di kedua arah",
+    "Tepi A ke B belum tentu punya padanan B ke A",
+    "Graf tidak punya simpul awal",
+    "Bobot semua tepi harus sama"
+   ],
+   "answer": 1,
+   "explanation": "Pada graf berarah tiap tepi punya arah, seperti jalan satu arah."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Rumus waktu tempuh dalam detik jika panjang dalam meter dan kecepatan dalam km/j adalah",
+   "code": "",
+   "options": [
+    "panjang x kecepatan / 3,6 untuk hasil dalam detik",
+    "panjang / kecepatan x 60 untuk hasil dalam menit",
+    "panjang / (kecepatan / 3,6)",
+    "kecepatan / panjang x 3,6 untuk hasil dalam km"
+   ],
+   "answer": 2,
+   "explanation": "Kecepatan km/j dibagi 3,6 menjadi m/s, lalu panjang dibagi m/s."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Jalan dengan tag junction=roundabout dianggap satu arah walaupun tidak ada tag oneway.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Itu konvensi OSM untuk bundaran."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Setelah memotong berkas OSM dengan osmium, osm2pgrouting membutuhkan berkas berformat",
+   "code": "",
+   "options": [
+    "PBF (.osm.pbf)",
+    "GeoJSON",
+    "CSV",
+    "OSM XML (.osm)"
+   ],
+   "answer": 3,
+   "explanation": "osm2pgrouting membaca OSM XML, jadi lakukan osmium cat terlebih dulu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa BFS tidak cocok untuk mencari rute tercepat di jalan?",
+   "code": "",
+   "options": [
+    "BFS hanya meminimalkan jumlah tepi dan mengabaikan bobot",
+    "BFS hanya bekerja pada graf tak berarah yang tidak mengandung siklus sama sekali",
+    "BFS selalu lebih lambat dari Dijkstra pada semua graf",
+    "BFS tidak bisa menyimpan jalur dari asal ke tujuan"
+   ],
+   "answer": 0,
+   "explanation": "Rute tercepat membutuhkan bobot, yang ditangani Dijkstra."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Dijkstra tetap memberi hasil benar jika ada bobot negatif asalkan graf berarah.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Bobot negatif merusak jaminan jarak final. Gunakan Bellman-Ford."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perubahan apa yang mengubah Dijkstra menjadi A*?",
+   "code": "",
+   "options": [
+    "Mengganti heap dengan antrean biasa",
+    "Prioritas heap memakai g + h, bukan hanya g",
+    "Menjalankan pencarian dari dua arah tanpa bobot",
+    "Menghapus langkah relaksasi"
+   ],
+   "answer": 1,
+   "explanation": "Hanya prioritas yang berubah; dist tetap menyimpan g."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Heuristik A* dalam detik untuk graf berbobot detik dibuat dari",
+   "code": "",
+   "options": [
+    "jarak haversine dikalikan kecepatan maksimum graf, lalu dibulatkan ke atas",
+    "jarak haversine apa adanya dalam meter tanpa konversi satuan",
+    "jarak haversine dibagi kecepatan maksimum graf",
+    "banyak simpul yang berada di antara asal dan tujuan di peta"
+   ],
+   "answer": 2,
+   "explanation": "Pembagian dengan kecepatan tertinggi menjaga h tidak melebihi waktu sebenarnya."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "pgr_createTopology masih tersedia di pgRouting 4.0.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Fungsi itu dihapus di 4.0. Gunakan pgr_extractVertices."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada tabel edges, jalan satu arah dari source ke target diberi",
+   "code": "",
+   "options": [
+    "cost = -1",
+    "cost = 0",
+    "source dan target ditukar dua kali",
+    "reverse_cost = -1"
+   ],
+   "answer": 3,
+   "explanation": "Nilai negatif pada reverse_cost menghapus arah target ke source."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi PostGIS yang memberi pecahan 0 sampai 1 posisi titik sepanjang garis adalah",
+   "code": "",
+   "options": [
+    "ST_LineLocatePoint",
+    "ST_ClosestPoint",
+    "ST_Distance",
+    "ST_Length"
+   ],
+   "answer": 0,
+   "explanation": "ST_ClosestPoint memberi titiknya, ST_LineLocatePoint memberi pecahannya."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada permintaan OSRM /route/v1/driving/107.61,-6.90;107.65,-6.93, titik pertama berada di",
+   "code": "",
+   "options": [
+    "lintang 107.61 dan bujur -6.90",
+    "bujur 107.61 dan lintang -6.90",
+    "kilometer 107.61 dari titik nol",
+    "kuadran ke-107"
+   ],
+   "answer": 1,
+   "explanation": "OSRM memakai urutan lon,lat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Matriks waktu antar titik pada jalan nyata biasanya",
+   "code": "",
+   "options": [
+    "selalu simetris karena jarak bersifat dua arah",
+    "hanya berisi angka nol di seluruh selnya",
+    "tidak simetris karena jalan satu arah",
+    "berukuran N x 1 dan berisi satu kolom saja"
+   ],
+   "answer": 2,
+   "explanation": "A ke B dan B ke A bisa berbeda."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Isochrone dapat dihitung dengan Dijkstra dari satu asal dengan batas biaya.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Semua simpul yang dikeluarkan dengan biaya sampai batas adalah simpul terjangkau."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada graf jalan, simpul biasanya mewakili",
+   "code": "",
+   "options": [
+    "persimpangan atau ujung jalan",
+    "satu kendaraan",
+    "seluruh kota",
+    "nama jalan saja"
+   ],
+   "answer": 0,
+   "explanation": "Ruas jalan adalah tepi, persimpangan adalah simpul."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jalan dua arah dalam graf berarah direpresentasikan sebagai",
+   "code": "",
+   "options": [
+    "satu tepi berbobot nol yang bisa dilewati dua arah",
+    "dua tepi berarah berlawanan",
+    "satu tepi tanpa arah dengan bobot dua kali lipat",
+    "tiga tepi: dua arah dan satu penghubung"
+   ],
+   "answer": 1,
+   "explanation": "Satu tepi per arah."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Memori matriks ketetanggaan tumbuh sebanding V kuadrat, sehingga boros untuk graf jalan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Graf jalan jarang sehingga daftar ketetanggaan jauh lebih hemat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jalur lewat gang 1,2 km pada 15 km/j dibanding arteri 1,8 km pada 45 km/j. Jalur tercepat adalah",
+   "code": "",
+   "options": [
+    "gang, 4,8 menit karena jaraknya lebih pendek",
+    "keduanya sama karena rasio panjang dan kecepatan sama",
+    "arteri, 2,4 menit",
+    "gang, 2,4 menit karena lebih sedikit persimpangan"
+   ],
+   "answer": 2,
+   "explanation": "1,8 km pada 45 km/j = 2,4 menit, sedangkan 1,2 km pada 15 km/j = 4,8 menit."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa detik waktu tempuh 900 meter pada 18 km/j?",
+   "code": "",
+   "options": [
+    "50",
+    "300",
+    "90",
+    "180"
+   ],
+   "answer": 3,
+   "explanation": "18 km/j = 5 m/s, sehingga 900 / 5 = 180 detik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Lisensi data OpenStreetMap adalah",
+   "code": "",
+   "options": [
+    "ODbL, dengan kewajiban atribusi",
+    "Public domain tanpa syarat",
+    "GPL-2.0",
+    "Berbayar per permintaan"
+   ],
+   "answer": 0,
+   "explanation": "ODbL mewajibkan atribusi dan membagikan ulang basis data turunan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Format berkas yang paling lazim diunduh dari Geofabrik adalah",
+   "code": "",
+   "options": [
+    ".shp beserta berkas .dbf dan .shx pendampingnya",
+    ".osm.pbf",
+    ".geojson berisi satu FeatureCollection raksasa",
+    ".kml untuk dibuka di aplikasi earth"
+   ],
+   "answer": 1,
+   "explanation": "PBF jauh lebih ringkas daripada XML."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah osmium untuk mengubah PBF menjadi XML adalah",
+   "code": "",
+   "options": [
+    "osmium extract",
+    "osmium tags-filter",
+    "osmium cat",
+    "osmium fileinfo"
+   ],
+   "answer": 2,
+   "explanation": "cat membaca satu format dan menulis format lain."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Seperti apa isi kolom reverse_cost untuk jalan oneway=-1 pada konvensi pgRouting dengan geometri searah urutan titik?",
+   "code": "",
+   "options": [
+    "cost positif dan reverse_cost = -1 karena searah urutan titik",
+    "keduanya nol sehingga ruas tidak bisa dilewati",
+    "keduanya negatif agar ruas dihapus dari graf",
+    "cost = -1 dan reverse_cost positif"
+   ],
+   "answer": 3,
+   "explanation": "oneway=-1 hanya boleh dilalui berlawanan dengan urutan titik."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Satu way OSM selalu menjadi tepat satu tepi graf, apa pun jumlah persimpangannya.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "osm2pgrouting memotong way di setiap persimpangan menjadi beberapa tepi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Untuk menemukan pulau-pulau jalan yang tidak terhubung, gunakan",
+   "code": "",
+   "options": [
+    "komponen terhubung dan pakai yang terbesar",
+    "ST_Union",
+    "pgr_TSP",
+    "geometries=polyline6"
+   ],
+   "answer": 0,
+   "explanation": "Komponen kecil adalah pulau yang membuat rute gagal."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Bila 'maxspeed' bernilai '30 mph', kecepatan dalam km/j adalah sekitar",
+   "code": "",
+   "options": [
+    "30",
+    "48",
+    "18",
+    "108"
+   ],
+   "answer": 1,
+   "explanation": "30 x 1,609344 = 48,3 km/j."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kompleksitas waktu BFS adalah",
+   "code": "",
+   "options": [
+    "O(V kuadrat)",
+    "O(V log V)",
+    "O(V + E)",
+    "O(2 pangkat V)"
+   ],
+   "answer": 2,
+   "explanation": "Tiap simpul masuk antrean sekali dan tiap tepi diperiksa sekali."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada Dijkstra, apa yang dicatat di larik prev?",
+   "code": "",
+   "options": [
+    "jumlah tepi ke simpul",
+    "bobot negatif",
+    "koordinat simpul",
+    "simpul pendahulu terbaik untuk tiap simpul"
+   ],
+   "answer": 3,
+   "explanation": "prev dipakai merekonstruksi rute dari tujuan ke asal."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Dijkstra dengan min-heap berjalan dalam O((V + E) log V).",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Tiap push dan pop memakan O(log V)."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang dilakukan dengan entri heap yang jaraknya sudah lebih besar dari dist terkini?",
+   "code": "",
+   "options": [
+    "diabaikan (lazy deletion)",
+    "dihapus dengan decrease-key",
+    "dimasukkan ulang",
+    "dijadikan simpul tujuan"
+   ],
+   "answer": 0,
+   "explanation": "Entri usang dilewati saat dikeluarkan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Untuk graf contoh A-B 4, A-C 2, C-B 1, B-D 5, C-D 8, jarak terpendek A ke D adalah",
+   "code": "",
+   "options": [
+    "9",
+    "8",
+    "10",
+    "7"
+   ],
+   "answer": 1,
+   "explanation": "Rutenya A, C, B, D: 2 + 1 + 5."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kapan Dijkstra boleh berhenti lebih awal pada pencarian satu tujuan?",
+   "code": "",
+   "options": [
+    "saat tujuan pertama kali dimasukkan ke heap",
+    "setelah semua simpul diproses",
+    "saat tujuan dikeluarkan dari heap",
+    "tidak pernah boleh"
+   ],
+   "answer": 2,
+   "explanation": "Saat dikeluarkan, jarak tujuan sudah final."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Heuristik h = 0 membuat A* berperilaku seperti Dijkstra.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Tanpa estimasi, prioritas hanya g."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa A* kurang cocok untuk menghitung isochrone?",
+   "code": "",
+   "options": [
+    "A* tidak mendukung bobot tepi yang berbeda-beda",
+    "A* hanya untuk graf tak berarah tanpa jalan satu arah",
+    "A* selalu lebih lambat dari BFS pada graf apa pun",
+    "tidak ada satu tujuan yang bisa dijadikan arah"
+   ],
+   "answer": 3,
+   "explanation": "Arah ke satu tujuan tidak berarti saat butuh semua simpul terjangkau."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Siklus negatif terdeteksi jika",
+   "code": "",
+   "options": [
+    "putaran tambahan setelah V - 1 putaran masih memperbaiki jarak",
+    "ada tepi berbobot nol di antara dua simpul yang sama sekali tidak terhubung",
+    "graf bersifat berarah dan memiliki lebih dari satu simpul awal yang aktif",
+    "heap sudah kosong sebelum seluruh simpul sempat diproses sampai habis"
+   ],
+   "answer": 0,
+   "explanation": "Jarak yang masih membaik berarti ada siklus yang mengurangi biaya terus-menerus."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kelemahan utama contraction hierarchies adalah",
+   "code": "",
+   "options": [
+    "tidak mendukung jalan satu arah sama sekali",
+    "praproses harus diulang saat bobot berubah",
+    "lebih lambat dari Dijkstra biasa pada semua query",
+    "hanya bisa dipakai untuk graf yang sangat kecil"
+   ],
+   "answer": 1,
+   "explanation": "Tepi pintas dihitung dari bobot saat praproses."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Heuristik haversine tidak admissible bila vmax dipilih",
+   "code": "",
+   "options": [
+    "sama dengan kecepatan tercepat di seluruh graf tersebut",
+    "lebih besar dari kecepatan tercepat di seluruh graf",
+    "lebih kecil dari kecepatan tercepat di graf",
+    "dalam satuan meter per detik dan bukan kilometer per jam"
+   ],
+   "answer": 2,
+   "explanation": "vmax terlalu kecil membuat jarak/vmax melebihi waktu sebenarnya."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Nilai negatif pada cost berarti arah source ke target tidak ada.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Konvensi pgRouting: negatif menghapus arah itu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cek yang perlu dilakukan setelah mengisi source dan target adalah",
+   "code": "",
+   "options": [
+    "geometri tabel harus bertipe Polygon, bukan LineString",
+    "cost harus bernilai nol di semua ruas",
+    "tabel simpul harus dihapus setelah selesai",
+    "source harus sama dengan titik awal garis"
+   ],
+   "answer": 3,
+   "explanation": "Arah yang tertukar membalik semua jalan satu arah."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "agg_cost pada baris terakhir hasil pgr_dijkstra berarti",
+   "code": "",
+   "options": [
+    "total biaya seluruh rute",
+    "biaya satu ruas terakhir",
+    "jarak ke simpul pertama",
+    "jumlah simpul"
+   ],
+   "answer": 0,
+   "explanation": "agg_cost kumulatif dari asal hingga node pada baris itu."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi heuristic bernilai 4 pada pgr_aStar berarti",
+   "code": "",
+   "options": [
+    "Manhattan (jumlah selisih mutlak koordinat)",
+    "jarak Euclidean",
+    "tanpa estimasi sama sekali seperti Dijkstra",
+    "haversine pada koordinat derajat"
+   ],
+   "answer": 1,
+   "explanation": "0 tanpa estimasi, 4 Euclidean, 5 Manhattan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Operator yang memakai indeks GiST untuk mencari simpul terdekat adalah",
+   "code": "",
+   "options": [
+    "&&",
+    "@>",
+    "<->",
+    "~="
+   ],
+   "answer": 2,
+   "explanation": "<-> adalah jarak KNN."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah OSRM yang menyiapkan Multi-Level Dijkstra setelah osrm-extract adalah",
+   "code": "",
+   "options": [
+    "osrm-routed saja, tanpa langkah apa pun sebelumnya",
+    "osrm-contract saja untuk semua jenis algoritma",
+    "osrm-compile lalu osrm-run di server produksi",
+    "osrm-partition lalu osrm-customize"
+   ],
+   "answer": 3,
+   "explanation": "MLD memakai osrm-partition dan osrm-customize; osrm-contract untuk CH."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Pada respons OSRM, waypoints[].location adalah koordinat masukan pengguna tanpa perubahan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "location adalah koordinat setelah snapping ke jaringan jalan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada string polyline terenkode, setiap titik dikodekan dengan urutan",
+   "code": "",
+   "options": [
+    "lintang dulu, lalu bujur",
+    "bujur dulu, lalu lintang",
+    "ketinggian dulu, lalu lintang",
+    "acak sesuai ukuran"
+   ],
+   "answer": 0,
+   "explanation": "Polyline memakai lat lalu lon, kebalikan URL OSRM."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kolom hasil pgr_dijkstraCostMatrix adalah",
+   "code": "",
+   "options": [
+    "seq, node, edge, cost, agg_cost",
+    "start_vid, end_vid, agg_cost",
+    "id, source, target, cost, reverse_cost",
+    "path_id, path_seq, start_vid, end_vid"
+   ],
+   "answer": 1,
+   "explanation": "Hasilnya daftar pasangan dengan biaya agregat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Jika depot tetap sebagai titik awal, jumlah urutan tur tertutup berbeda untuk 10 titik adalah",
+   "code": "",
+   "options": [
+    "2 pangkat 10 = 1.024",
+    "100",
+    "9! = 362.880",
+    "10 x 9 = 90"
+   ],
+   "answer": 2,
+   "explanation": "Sembilan titik lain bebas diurutkan: 9 faktorial."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Layanan trip OSRM memakai brute force untuk kurang dari 10 titik dan farthest-insertion untuk 10 titik atau lebih.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Itu perilaku yang tertulis di dokumentasi layanan trip."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di pgRouting 4.0, poligon area layanan dari simpul terjangkau dapat dibuat dengan",
+   "code": "",
+   "options": [
+    "pgr_alphaShape yang tersedia sejak pgRouting versi awal",
+    "pgr_createTopology dari paket pgrouting",
+    "pgr_analyzeGraph dengan opsi poligon",
+    "ST_ConcaveHull atau buffer ruas terjangkau"
+   ],
+   "answer": 3,
+   "explanation": "Fungsi pgr_ lainnya dihapus di versi 4.0."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Endpoint Valhalla yang menghitung area layanan adalah",
+   "code": "",
+   "options": [
+    "/isochrone",
+    "/trace_route",
+    "/locate",
+    "/height"
+   ],
+   "answer": 0,
+   "explanation": "Valhalla menyediakan /isochrone dengan parameter contours."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Betweenness mengukur seberapa dekat sebuah simpul ke semua simpul lain.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Itu closeness. Betweenness mengukur seberapa sering dilewati jalur terpendek."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cara memperbarui garis rute di MapLibre tanpa menambah layer baru adalah",
+   "code": "",
+   "options": [
+    "addLayer dengan id yang sama berulang kali",
+    "getSource('rute').setData(geometriBaru)",
+    "peta.remove() lalu buat ulang",
+    "setCenter ke koordinat baru"
+   ],
+   "answer": 1,
+   "explanation": "setData mengganti isi source yang sama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi OSRM untuk memperbarui kecepatan segmen dari berkas CSV adalah",
+   "code": "",
+   "options": [
+    "--traffic-live-update-file",
+    "--update-speed-profile",
+    "--segment-speed-file",
+    "--osm-speed-override-csv"
+   ],
+   "answer": 2,
+   "explanation": "Opsi itu tersedia pada osrm-customize dan osrm-contract."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Menimpa cost langsung di tabel edges untuk jalan tutup sementara adalah praktik yang disarankan.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Simpan kondisi di tabel terpisah dan gabungkan di Edges SQL."
+  }
+ ],
+ "prerequisites": [
+  "postgis",
+  "dasar-sig-dan-data-spasial"
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Perencana Rute Ambulans",
+  "brief": "Kamu akan membangun inti **Perencana Rute Ambulans** untuk sebuah kota fiktif, dengan JavaScript murni dan tanpa pustaka. Data `JALAN` (daftar ruas dengan `id`, `dari`, `ke`, `detik`, `searah`) dan `MinHeap` sudah disediakan di setup. Pos ambulans bernama `P1` dan `P2`, rumah sakit bernama `RS`. Jalan satu arah hanya bisa dilalui dari `dari` ke `ke`; sisanya dua arah.\n\n## Fungsi wajib\n\n1. `bangunGraf(jalan, tutup = [])`: daftar ketetanggaan `{ simpul: [{ ke, w }] }`. Setiap simpul yang muncul di `jalan` punya entri, walau semua jalannya tutup. Ruas yang `id`-nya ada di `tutup` dibuang di kedua arah.\n2. `dijkstra(graf, asal, tujuan)`: memakai `MinHeap`, mengembalikan `{ detik, rute }` atau `null` bila tidak terjangkau.\n3. `ruteAmbulans(jalan, asal, tujuan, tutup = [])`: `{ rute, detik, menit }` dengan `menit = Math.ceil(detik / 60)`, atau `null`.\n4. `posTerbaik(jalan, daftarPos, tujuan, tutup = [])`: pos dengan waktu tercepat ke `tujuan` sebagai `{ pos, detik, rute }` (seri: pos yang lebih dulu di daftar), atau `null` bila tidak ada pos yang bisa sampai.\n5. `areaLayanan(jalan, daftarPos, batas, tutup = [])`: array nama simpul, terurut alfabet dan tanpa duplikat, yang bisa dicapai dari salah satu pos dalam `batas` detik (batas ikut). Padanan `pgr_drivingDistance`.\n6. `tidakTerlayani(jalan, lokasi, daftarPos, batas, tutup = [])`: elemen `lokasi` yang berada di luar area layanan, urutan masukan dipertahankan.\n\n## Contoh hasil\n\n```js\nruteAmbulans(JALAN, \"P1\", \"RS\");\n// { rute: [\"P1\", \"A\", \"B\", \"RS\"], detik: 540, menit: 9 }\n\nruteAmbulans(JALAN, \"P1\", \"RS\", [\"j3\"]);\n// jalan B-RS tutup: { rute: [\"P1\", \"A\", \"C\", \"RS\"], detik: 670, menit: 12 }\n\nareaLayanan(JALAN, [\"P1\", \"P2\"], 600);\n// [\"A\", \"B\", \"C\", \"D\", \"E\", \"P1\", \"P2\", \"RS\"]\n```\n\n## Petunjuk\n\n- Bangun graf sekali per permintaan, supaya `tutup` langsung berlaku tanpa mengubah `JALAN`.\n- `E` ke `RS` hanya satu arah: dari `RS` kamu tidak bisa langsung ke `E`.\n- Untuk area layanan, jalankan Dijkstra tanpa tujuan dan berhenti memperluas bila biaya melewati `batas`.\n- Setelah selesai, bandingkan dengan pgRouting: `bangunGraf` setara Edges SQL dengan kondisi, `dijkstra` setara `pgr_dijkstra`, `areaLayanan` setara `pgr_drivingDistance` dengan beberapa asal.\n",
+  "prompt": "Lengkapi `bangunGraf`, `dijkstra`, `ruteAmbulans`, `posTerbaik`, `areaLayanan`, dan `tidakTerlayani` sesuai brief.",
+  "starter": {
+   "code": "function bangunGraf(jalan, tutup = []) {\n  // { simpul: [{ ke, w }] } dari daftar jalan, lewati id yang ada di tutup\n  return {};\n}\n\nfunction dijkstra(graf, asal, tujuan) {\n  // { detik, rute } atau null (MinHeap tersedia di setup)\n  return null;\n}\n\nfunction ruteAmbulans(jalan, asal, tujuan, tutup = []) {\n  // { rute, detik, menit } atau null\n  return null;\n}\n\nfunction posTerbaik(jalan, daftarPos, tujuan, tutup = []) {\n  // { pos, detik, rute } dari pos tercepat, atau null\n  return null;\n}\n\nfunction areaLayanan(jalan, daftarPos, batas, tutup = []) {\n  // array simpul terurut alfabet yang terjangkau dari salah satu pos dalam batas detik\n  return [];\n}\n\nfunction tidakTerlayani(jalan, lokasi, daftarPos, batas, tutup = []) {\n  // elemen lokasi di luar area layanan, urutan masukan dipertahankan\n  return [];\n}\n"
+  },
+  "solution": {
+   "code": "function bangunGraf(jalan, tutup = []) {\n  const graf = {};\n  for (const j of jalan) {\n    graf[j.dari] = graf[j.dari] || [];\n    graf[j.ke] = graf[j.ke] || [];\n    if (tutup.includes(j.id)) continue;\n    graf[j.dari].push({ ke: j.ke, w: j.detik });\n    if (!j.searah) graf[j.ke].push({ ke: j.dari, w: j.detik });\n  }\n  return graf;\n}\n\nfunction dijkstra(graf, asal, tujuan) {\n  const dist = { [asal]: 0 };\n  const prev = {};\n  const heap = new MinHeap();\n  heap.push([0, asal]);\n  while (heap.size) {\n    const [d, u] = heap.pop();\n    if (d > dist[u]) continue;\n    if (u === tujuan) {\n      const rute = [];\n      for (let n = tujuan; n !== undefined; n = prev[n]) rute.push(n);\n      return { detik: d, rute: rute.reverse() };\n    }\n    for (const { ke, w } of graf[u] || []) {\n      if (dist[ke] === undefined || d + w < dist[ke]) {\n        dist[ke] = d + w;\n        prev[ke] = u;\n        heap.push([dist[ke], ke]);\n      }\n    }\n  }\n  return null;\n}\n\nfunction ruteAmbulans(jalan, asal, tujuan, tutup = []) {\n  const r = dijkstra(bangunGraf(jalan, tutup), asal, tujuan);\n  return r && { rute: r.rute, detik: r.detik, menit: Math.ceil(r.detik / 60) };\n}\n\nfunction posTerbaik(jalan, daftarPos, tujuan, tutup = []) {\n  let terbaik = null;\n  for (const pos of daftarPos) {\n    const r = ruteAmbulans(jalan, pos, tujuan, tutup);\n    if (r && (!terbaik || r.detik < terbaik.detik)) terbaik = { pos, detik: r.detik, rute: r.rute };\n  }\n  return terbaik;\n}\n\nfunction jangkauan(graf, asal, batas) {\n  const dist = { [asal]: 0 };\n  const selesai = {};\n  const heap = new MinHeap();\n  heap.push([0, asal]);\n  while (heap.size) {\n    const [d, u] = heap.pop();\n    if (selesai[u]) continue;\n    selesai[u] = true;\n    for (const { ke, w } of graf[u] || []) {\n      const nd = d + w;\n      if (nd <= batas && (dist[ke] === undefined || nd < dist[ke])) {\n        dist[ke] = nd;\n        heap.push([nd, ke]);\n      }\n    }\n  }\n  return dist;\n}\n\nfunction areaLayanan(jalan, daftarPos, batas, tutup = []) {\n  const graf = bangunGraf(jalan, tutup);\n  const semua = new Set();\n  for (const p of daftarPos) for (const n of Object.keys(jangkauan(graf, p, batas))) semua.add(n);\n  return [...semua].sort();\n}\n\nfunction tidakTerlayani(jalan, lokasi, daftarPos, batas, tutup = []) {\n  const area = new Set(areaLayanan(jalan, daftarPos, batas, tutup));\n  return lokasi.filter((l) => !area.has(l));\n}\n"
+  },
+  "setup": "const JALAN = [\n  { id: 'j1', dari: 'P1', ke: 'A', detik: 120, searah: false },\n  { id: 'j2', dari: 'A', ke: 'B', detik: 180, searah: false },\n  { id: 'j3', dari: 'B', ke: 'RS', detik: 240, searah: false },\n  { id: 'j4', dari: 'A', ke: 'C', detik: 150, searah: false },\n  { id: 'j5', dari: 'C', ke: 'RS', detik: 400, searah: false },\n  { id: 'j6', dari: 'P2', ke: 'D', detik: 100, searah: false },\n  { id: 'j7', dari: 'D', ke: 'C', detik: 200, searah: false },\n  { id: 'j8', dari: 'D', ke: 'E', detik: 300, searah: true },\n  { id: 'j9', dari: 'E', ke: 'RS', detik: 120, searah: true },\n  { id: 'j10', dari: 'B', ke: 'F', detik: 360, searah: false },\n  { id: 'j11', dari: 'F', ke: 'G', detik: 200, searah: false },\n  { id: 'j12', dari: 'F', ke: 'E', detik: 150, searah: true },\n];\nclass MinHeap {\n  constructor() { this.a = []; }\n  get size() { return this.a.length; }\n  push(it) { const a = this.a; a.push(it); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }\n  pop() { const a = this.a; const top = a[0]; const last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; }\n}\n",
+  "tests": [
+   {
+    "name": "Rute normal P1 ke RS",
+    "check": "JSON.stringify(ruteAmbulans(JALAN, 'P1', 'RS')) === '{\"rute\":[\"P1\",\"A\",\"B\",\"RS\"],\"detik\":540,\"menit\":9}'"
+   },
+   {
+    "name": "Jalan B-RS tutup, rute berpindah ke C",
+    "check": "JSON.stringify(ruteAmbulans(JALAN, 'P1', 'RS', ['j3'])) === '{\"rute\":[\"P1\",\"A\",\"C\",\"RS\"],\"detik\":670,\"menit\":12}'"
+   },
+   {
+    "name": "Dua jalan tutup memaksa jalur memutar lewat D dan E",
+    "check": "ruteAmbulans(JALAN, 'P1', 'RS', ['j3', 'j5']).rute.join() === 'P1,A,C,D,E,RS' && ruteAmbulans(JALAN, 'P1', 'RS', ['j3', 'j5']).detik === 890"
+   },
+   {
+    "name": "Jalan satu arah: dari RS ke E harus memutar",
+    "check": "ruteAmbulans(JALAN, 'RS', 'E').rute.join() === 'RS,B,F,E' && ruteAmbulans(JALAN, 'RS', 'E').detik === 750"
+   },
+   {
+    "name": "Tidak ada rute bila pos terisolasi",
+    "check": "ruteAmbulans(JALAN, 'P1', 'RS', ['j1']) === null"
+   },
+   {
+    "name": "Pos terbaik ke RS adalah P2",
+    "check": "JSON.stringify(posTerbaik(JALAN, ['P1', 'P2'], 'RS')) === '{\"pos\":\"P2\",\"detik\":520,\"rute\":[\"P2\",\"D\",\"E\",\"RS\"]}'"
+   },
+   {
+    "name": "Pos terbaik berganti saat jalan tutup",
+    "check": "posTerbaik(JALAN, ['P1', 'P2'], 'RS', ['j3', 'j9']).pos === 'P1' && posTerbaik(JALAN, ['P1', 'P2'], 'RS', ['j3', 'j9']).detik === 670"
+   },
+   {
+    "name": "Area layanan 10 menit dari dua pos",
+    "check": "areaLayanan(JALAN, ['P1', 'P2'], 600).join() === 'A,B,C,D,E,P1,P2,RS'"
+   },
+   {
+    "name": "Area layanan menyusut saat dua jalan tutup",
+    "check": "areaLayanan(JALAN, ['P1', 'P2'], 600, ['j2', 'j4']).join() === 'A,C,D,E,P1,P2,RS'"
+   },
+   {
+    "name": "Lokasi di luar area layanan",
+    "check": "tidakTerlayani(JALAN, ['A', 'C', 'E', 'F', 'G', 'RS'], ['P1', 'P2'], 600).join() === 'F,G'"
+   }
+  ]
+ },
+ "chapters": [
+  {
+   "slug": "graf-jalan-simpul-tepi-bobot",
+   "title": "Jalan sebagai Graf: Simpul, Tepi, dan Bobot",
+   "est_minutes": 30,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan jaringan jalan sebagai graf berarah berbobot.\n- Membedakan simpul, tepi, bobot, dan arah, termasuk jalan satu arah.\n- Memilih fungsi biaya yang tepat: jarak, waktu, atau campuran.\n- Mengubah GeoJSON LineString menjadi graf yang siap dicari rutenya.\n\n## Dari peta ke graf\n\nDi kelas PostGIS kamu menjawab pertanyaan seperti \"puskesmas mana yang paling dekat?\" dengan jarak garis lurus. Warga yang bertanya sebenarnya tidak terbang: ia menyusuri jalan. Sebuah puskesmas yang hanya 500 meter lurus bisa terpisah sungai tanpa jembatan, sedangkan puskesmas lain yang 2 km lurus bisa dicapai lewat jalan raya mulus dalam lima menit. Untuk pertanyaan semacam itu kita butuh **routing**: mencari rute terbaik lewat jaringan jalan yang ada.\n\nKunci seluruh topik ini satu ide sederhana: jaringan jalan adalah **graf**.\n\n- **Simpul** (*node* atau *vertex*): persimpangan, ujung jalan buntu, atau titik tempat jalan berganti sifat. Simpul punya koordinat.\n- **Tepi** (*edge*): ruas jalan di antara dua simpul. Tepi punya panjang, geometri (bentuk lengkung aslinya), dan atribut seperti jenis jalan.\n- **Bobot** (*weight* atau *cost*): angka yang ingin kamu minimalkan. Algoritma tidak peduli apakah itu meter, detik, atau rupiah.\n- **Arah**: tepi bisa berarah. Jalan satu arah hanya bisa dilewati dari satu ujung.\n\nSetelah jalan menjadi graf, \"rute terbaik\" berubah menjadi masalah klasik ilmu komputer: **jalur dengan total bobot terkecil** dari simpul asal ke simpul tujuan. Semua mesin yang akan kamu temui, dari Google Maps, OSRM, sampai pgRouting, menyelesaikan masalah yang sama dengan trik berbeda.\n\n## Menuliskan graf di kode\n\nRepresentasi yang paling nyaman untuk graf jalan adalah **daftar ketetanggaan** (*adjacency list*): untuk setiap simpul, simpan daftar tepi yang keluar darinya.\n\n```js\nconst graf = {\n  A: [{ ke: \"B\", w: 4 }, { ke: \"C\", w: 2 }],\n  B: [{ ke: \"D\", w: 5 }],\n  C: [{ ke: \"B\", w: 1 }, { ke: \"D\", w: 8 }],\n  D: [],\n};\n```\n\nSimpul `A` punya dua tepi keluar: ke `B` berbobot 4 dan ke `C` berbobot 2. Simpul `D` tidak punya tepi keluar, artinya dari `D` kamu tidak bisa ke mana-mana. Perhatikan bahwa ada tepi `A` ke `B`, tetapi tidak ada tepi `B` ke `A`. Itulah graf **berarah**.\n\nAlternatifnya adalah **matriks ketetanggaan** berukuran V kali V. Untuk 50.000 simpul, matriks butuh 2,5 miliar sel, padahal tiap persimpangan hanya terhubung ke dua sampai lima ruas. Graf jalan itu **jarang** (*sparse*): jumlah tepi hanya sekitar dua sampai tiga kali jumlah simpul. Daftar ketetanggaan memakai memori sebanding V + E, sehingga selalu menjadi pilihan untuk jalan.\n\n## Satu arah dan dua arah\n\nAturan yang perlu kamu hafal:\n\n| Jalan di dunia nyata | Tepi di graf |\n|---|---|\n| Dua arah | Dua tepi berarah, A ke B dan B ke A |\n| Satu arah A ke B | Satu tepi A ke B saja |\n| Satu arah B ke A | Satu tepi B ke A saja |\n| Ditutup | Tidak ada tepi sama sekali |\n\nJadi jalan dua arah selalu \"diledakkan\" menjadi dua tepi saat membangun graf. Di pgRouting kamu akan melihat bentuk yang lebih hemat: satu baris tabel dengan dua kolom bobot, `cost` untuk arah dari `source` ke `target` dan `reverse_cost` untuk arah sebaliknya. Nilai negatif berarti arah itu tidak ada. Idenya sama, hanya dikemas berbeda.\n\nAkibat jalan satu arah sering mengejutkan siswa. Rute dari rumah ke sekolah bisa berbeda dengan rute pulangnya, dan jarak A ke B belum tentu sama dengan jarak B ke A. Karena itu, matriks jarak antar titik di dunia nyata **tidak simetris**. Ingat ini; di bab pengiriman kamu akan melihat dampaknya.\n\n## Jarak, waktu, atau biaya?\n\nBobot bukan harus jarak. Pertimbangkan dua jalur dari titik P ke titik Q:\n\n| Jalur | Panjang | Kecepatan | Waktu |\n|---|---|---|---|\n| Lewat gang | 1,2 km | 15 km/j | 4,8 menit |\n| Lewat jalan arteri | 1,8 km | 45 km/j | 2,4 menit |\n\nJalur gang menang jika bobot adalah jarak, tetapi jalur arteri menang jika bobot adalah waktu. Rumus dasarnya:\n\n```text\nwaktu (detik) = panjang (meter) / (kecepatan (km/j) / 3,6)\n```\n\nPembagian 3,6 mengubah km/j menjadi m/s. Contoh: 1200 meter pada 30 km/j adalah 1200 / (30 / 3,6) = 144 detik.\n\nPilihan fungsi biaya bergantung pada siapa penggunanya:\n\n- **Ambulans dan pemadam kebakaran**: waktu. Jalan sempit boleh dilewati, tetapi kecepatan tetap dihitung realistis.\n- **Kurir motor**: gabungan waktu dan jarak karena bahan bakar.\n- **Pesepeda atau pejalan kaki**: waktu dengan kecepatan konstan, ditambah penalti untuk tanjakan atau jalan raya besar.\n- **Truk**: waktu, tetapi tepi yang terlalu sempit atau berbatas tonase dibuang dari graf.\n\nKamu juga bisa memberi **penalti**: tambahkan 20 detik untuk setiap belokan kanan di persimpangan besar, atau 60 detik untuk tiap lampu merah. Algoritma pencarian tidak berubah sama sekali. Yang berubah hanya angka pada tepi. Itu sebabnya rancangan graf yang baik memisahkan **struktur** (siapa terhubung ke siapa) dari **bobot** (berapa mahal menyeberangnya).\n\n## Membuat graf dari GeoJSON\n\nData jalan hampir selalu datang sebagai fitur garis. Setiap fitur `LineString` adalah ruas jalan, dan koordinat pertama serta terakhirnya menjadi dua simpul. Pekerjaannya:\n\n1. Beri **kunci simpul** dari koordinat, misalnya `\"107.6,-6.9\"`, supaya dua ruas yang bertemu di titik yang sama berbagi satu simpul.\n2. Hitung panjang ruas dengan menjumlahkan jarak haversine antar titik yang berurutan (bukan hanya jarak ujung ke ujung, karena jalan melengkung).\n3. Tambahkan tepi berarah sesuai properti `oneway`.\n\nPanjang dari rumus haversine sudah kamu kenal dari kelas PostGIS: `2R asin(sqrt(h))` dengan `R` 6371008,8 meter. Untuk koordinat `[lon, lat]` urutan ini harus selalu bujur dulu.\n\nSatu jebakan: koordinat yang tampak sama bisa berbeda di digit kesekian karena data digambar tangan, sehingga dua ruas yang \"bertemu\" tidak berbagi simpul dan graf terpecah. Data resmi seperti OpenStreetMap menjamin ruas berbagi simpul yang sama (tepatnya, berbagi *node* dengan id sama), sedangkan data hasil digitasi liar sering tidak. Karena itu pgRouting punya alat khusus membetulkan topologi, dan kamu akan membahasnya nanti.\n\n## Latihan kecil di kepala\n\nGraf contoh di awal bab: dari `A` ke `D`, jalur `A, B, D` berbiaya 4 + 5 = 9, jalur `A, C, D` berbiaya 2 + 8 = 10, dan jalur `A, C, B, D` berbiaya 2 + 1 + 5 = 8. Jalur terpendek ternyata yang paling banyak langkahnya. Tiga jalur saja sudah cukup untuk melihat bahwa \"paling sedikit tepi\" dan \"paling murah\" bukan hal yang sama. Itu motivasi bab algoritma berikutnya.\n\n## Rangkuman\n\n- Jaringan jalan adalah graf: persimpangan menjadi simpul, ruas menjadi tepi berbobot.\n- Jalan satu arah adalah tepi berarah tunggal; jalan dua arah menjadi dua tepi.\n- Graf jalan jarang, jadi pakai daftar ketetanggaan, bukan matriks.\n- Bobot adalah pilihan: jarak, waktu, atau biaya campuran dengan penalti.\n- Pisahkan struktur graf dari bobot supaya ganti fungsi biaya tanpa membangun ulang graf.\n- Membangun graf dari GeoJSON berarti memberi kunci simpul dari koordinat dan menghitung panjang tiap ruas.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dalam graf jalan, apa yang diwakili oleh sebuah tepi (edge)?",
+     "code": "",
+     "options": [
+      "Ruas jalan di antara dua persimpangan",
+      "Satu persimpangan beserta koordinatnya",
+      "Total panjang rute dari asal ke tujuan",
+      "Satu kendaraan yang sedang bergerak"
+     ],
+     "answer": 0,
+     "explanation": "Simpul adalah persimpangan, sedangkan tepi adalah ruas yang menghubungkan dua simpul."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Jalan satu arah dari A ke B direpresentasikan sebagai dua tepi: A ke B dan B ke A.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Jalan satu arah hanya punya satu tepi searah. Dua tepi dipakai untuk jalan dua arah."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa daftar ketetanggaan lebih cocok daripada matriks untuk graf jalan?",
+     "code": "",
+     "options": [
+      "Matriks tidak bisa menyimpan bobot tepi sama sekali",
+      "Daftar ketetanggaan selalu lebih cepat untuk setiap algoritma graf",
+      "Graf jalan jarang: tiap simpul hanya punya beberapa tetangga, matriks memboroskan memori",
+      "Matriks tidak mendukung jalan satu arah maupun dua arah"
+     ],
+     "answer": 2,
+     "explanation": "Memori daftar sebanding V + E, sedangkan matriks V kuadrat, padahal hampir semua selnya kosong."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Berapa detik waktu tempuh 1200 meter pada 30 km/j?",
+     "code": "const detik = (meter, kmh) => meter / (kmh / 3.6);\ndetik(1200, 30);",
+     "options": [
+      "40",
+      "144",
+      "36000",
+      "400"
+     ],
+     "answer": 1,
+     "explanation": "30 km/j = 8,333 m/s, jadi 1200 / 8,333 = 144 detik."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Jalur dengan jarak terpendek selalu menjadi jalur dengan waktu tempuh terpendek.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Jalur pendek lewat gang lambat bisa kalah dari jalur lebih panjang lewat jalan arteri yang cepat."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Graf dari GeoJSON LineString",
+     "prompt": "Ubah kumpulan ruas jalan menjadi daftar ketetanggaan.\n\n- `panjangMeter(koordinat)`: jumlah jarak haversine antar titik berurutan pada array `[lon, lat]`, dalam meter. Jari-jari `R` sudah tersedia.\n- `bangunGraf(fc)`: `fc` adalah FeatureCollection berisi `LineString` dengan properti `oneway` (true/false) dan `kmh`. Kunci simpul adalah `koordinat.join(\",\")` dari titik pertama dan terakhir ruas. Kembalikan objek `{ kunci: [{ ke, detik }] }`. `detik = panjang / (kmh / 3.6)`, dibulatkan dengan `Math.round`. Ruas dua arah menambah tepi di kedua arah, ruas satu arah hanya dari titik pertama ke terakhir. Setiap simpul harus punya entri (boleh array kosong).",
+     "starter": {
+      "code": "function panjangMeter(koordinat) {\n  // jumlahkan jarak haversine antar titik berurutan\n  return 0;\n}\n\nfunction bangunGraf(fc) {\n  // { kunci: [{ ke, detik }] }\n  return {};\n}\n"
+     },
+     "solution": {
+      "code": "function jarak([lon1, lat1], [lon2, lat2]) {\n  const rad = (d) => (d * Math.PI) / 180;\n  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);\n  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;\n  return 2 * R * Math.asin(Math.sqrt(h));\n}\n\nfunction panjangMeter(koordinat) {\n  let total = 0;\n  for (let i = 1; i < koordinat.length; i++) total += jarak(koordinat[i - 1], koordinat[i]);\n  return total;\n}\n\nfunction bangunGraf(fc) {\n  const graf = {};\n  for (const f of fc.features) {\n    const k = f.geometry.coordinates;\n    const a = k[0].join(\",\"), b = k[k.length - 1].join(\",\");\n    const detik = Math.round(panjangMeter(k) / (f.properties.kmh / 3.6));\n    graf[a] = graf[a] || [];\n    graf[b] = graf[b] || [];\n    graf[a].push({ ke: b, detik });\n    if (!f.properties.oneway) graf[b].push({ ke: a, detik });\n  }\n  return graf;\n}\n"
+     },
+     "setup": "const R = 6371008.8;\nconst FC = {\n  type: \"FeatureCollection\",\n  features: [\n    { type: \"Feature\", properties: { oneway: false, kmh: 36 }, geometry: { type: \"LineString\", coordinates: [[0, 0], [0.005, 0], [0.01, 0]] } },\n    { type: \"Feature\", properties: { oneway: true, kmh: 18 }, geometry: { type: \"LineString\", coordinates: [[0.01, 0], [0.01, 0.01]] } },\n  ],\n};",
+     "tests": [
+      {
+       "name": "Panjang satu derajat di ekuator sekitar 111.195 m",
+       "check": "Math.round(panjangMeter([[0, 0], [1, 0]])) === 111195"
+      },
+      {
+       "name": "Panjang menjumlahkan semua segmen",
+       "check": "Math.abs(panjangMeter([[0, 0], [0.005, 0], [0.01, 0]]) - panjangMeter([[0, 0], [0.01, 0]])) < 0.01"
+      },
+      {
+       "name": "Ruas dua arah membuat tepi di kedua arah",
+       "check": "(() => { const g = bangunGraf(FC); return g['0,0'].length === 1 && g['0.01,0'].some((e) => e.ke === '0,0'); })()"
+      },
+      {
+       "name": "Waktu ruas dua arah (1111,95 m pada 36 km/j)",
+       "check": "bangunGraf(FC)['0,0'][0].detik === 111"
+      },
+      {
+       "name": "Ruas satu arah hanya satu tepi",
+       "check": "(() => { const g = bangunGraf(FC); return g['0.01,0.01'].length === 0 && g['0.01,0'].filter((e) => e.ke === '0.01,0.01').length === 1; })()"
+      },
+      {
+       "name": "Waktu ruas satu arah (1111,95 m pada 18 km/j)",
+       "check": "bangunGraf(FC)['0.01,0'].find((e) => e.ke === '0.01,0.01').detik === 222"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "data-jalan-osm-dan-tag",
+   "title": "Data Jalan: OpenStreetMap, Geofabrik, dan Tag",
+   "est_minutes": 35,
+   "slide_from": 6,
+   "slide_to": 9,
+   "body": "## Tujuan\n\n- Mengambil data jalan dari OpenStreetMap lewat Geofabrik dan memahami lisensinya.\n- Membaca tag `highway`, `oneway`, dan `maxspeed` untuk menurunkan arah dan biaya.\n- Memotong dan menyaring data besar dengan `osmium`, lalu memuatnya dengan `osm2pgrouting`.\n- Mengenali masalah mutu data: graf terpecah, simpang tanpa simpul, dan tag yang hilang.\n\n## Dari mana data jalan berasal?\n\nMembuat peta jalan sendiri tidak masuk akal, jadi hampir semua proyek routing di Indonesia mulai dari **OpenStreetMap (OSM)**, peta dunia yang disusun sukarelawan dan terbuka. Data OSM berlisensi **ODbL**: kamu bebas memakai, mengubah, dan menjual aplikasi di atasnya, dengan syarat mencantumkan atribusi \"© OpenStreetMap contributors\" dan membagikan ulang basis data turunan yang kamu terbitkan dengan lisensi yang sama. Untuk aplikasi LMS atau WebGIS sekolah, cukup pasang atribusi di sudut peta.\n\nMengunduh seluruh dunia (puluhan GB) tentu tidak perlu. **Geofabrik** menyediakan ekstrak per wilayah yang diperbarui tiap hari. Halaman Indonesia ada di `download.geofabrik.de/asia/indonesia/`, lengkap dengan potongan per pulau (Jawa, Sumatra, Kalimantan, Sulawesi, dan lainnya). Berkas yang dicari berekstensi `.osm.pbf` (*Protocolbuffer Binary Format*), jauh lebih kecil dan cepat dibaca daripada XML. Contoh URL berkas seluruh Indonesia:\n\n```text\nhttps://download.geofabrik.de/asia/indonesia/indonesia-latest.osm.pbf\nhttps://download.geofabrik.de/asia/indonesia/java/java-latest.osm.pbf\n```\n\nSaat kelas ini ditulis, berkas seluruh Indonesia berukuran sekitar 1,7 GB dan berkas Jawa sekitar 900 MB, terlalu berat untuk laptop berRAM kecil. Praktik yang baik: unduh potongan pulau (misalnya Jawa), lalu potong lagi ke kota yang kamu butuhkan.\n\n## Membaca tag jalan\n\nDi OSM, sebuah jalan adalah *way*: deretan *node* dengan sekumpulan tag berpasangan kunci dan nilai. Tag yang paling penting untuk routing:\n\n| Tag | Arti | Contoh |\n|---|---|---|\n| `highway` | Jenis jalan | `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `residential`, `service` |\n| `oneway` | Arah | `yes`, `no`, `-1`, `reversible` |\n| `maxspeed` | Batas kecepatan | `40` (km/j), `30 mph` |\n| `junction` | Jenis simpang | `roundabout` |\n| `access` / `motor_vehicle` | Pembatasan akses | `no`, `private`, `destination` |\n\nDetail yang sering terlewat:\n\n- `oneway=yes` berarti searah dengan urutan titik pada *way*. `oneway=-1` berarti searah **berlawanan** dengan urutan titik. `reversible` berarti arahnya berganti menurut jam, jadi umumnya dikeluarkan dari graf biasa.\n- `junction=roundabout` otomatis berarti satu arah meski tanpa tag `oneway`. Jalan `highway=motorway` juga dianggap satu arah kecuali ditulis `oneway=no`.\n- `maxspeed` tanpa satuan berarti km/j. Kalau tertulis `30 mph`, kamu harus mengonversi: 1 mil = 1,609344 km.\n- Banyak jalan **tidak punya** `maxspeed`. Mesin routing mengisinya dari jenis jalan: misalnya jalan lingkungan 30 km/j, jalan arteri 50 km/j. Kamu juga akan membuat tabel bawaan sendiri.\n- Jalan untuk pejalan kaki (`footway`, `path`, `steps`) bukan bagian dari graf mobil. Daftar jenis yang dimasukkan disebut *profil*.\n\nSatu hal lagi: satu *way* OSM bisa melewati banyak persimpangan. Alat impor seperti `osm2pgrouting` memotongnya di setiap simpang menjadi beberapa tepi graf, karena algoritma routing hanya boleh berpindah jalur di simpul.\n\n## Memotong dan menyaring dengan osmium\n\n`osmium-tool` (versi terbaru saat ditulis: 1.19.0) adalah pisau Swiss Army untuk berkas OSM. Tiga perintah yang akan kamu pakai:\n\n```text\n# potong ke kotak batas (kiri,bawah,kanan,atas) = lon_min,lat_min,lon_max,lat_max\nosmium extract --bbox 107.55,-6.95,107.70,-6.85 java-latest.osm.pbf -o bandung.osm.pbf\n\n# simpan hanya jalan (way dengan tag highway), buang bangunan dan sungai\nosmium tags-filter bandung.osm.pbf w/highway -o jalan.osm.pbf\n\n# ubah ke XML untuk osm2pgrouting\nosmium cat jalan.osm.pbf -o jalan.osm\n```\n\nUrutan koordinat `--bbox` adalah `lon_min,lat_min,lon_max,lat_max`: bujur dulu, sama seperti GeoJSON. `w/highway` artinya hanya objek bertipe *way* yang punya kunci `highway`; osmium otomatis menyertakan node-nya. Jika perlu hanya jalan raya besar, kamu bisa menulis filter yang lebih sempit seperti `w/highway=primary,secondary`.\n\n## Memuat ke PostgreSQL\n\nJalur yang paling lurus untuk pgRouting adalah `osm2pgrouting`. Alat ini membaca `.osm` (XML, bukan PBF), memotong jalan di persimpangan, mengisi `source` dan `target`, lalu menulis tabel:\n\n```text\nosm2pgrouting --f jalan.osm --conf mapconfig.xml --dbname routing --username postgres --clean\n```\n\nTabel hasilnya antara lain `ways` (ruas jalan dengan geometri `the_geom`, `source`, `target`, `length_m`, `cost`, `reverse_cost`, `cost_s`, `reverse_cost_s`, `one_way`, `maxspeed_forward`, `maxspeed_backward`), `ways_vertices_pgr` (simpul), dan `configuration` (jenis jalan dari `mapconfig.xml`). Berkas `mapconfig.xml` menentukan tag mana yang diimpor dan prioritas tiap jenis jalan. Versi terbaru osm2pgrouting saat ditulis adalah 3.0.0 dan memakai lisensi GPL-2.0. Karena rincian kolom bisa berubah antarversi, selalu cek dengan `\\d ways` setelah impor.\n\nAlternatif lain adalah **osm2po**, alat Java yang membaca PBF dan menulis graf ke berkas atau PostgreSQL. Ada juga jalur yang melewati basis data sama sekali: mesin seperti OSRM, Valhalla, dan GraphHopper membaca langsung `.osm.pbf` dan membangun grafnya sendiri (dibahas di bab tujuh).\n\n## Mutu data: yang bikin rute gagal\n\nSetelah data masuk, jangan langsung percaya. Tiga penyakit yang paling sering terjadi:\n\n1. **Graf terpecah.** Ada \"pulau\" jalan yang tidak terhubung ke jaringan utama, misalnya jalan yang lupa disambung di OSM, atau potongan bounding box yang memutus jalan di tepi. Rute dari dan ke pulau itu gagal. Cek dengan menghitung komponen terhubung dan pakai hanya komponen terbesar.\n2. **Persimpangan tanpa simpul.** Dua jalan bersilangan tetapi tidak berbagi titik (misalnya jalan layang). Itu benar, memang tidak ada belokan. Namun, jika ini terjadi pada dua jalan biasa, mobil tidak bisa belok di sana. Alat topologi seperti `pgr_extractVertices` hanya menyambung ujung yang koordinatnya persis sama.\n3. **Tag hilang atau salah.** Jalan satu arah yang tidak diberi `oneway=yes` membuat rute melawan arus. Jalan tanpa `maxspeed` memakai nilai bawaan yang bisa jauh dari kenyataan.\n\nKebiasaan yang baik: jalankan beberapa rute uji yang kamu kenal sendiri, misalnya dari rumahmu ke sekolah, lalu bandingkan dengan Google Maps atau OSM sendiri. Selisih besar biasanya menunjuk ke satu tag yang salah, bukan algoritmanya.\n\n## Menurunkan biaya dari tag\n\nInti pekerjaan bab ini adalah fungsi kecil yang kamu tulis di latihan: terima `tags` dan panjang ruas, kembalikan biaya maju dan biaya mundur dalam detik. Polanya sama dengan yang dilakukan `osm2pgrouting`: tentukan kecepatan (dari `maxspeed` atau bawaan menurut `highway`), tentukan arah (dari `oneway`, `junction`, `highway`), lalu hitung `panjang / (kecepatan / 3,6)` untuk tiap arah yang diizinkan, dan beri `-1` untuk arah yang ditutup. Nilai `-1` itu persis konvensi pgRouting untuk \"arah ini tidak ada\".\n\n## Rangkuman\n\n- OSM adalah sumber data jalan terbuka berlisensi ODbL; cantumkan atribusi.\n- Geofabrik menyediakan berkas `.osm.pbf` per wilayah; potong ke kota kerjamu.\n- Tag penting: `highway`, `oneway` (`yes`, `no`, `-1`, `reversible`), `maxspeed`, `junction=roundabout`.\n- `osmium extract`, `tags-filter`, dan `cat` memotong, menyaring, dan mengubah format.\n- `osm2pgrouting` memotong jalan di simpang dan menulis tabel `ways` siap pgRouting.\n- Selalu periksa komponen terhubung dan uji rute yang kamu kenal.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa arti tag oneway=-1 pada sebuah jalan OSM?",
+     "code": "",
+     "options": [
+      "Jalan ditutup untuk semua jenis kendaraan bermotor",
+      "Jalan searah dengan urutan titik pada way tersebut",
+      "Jalan searah berlawanan dengan urutan titik pada way",
+      "Arah jalan berganti secara bergantian menurut jam"
+     ],
+     "answer": 2,
+     "explanation": "-1 berarti satu arah tetapi berlawanan dengan urutan node pada way. Berganti menurut jam adalah reversible."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Pada OSM, junction=roundabout otomatis dianggap satu arah walaupun tidak ada tag oneway.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Bundaran dianggap satu arah searah urutan titiknya sesuai konvensi OSM."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Urutan koordinat pada --bbox di osmium extract adalah",
+     "code": "",
+     "options": [
+      "lat_min,lon_min,lat_max,lon_max",
+      "lon_min,lat_min,lon_max,lat_max",
+      "lon_min,lon_max,lat_min,lat_max",
+      "lat_min,lat_max,lon_min,lon_max, ditulis berurutan"
+     ],
+     "answer": 1,
+     "explanation": "Seperti GeoJSON: bujur dulu, lalu lintang, kiri-bawah-kanan-atas."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa fungsi perintah ini?",
+     "code": "osmium tags-filter bandung.osm.pbf w/highway -o jalan.osm.pbf",
+     "options": [
+      "Menyimpan hanya way yang punya tag highway",
+      "Menghapus semua jalan dari berkas",
+      "Mengubah berkas PBF menjadi XML",
+      "Memotong berkas ke kotak batas"
+     ],
+     "answer": 0,
+     "explanation": "w/highway memilih objek bertipe way yang memiliki kunci highway."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berkas hasil osmium yang dibaca osm2pgrouting harus berformat",
+     "code": "",
+     "options": [
+      "PBF biner yang sama dengan berkas unduhan",
+      "GeoJSON berisi satu FeatureCollection jalan",
+      "Shapefile lengkap dengan berkas .dbf pendamping",
+      "OSM XML (.osm)"
+     ],
+     "answer": 3,
+     "explanation": "osm2pgrouting membaca OSM XML, jadi ubah dulu dengan osmium cat."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Tag OSM menjadi biaya maju dan mundur",
+     "prompt": "Tulis `biayaJalan(tags, meter)` yang mengembalikan `{ maju, mundur }` dalam detik (dibulatkan `Math.round`), atau `null` bila jenis jalan tidak boleh dilewati mobil.\n\n- Kecepatan: dari `maxspeed`. Angka saja = km/j. Bila berakhiran `mph`, kalikan `1.609344` lalu `Math.round`. Bila tidak ada, pakai `BAWAAN[tags.highway]`.\n- `highway` yang tidak ada di `BAWAAN` (mis. `footway`) mengembalikan `null`.\n- Arah: `oneway` = `yes` atau `1` berarti searah maju; `-1` berarti hanya mundur; `no` berarti dua arah. Tanpa tag `oneway`: `junction === \"roundabout\"` dan `highway === \"motorway\"` searah maju, selainnya dua arah.\n- Arah yang tidak ada bernilai `-1`.\n- Waktu = `meter / (kmh / 3.6)`.",
+     "starter": {
+      "code": "function biayaJalan(tags, meter) {\n  // { maju, mundur } atau null\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function biayaJalan(tags, meter) {\n  const bawaan = BAWAAN[tags.highway];\n  if (bawaan === undefined) return null;\n  let kmh = bawaan;\n  if (tags.maxspeed !== undefined) {\n    const m = String(tags.maxspeed).trim();\n    kmh = m.endsWith(\"mph\") ? Math.round(parseFloat(m) * 1.609344) : parseFloat(m);\n  }\n  let o = tags.oneway;\n  if (o === undefined) o = tags.junction === \"roundabout\" || tags.highway === \"motorway\" ? \"yes\" : \"no\";\n  const detik = Math.round(meter / (kmh / 3.6));\n  const maju = o === \"-1\" ? -1 : detik;\n  const mundur = o === \"yes\" || o === \"1\" ? -1 : detik;\n  return { maju, mundur };\n}\n"
+     },
+     "setup": "const BAWAAN = { motorway: 80, trunk: 70, primary: 60, secondary: 50, tertiary: 40, residential: 30, service: 20 };",
+     "tests": [
+      {
+       "name": "Jalan lingkungan dua arah memakai kecepatan bawaan",
+       "check": "JSON.stringify(biayaJalan({ highway: 'residential' }, 100)) === '{\"maju\":12,\"mundur\":12}'"
+      },
+      {
+       "name": "Satu arah searah maju",
+       "check": "JSON.stringify(biayaJalan({ highway: 'primary', oneway: 'yes', maxspeed: '60' }, 600)) === '{\"maju\":36,\"mundur\":-1}'"
+      },
+      {
+       "name": "oneway=-1 hanya arah mundur",
+       "check": "JSON.stringify(biayaJalan({ highway: 'residential', oneway: '-1' }, 100)) === '{\"maju\":-1,\"mundur\":12}'"
+      },
+      {
+       "name": "maxspeed dalam mph dikonversi",
+       "check": "biayaJalan({ highway: 'secondary', maxspeed: '30 mph' }, 1000).maju === 75"
+      },
+      {
+       "name": "Bundaran otomatis satu arah, motorway satu arah kecuali oneway=no",
+       "check": "biayaJalan({ highway: 'residential', junction: 'roundabout' }, 100).mundur === -1 && biayaJalan({ highway: 'motorway' }, 800).mundur === -1 && biayaJalan({ highway: 'motorway', oneway: 'no' }, 800).mundur === 36"
+      },
+      {
+       "name": "Jalan setapak tidak masuk graf mobil",
+       "check": "biayaJalan({ highway: 'footway' }, 100) === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "bfs-dijkstra-dan-priority-queue",
+   "title": "BFS, Dijkstra, dan Priority Queue",
+   "est_minutes": 45,
+   "slide_from": 10,
+   "slide_to": 14,
+   "body": "## Tujuan\n\n- Menjalankan BFS dan menjelaskan kapan ia cukup dan kapan tidak.\n- Memahami Dijkstra: relaksasi tepi, jarak final, dan rekonstruksi rute.\n- Menjelaskan fungsi priority queue (min-heap) dan dampaknya pada kompleksitas.\n- Menulis Dijkstra dengan heap sendiri, termasuk menangani jalan satu arah dan tujuan yang tidak terjangkau.\n\n## BFS: langkah paling sedikit\n\nAlgoritma pertama yang perlu kamu kuasai paling sederhana. **Breadth-First Search (BFS)** menjelajah graf lapis demi lapis: pertama simpul asal, lalu semua tetangganya, lalu tetangga dari tetangga, dan seterusnya. Alatnya hanya sebuah **antrean** (*queue*): masukkan simpul asal, lalu terus ambil dari depan dan tambahkan tetangga yang belum dikunjungi ke belakang.\n\n```js\nfunction bfs(graf, mulai) {\n  const langkah = { [mulai]: 0 };\n  const antre = [mulai];\n  for (let i = 0; i < antre.length; i++) {\n    const u = antre[i];\n    for (const { ke } of graf[u]) {\n      if (!(ke in langkah)) {\n        langkah[ke] = langkah[u] + 1;\n        antre.push(ke);\n      }\n    }\n  }\n  return langkah;\n}\n```\n\nKarena simpul diproses dalam urutan jaraknya, nilai `langkah` pertama yang diberikan pada sebuah simpul sudah pasti yang terkecil. BFS menjamin jalur dengan **jumlah tepi paling sedikit** dalam waktu **O(V + E)**: setiap simpul masuk antrean sekali dan setiap tepi diperiksa sekali. Indeks `i` yang maju (bukan `shift()`) menjaga antrean tetap O(1) per operasi.\n\nMasalahnya, BFS menganggap semua tepi sama berat. Di graf contoh bab pertama, BFS menemukan `A, B, D` (dua tepi) sebagai jalur terbaik menuju `D`, padahal total bobotnya 9, sedangkan `A, C, B, D` dengan tiga tepi hanya berbobot 8. Untuk jaringan jalan yang ruasnya berbeda panjang dan kecepatan, BFS hanya berguna menjawab \"berapa persimpangan jauhnya\" dan sebagai dasar memahami algoritma berikutnya.\n\n## Dijkstra: selalu proses yang paling dekat\n\nEdsger Dijkstra menemukan cara menangani bobot. Idenya: simpan **jarak sementara** `dist[v]` ke setiap simpul (awalnya tak hingga, kecuali asal bernilai 0), lalu berulang kali:\n\n1. Ambil simpul `u` yang belum final dengan `dist[u]` terkecil.\n2. Tandai `dist[u]` sebagai final.\n3. Untuk setiap tepi `u` ke `v` berbobot `w`: jika `dist[u] + w < dist[v]`, perbarui `dist[v]` dan catat `prev[v] = u`. Langkah ini disebut **relaksasi**.\n\nKenapa `dist[u]` yang terkecil boleh dianggap final? Karena semua bobot tidak negatif: jalur lain apa pun ke `u` harus lewat simpul yang jaraknya sudah sama besar atau lebih besar, lalu menambah bobot non-negatif, jadi tidak mungkin lebih pendek. Itulah syarat utama Dijkstra: **tidak ada bobot negatif**.\n\nTelusuri graf contoh dari `A`:\n\n| Langkah | Simpul diproses | dist A | dist B | dist C | dist D |\n|---|---|---|---|---|---|\n| Awal | - | 0 | tak hingga | tak hingga | tak hingga |\n| 1 | A (0) | 0 | 4 | 2 | tak hingga |\n| 2 | C (2) | 0 | 3 | 2 | 10 |\n| 3 | B (3) | 0 | 3 | 2 | 8 |\n| 4 | D (8) | 0 | 3 | 2 | 8 |\n\nPerhatikan langkah 2: lewat `C`, jarak ke `B` turun dari 4 menjadi 3 (2 + 1), dan `prev[B]` berganti dari `A` ke `C`. Di langkah 3, `D` turun dari 10 menjadi 8 lewat `B`. Hasil akhirnya `dist[D] = 8`.\n\n## Rekonstruksi rute\n\nAngka 8 saja belum menjawab \"lewat mana\". Itu tugas larik `prev`. Mulai dari tujuan, ikuti `prev` mundur sampai asal, lalu balik urutannya:\n\n```js\nfunction susunRute(prev, asal, tujuan) {\n  const rute = [];\n  for (let n = tujuan; n !== undefined; n = prev[n]) rute.push(n);\n  return rute.reverse(); // ['A', 'C', 'B', 'D']\n}\n```\n\nJika `tujuan` tidak terjangkau, `prev[tujuan]` tidak pernah diisi dan rute hanya berisi tujuan itu sendiri. Maka kembalikan `null` ketika `dist[tujuan]` masih tak hingga, jangan mengembalikan rute yang tampak valid padahal tidak.\n\n## Priority queue: jantung kecepatan\n\nLangkah \"ambil simpul dengan `dist` terkecil\" bisa dilakukan dengan memindai semua simpul, tetapi itu O(V) per langkah dan O(V kuadrat) total. Untuk 50.000 simpul jaringan jalan, itu 2,5 miliar operasi. Solusinya **priority queue** yang dibangun dari **min-heap**: pohon biner yang disimpan di array, dengan aturan orang tua selalu lebih kecil dari kedua anaknya. Indeks anak dari `i` adalah `2i + 1` dan `2i + 2`, orang tuanya `(i - 1) >> 1`.\n\n- `push(item)`: taruh di ujung array, lalu **naikkan** selama lebih kecil dari orang tuanya. O(log n).\n- `pop()`: ambil elemen indeks 0, pindahkan elemen terakhir ke indeks 0, lalu **turunkan** dengan menukar ke anak yang lebih kecil. O(log n).\n\nDengan heap, Dijkstra berjalan dalam **O((V + E) log V)**. Untuk graf jalan dengan E sekitar tiga kali V, itu jutaan operasi, bukan miliaran.\n\nSatu detail praktis: heap biasa tidak bisa menurunkan prioritas elemen yang sudah ada (*decrease-key*). Alih-alih menulis versi heap yang rumit, trik umum adalah **lazy deletion**: setiap kali `dist[v]` membaik, cukup `push` entri baru `[dist[v], v]`. Entri lama yang usang tetap di heap. Saat `pop`, jika jarak entri lebih besar dari `dist[v]` saat ini, abaikan saja:\n\n```js\nwhile (heap.size) {\n  const [d, u] = heap.pop();\n  if (d > dist[u]) continue;      // entri usang\n  if (u === tujuan) break;        // berhenti dini\n  for (const { ke, w } of graf[u]) {\n    if (d + w < dist[ke]) {\n      dist[ke] = d + w;\n      prev[ke] = u;\n      heap.push([dist[ke], ke]);\n    }\n  }\n}\n```\n\nBaris `if (u === tujuan) break` adalah optimasi penting: saat tujuan keluar dari heap, jaraknya sudah final, jadi tidak perlu menjelajahi sisa graf. Rute pendek di kota besar hanya menyentuh sebagian kecil simpul.\n\n## Jalan satu arah dan bobot negatif\n\nJalan satu arah tidak butuh kode khusus: cukup tidak ada tepi di arah yang dilarang. Itulah keuntungan graf berarah. Dijkstra dari `D` ke `A` pada graf contoh mengembalikan `null` karena `D` tidak punya tepi keluar.\n\nBagaimana kalau ada bobot negatif? Dijkstra bisa memberi jawaban salah, karena simpul yang sudah ditandai final bisa saja lebih murah lewat tepi negatif yang ditemukan kemudian. Biaya perjalanan nyata tidak pernah negatif (kecuali kamu memberi diskon, tentu saja), jadi untuk routing jalan Dijkstra aman. Jika datamu memang punya bobot negatif, di bab berikutnya kamu akan melihat Bellman-Ford.\n\n## Batas Dijkstra\n\nDijkstra menjelajah **ke segala arah** dengan kecepatan sama, membentuk lingkaran yang mengembang dari asal. Untuk rute 5 km di kota, ia tetap memeriksa semua simpul dalam radius 5 km di sekeliling, termasuk yang ada di arah berlawanan dengan tujuan. Untuk jaringan jalan satu pulau, itu bisa jutaan simpul per query. Bab berikutnya membahas A*, yang menambah arah, dan *contraction hierarchies*, yang menukar praproses dengan query super cepat.\n\n## Rangkuman\n\n- BFS memakai antrean, menjamin jumlah tepi minimum dalam O(V + E), tetapi mengabaikan bobot.\n- Dijkstra memproses simpul berjarak sementara terkecil, merelaksasi tepi keluar, dan menyimpan `prev`.\n- Syarat Dijkstra: tidak ada bobot negatif.\n- Min-heap membuat ambil-terkecil O(log n), sehingga total O((V + E) log V).\n- Lazy deletion menggantikan decrease-key: abaikan entri yang jaraknya sudah usang.\n- Rekonstruksi rute dengan menelusuri `prev` dari tujuan; kembalikan `null` jika tidak terjangkau.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Struktur data apa yang dipakai BFS untuk menentukan simpul berikutnya?",
+     "code": "",
+     "options": [
+      "Stack (tumpukan, masuk terakhir keluar pertama)",
+      "Antrean (queue)",
+      "Min-heap berdasarkan bobot tepi",
+      "Tabel hash berdasarkan nama simpul"
+     ],
+     "answer": 1,
+     "explanation": "BFS memproses simpul berurutan menurut jumlah langkah, itu perilaku antrean FIFO."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "BFS menjamin rute dengan total bobot terkecil pada graf yang bobot tepinya berbeda-beda.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "BFS hanya meminimalkan jumlah tepi. Untuk bobot beragam dibutuhkan Dijkstra."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa syarat agar Dijkstra memberi hasil optimal?",
+     "code": "",
+     "options": [
+      "Graf harus dua arah",
+      "Graf tidak boleh berisi siklus",
+      "Tidak ada bobot negatif",
+      "Semua bobot harus sama"
+     ],
+     "answer": 2,
+     "explanation": "Jarak sebuah simpul dianggap final saat dikeluarkan, itu hanya benar bila bobot tidak negatif."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Untuk apa baris `if (d > dist[u]) continue;` di loop Dijkstra dengan heap?",
+     "code": "while (heap.size) {\n  const [d, u] = heap.pop();\n  if (d > dist[u]) continue;\n  // ...\n}",
+     "options": [
+      "Mendeteksi bobot negatif",
+      "Mengabaikan entri heap usang yang jaraknya sudah membaik",
+      "Menghentikan pencarian saat tujuan ditemukan",
+      "Menghitung ulang jarak semua simpul"
+     ],
+     "answer": 1,
+     "explanation": "Lazy deletion: entri lama tetap di heap, jadi dilewati ketika jaraknya lebih besar dari dist terkini."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kompleksitas Dijkstra dengan min-heap pada graf V simpul dan E tepi adalah",
+     "code": "",
+     "options": [
+      "O(V + E) seperti BFS biasa pada graf tanpa bobot",
+      "O(V x E) seperti Bellman-Ford",
+      "O(V kuadrat) karena memindai semua simpul",
+      "O((V + E) log V)"
+     ],
+     "answer": 3,
+     "explanation": "Setiap relaksasi bisa melakukan push O(log V), dan ada paling banyak E push."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Dijkstra dengan min-heap",
+     "prompt": "Lengkapi dua hal.\n\n- `MinHeap`: `push([prioritas, nilai])`, `pop()` mengembalikan item berprioritas terkecil, dan getter `size`.\n- `dijkstra(graf, asal, tujuan)`: `graf` berbentuk `{ simpul: [{ ke, w }] }`. Kembalikan `{ biaya, rute }` (rute array simpul dari asal ke tujuan), atau `null` bila tujuan tidak terjangkau. Pakai `MinHeap`, abaikan entri usang, dan berhenti begitu tujuan keluar dari heap. Jalan satu arah sudah tercermin pada graf.",
+     "starter": {
+      "code": "class MinHeap {\n  constructor() { this.a = []; }\n  get size() { return this.a.length; }\n  push(item) {\n    // tambahkan lalu naikkan\n  }\n  pop() {\n    // ambil terkecil lalu turunkan\n    return undefined;\n  }\n}\n\nfunction dijkstra(graf, asal, tujuan) {\n  // { biaya, rute } atau null\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "class MinHeap {\n  constructor() { this.a = []; }\n  get size() { return this.a.length; }\n  push(item) {\n    const a = this.a;\n    a.push(item);\n    let i = a.length - 1;\n    while (i > 0) {\n      const p = (i - 1) >> 1;\n      if (a[p][0] <= a[i][0]) break;\n      [a[p], a[i]] = [a[i], a[p]];\n      i = p;\n    }\n  }\n  pop() {\n    const a = this.a;\n    const atas = a[0];\n    const akhir = a.pop();\n    if (a.length) {\n      a[0] = akhir;\n      let i = 0;\n      for (;;) {\n        const l = 2 * i + 1, r = l + 1;\n        let m = i;\n        if (l < a.length && a[l][0] < a[m][0]) m = l;\n        if (r < a.length && a[r][0] < a[m][0]) m = r;\n        if (m === i) break;\n        [a[m], a[i]] = [a[i], a[m]];\n        i = m;\n      }\n    }\n    return atas;\n  }\n}\n\nfunction dijkstra(graf, asal, tujuan) {\n  const dist = { [asal]: 0 };\n  const prev = {};\n  const heap = new MinHeap();\n  heap.push([0, asal]);\n  while (heap.size) {\n    const [d, u] = heap.pop();\n    if (d > dist[u]) continue;\n    if (u === tujuan) {\n      const rute = [];\n      for (let n = tujuan; n !== undefined; n = prev[n]) rute.push(n);\n      return { biaya: d, rute: rute.reverse() };\n    }\n    for (const { ke, w } of graf[u] || []) {\n      if (dist[ke] === undefined || d + w < dist[ke]) {\n        dist[ke] = d + w;\n        prev[ke] = u;\n        heap.push([dist[ke], ke]);\n      }\n    }\n  }\n  return null;\n}\n"
+     },
+     "setup": "const GRAF = {\n  A: [{ ke: 'B', w: 4 }, { ke: 'C', w: 2 }],\n  B: [{ ke: 'D', w: 5 }],\n  C: [{ ke: 'B', w: 1 }, { ke: 'D', w: 8 }],\n  D: [],\n  E: [{ ke: 'A', w: 1 }],\n};\nconst GRID = {};\nfor (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++) {\n  const e = [];\n  for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {\n    const x = i + di, y = j + dj;\n    if (x >= 0 && x < 25 && y >= 0 && y < 25) e.push({ ke: x + ',' + y, w: 1 + ((x * 7 + y * 13) % 5) });\n  }\n  GRID[i + ',' + j] = e;\n}",
+     "tests": [
+      {
+       "name": "Heap mengeluarkan dari terkecil",
+       "check": "(() => { const h = new MinHeap(); [5, 1, 4, 2, 3, 0].forEach((x) => h.push([x, 'n' + x])); const o = []; while (h.size) o.push(h.pop()[0]); return o.join() === '0,1,2,3,4,5'; })()"
+      },
+      {
+       "name": "Rute termurah bukan yang paling sedikit tepi",
+       "check": "JSON.stringify(dijkstra(GRAF, 'A', 'D')) === '{\"biaya\":8,\"rute\":[\"A\",\"C\",\"B\",\"D\"]}'"
+      },
+      {
+       "name": "Asal sama dengan tujuan",
+       "check": "JSON.stringify(dijkstra(GRAF, 'A', 'A')) === '{\"biaya\":0,\"rute\":[\"A\"]}'"
+      },
+      {
+       "name": "Satu arah: D tidak bisa kembali ke A",
+       "check": "dijkstra(GRAF, 'D', 'A') === null"
+      },
+      {
+       "name": "Simpul tak terjangkau",
+       "check": "dijkstra(GRAF, 'A', 'E') === null"
+      },
+      {
+       "name": "Graf kisi 25x25 sesuai hitungan manual",
+       "check": "(() => { const r = dijkstra(GRID, '0,0', '24,24'); let b = 0; for (let i = 1; i < r.rute.length; i++) b += GRID[r.rute[i - 1]].find((e) => e.ke === r.rute[i]).w; return r.biaya === b && r.rute[0] === '0,0' && r.rute.at(-1) === '24,24' && r.biaya === 96; })()"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "BFS: jumlah tepi",
+     "prompt": "Tulis `bfsLangkah(graf, asal)` yang mengembalikan objek `{ simpul: jumlahTepi }` untuk semua simpul yang terjangkau dari `asal` (termasuk `asal` bernilai 0). Simpul tak terjangkau tidak muncul. Gunakan antrean, bukan rekursi. `graf` berbentuk `{ simpul: [{ ke }] }`.",
+     "starter": {
+      "code": "function bfsLangkah(graf, asal) {\n  return {};\n}\n"
+     },
+     "solution": {
+      "code": "function bfsLangkah(graf, asal) {\n  const langkah = { [asal]: 0 };\n  const antre = [asal];\n  for (let i = 0; i < antre.length; i++) {\n    const u = antre[i];\n    for (const { ke } of graf[u] || []) {\n      if (!(ke in langkah)) {\n        langkah[ke] = langkah[u] + 1;\n        antre.push(ke);\n      }\n    }\n  }\n  return langkah;\n}\n"
+     },
+     "setup": "const GRAF2 = {\n  A: [{ ke: 'B' }, { ke: 'C' }],\n  B: [{ ke: 'D' }],\n  C: [{ ke: 'B' }, { ke: 'D' }],\n  D: [],\n  E: [{ ke: 'A' }],\n};",
+     "tests": [
+      {
+       "name": "Jumlah tepi dari A",
+       "check": "JSON.stringify(bfsLangkah(GRAF2, 'A')) === '{\"A\":0,\"B\":1,\"C\":1,\"D\":2}'"
+      },
+      {
+       "name": "Simpul tak terjangkau tidak muncul",
+       "check": "!('E' in bfsLangkah(GRAF2, 'A'))"
+      },
+      {
+       "name": "Dari E semua terjangkau",
+       "check": "bfsLangkah(GRAF2, 'E').D === 3"
+      },
+      {
+       "name": "Dari D tidak ke mana-mana",
+       "check": "JSON.stringify(bfsLangkah(GRAF2, 'D')) === '{\"D\":0}'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "astar-bellman-ford-dan-ch",
+   "title": "A*, Bellman-Ford, dan Contraction Hierarchies",
+   "est_minutes": 40,
+   "slide_from": 15,
+   "slide_to": 18,
+   "body": "## Tujuan\n\n- Menjelaskan A* sebagai Dijkstra dengan heuristik, dan kapan hasilnya tetap optimal.\n- Merancang heuristik haversine yang aman dengan satuan yang cocok.\n- Menjalankan Bellman-Ford dan mendeteksi siklus negatif.\n- Memahami konsep contraction hierarchies dan kenapa mesin routing besar memakainya.\n\n## A*: Dijkstra yang tahu arah tujuan\n\nDijkstra membesar sebagai lingkaran dari asal. Itu boros ketika kamu sudah tahu tujuannya ada di timur laut. **A*** (dibaca \"A star\") menambahkan satu hal: **perkiraan sisa biaya** `h(n)` dari simpul `n` ke tujuan. Prioritas di heap bukan lagi `g(n)`, yaitu biaya yang sudah ditempuh, melainkan:\n\n```text\nf(n) = g(n) + h(n)\n```\n\nSimpul yang tampak mengarah ke tujuan (g kecil dan h kecil) diproses lebih dulu. Hasilnya, pencarian menyempit menjadi semacam \"elips\" menuju tujuan, bukan lingkaran. Perubahan kodenya satu baris saja dibanding Dijkstra: saat memasukkan ke heap, prioritasnya `dist[v] + h(v, tujuan)`, sedangkan `dist[v]` tetap menyimpan `g`.\n\nKapan A* menjamin rute optimal? Saat heuristik **admissible**: `h(n)` tidak pernah **melebihi** biaya sebenarnya dari `n` ke tujuan. Syarat yang sedikit lebih kuat, **konsisten**, berarti `h(a) <= biaya(a, b) + h(b)` untuk setiap tepi, dan itu memungkinkan setiap simpul diproses sekali seperti di Dijkstra. Heuristik yang terlalu optimis (kecil) aman, tetapi lemah. Heuristik yang melebihi biaya sebenarnya membuat A* lebih cepat tetapi bisa memberi rute yang tidak optimal. Kasus ekstrem `h = 0` membuat A* identik dengan Dijkstra.\n\n## Heuristik haversine yang benar satuan\n\nPada peta, perkiraan alami adalah **jarak garis lurus**: tidak ada jalan yang bisa lebih pendek dari garis lurus. Di permukaan bumi, garis lurus itu dihitung dengan **haversine** (rumusnya sama dengan di kelas PostGIS, jari-jari 6371008,8 m). Namun hati-hati dengan **satuan**:\n\n- Jika bobot tepi adalah **meter**, pakai `h = haversine(a, b)`.\n- Jika bobot tepi adalah **detik**, `h` harus dalam detik juga: `h = haversine(a, b) / vmax`, dengan `vmax` kecepatan **tertinggi** yang ada di seluruh graf (dalam m/s). Dengan begitu, `h` tidak pernah melebihi waktu tempuh sebenarnya, karena tidak ada ruas yang bisa dilalui lebih cepat dari `vmax`.\n\n```js\nconst h = (a, b) => haversine(koord[a], koord[b]) / VMAX;\n```\n\nKalau `vmax` kamu pilih terlalu kecil (lebih kecil dari kecepatan tercepat di graf), `h` bisa melebihi biaya sebenarnya, dan A* diam-diam kehilangan jaminan optimal. Kalau kamu pilih terlalu besar, aman, hanya pencarian jadi kurang terarah. Karena itu, hitung `vmax` dari data, jangan tebak.\n\nDi pgRouting, `pgr_aStar` bekerja serupa tetapi dengan kolom koordinat `x1, y1, x2, y2` pada tabel tepi dan opsi `heuristic` (0 sampai 5). Heuristik 4 adalah jarak Euclidean pada koordinat datar. Bila koordinatmu dalam derajat sedangkan cost-mu dalam detik, satuannya tidak cocok. Praktik yang aman adalah memakai koordinat terproyeksi dalam meter (misalnya UTM zona 48S, SRID 32748 untuk Jawa Barat) dan cost dalam meter. Bab pgRouting membahasnya lebih jauh.\n\n## Kapan A* tidak membantu\n\n- **Satu asal ke banyak tujuan** (misalnya isochrone). Arah ke satu tujuan tidak ada artinya. Di sini Dijkstra yang benar.\n- **Heuristik lemah.** Jika kecepatan di graf sangat bervariasi (jalan tol 100 km/j dan gang 10 km/j), `vmax` besar membuat `h` kecil dibanding biaya sebenarnya, dan A* mendekati Dijkstra.\n- **Tujuan di seberang rintangan.** Jika sungai memaksa rute memutar jauh, pencarian lurus ke tujuan menghabiskan banyak simpul sebelum menyerah pada arah itu.\n\n## Bellman-Ford singkat\n\nDijkstra gagal pada bobot negatif. **Bellman-Ford** tidak. Ia tidak memakai priority queue sama sekali. Ia hanya melakukan relaksasi **semua tepi** sebanyak `V - 1` kali:\n\n```js\nfor (let i = 0; i < V - 1; i++)\n  for (const [u, v, w] of tepi)\n    if (dist[u] + w < dist[v]) dist[v] = dist[u] + w;\n```\n\nMengapa `V - 1`? Jalur terpendek tanpa siklus memuat paling banyak `V - 1` tepi, dan setiap putaran memastikan satu tepi lagi dari jalur terpendek sudah benar. Setelah `V - 1` putaran, semua jarak final **kecuali** bila ada **siklus negatif**: lingkaran yang total bobotnya negatif, sehingga setiap kali berputar jaraknya semakin kecil tanpa batas. Cara mendeteksinya: lakukan satu putaran tambahan. Jika masih ada jarak yang membaik, siklus negatif terjangkau dari asal.\n\nHarganya mahal: kompleksitas **O(V x E)**. Untuk 50.000 simpul dan 150.000 tepi, itu tujuh setengah miliar operasi, jauh melampaui Dijkstra. Itu sebabnya Bellman-Ford hampir tidak pernah dipakai di routing jalan. Ia berguna untuk graf umum (misalnya selisih kurs mata uang, atau model biaya dengan potongan harga) dan sebagai fondasi pemahaman. Satu optimasi sederhana: berhenti lebih awal jika satu putaran penuh tidak mengubah apa pun.\n\n## Contraction hierarchies: praproses demi kecepatan\n\nMesin seperti Google Maps menjawab rute antar kota dalam hitungan milidetik, di graf berjuta-juta simpul. Mereka tidak menjalankan Dijkstra polos. Mereka memakai **contraction hierarchies (CH)**.\n\nIdenya, diurutkan:\n\n1. Beri peringkat **kepentingan** pada setiap simpul. Persimpangan gang kecil kurang penting, jalan tol atau simpang besar lebih penting.\n2. **Kontraksi** simpul dari yang paling tidak penting: hapus simpul itu, lalu tambahkan **tepi pintas** (*shortcut*) antar tetangganya bila jalur lewat simpul itu adalah satu-satunya jalur terpendek. Tepi pintas menyimpan total bobotnya.\n3. Ulangi sampai semua simpul terkontraksi. Hasilnya hirarki: simpul berperingkat tinggi terhubung lewat tepi pintas yang sangat panjang.\n4. Saat **query**, jalankan dua pencarian sekaligus: dari asal dan dari tujuan, masing-masing **hanya naik** ke simpul berperingkat lebih tinggi. Keduanya bertemu di simpul penting di tengah. Pencarian hanya menyentuh ratusan simpul, bukan jutaan.\n\nKelebihan CH: query ribuan kali lebih cepat dibanding Dijkstra. Kelemahannya: praproses butuh waktu (menit sampai jam untuk wilayah besar) dan hasilnya **membeku** pada bobot saat praproses. Jika bobot berubah, misalnya karena macet, praprosesnya harus diulang. OSRM menyediakan dua mode: CH (`osrm-contract`) dan **MLD** (*Multi-Level Dijkstra*, dengan `osrm-partition` dan `osrm-customize`) yang lebih lentur karena kustomisasi bobot bisa dijalankan ulang jauh lebih cepat. Kamu tidak perlu menulis CH sendiri di kelas ini. Cukup tahu bahwa kecepatan mesin besar datang dari praproses seperti ini.\n\n## Memilih algoritma\n\n| Situasi | Pilihan |\n|---|---|\n| Graf kecil, satu rute, bobot non-negatif | Dijkstra |\n| Satu asal ke satu tujuan di peta | A* dengan heuristik haversine |\n| Satu asal ke banyak simpul (isochrone, matriks) | Dijkstra |\n| Bobot bisa negatif | Bellman-Ford |\n| Jutaan simpul, ribuan query per detik | Contraction hierarchies atau MLD |\n\n## Rangkuman\n\n- A* memakai prioritas `f = g + h`; heuristik admissible menjaga hasil tetap optimal.\n- Heuristik peta: jarak haversine, dibagi `vmax` bila bobot dalam detik. Satuan harus sama.\n- A* cocok untuk satu asal ke satu tujuan, bukan isochrone.\n- Bellman-Ford menangani bobot negatif dan mendeteksi siklus negatif dengan O(V x E).\n- Contraction hierarchies menukar praproses dengan query super cepat, tetapi sulit diterapkan pada bobot yang sering berubah.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Syarat agar A* tetap menghasilkan rute optimal adalah heuristik yang",
+     "code": "",
+     "options": [
+      "selalu tepat sama dengan biaya sebenarnya di setiap simpul",
+      "tidak pernah melebihi biaya sebenarnya ke tujuan",
+      "selalu lebih besar dari biaya sebenarnya ke tujuan agar cepat",
+      "tidak bergantung pada koordinat simpul sama sekali"
+     ],
+     "answer": 1,
+     "explanation": "Heuristik admissible tidak boleh melebihi biaya sebenarnya. Lebih besar bisa melewatkan rute optimal."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Jika bobot tepi dalam detik, heuristik jarak haversine dalam meter dapat langsung dipakai tanpa dibagi kecepatan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Satuan harus sama. Bagi jarak dengan kecepatan maksimum graf agar h menjadi detik dan tetap admissible."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Algoritma yang aman untuk bobot negatif adalah",
+     "code": "",
+     "options": [
+      "Dijkstra",
+      "BFS",
+      "Bellman-Ford",
+      "A* dengan h = 0"
+     ],
+     "answer": 2,
+     "explanation": "Bellman-Ford merelaksasi semua tepi V-1 kali dan bisa mendeteksi siklus negatif."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa yang dilakukan baris terakhir ini setelah V - 1 putaran relaksasi?",
+     "code": "for (const [u, v, w] of tepi)\n  if (dist[u] + w < dist[v]) return { siklusNegatif: true };",
+     "options": [
+      "Mendeteksi siklus negatif yang terjangkau dari asal",
+      "Menghitung ulang semua jarak",
+      "Memeriksa apakah graf berarah",
+      "Menghapus tepi yang tidak dipakai"
+     ],
+     "answer": 0,
+     "explanation": "Jika masih ada jarak yang membaik setelah V-1 putaran, ada siklus negatif."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kelemahan utama contraction hierarchies pada kondisi lalu lintas yang berubah-ubah adalah",
+     "code": "",
+     "options": [
+      "Tidak mendukung jalan satu arah sama sekali",
+      "Praproses harus diulang saat bobot berubah",
+      "Hanya jalan untuk graf berukuran sangat kecil",
+      "Membutuhkan bobot negatif pada sebagian tepi"
+     ],
+     "answer": 1,
+     "explanation": "Tepi pintas dihitung dari bobot saat praproses, sehingga perubahan bobot membuatnya usang."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "A* dengan heuristik haversine",
+     "prompt": "Lengkapi dua fungsi.\n\n- `haversine(a, b)`: jarak meter antara `[lon, lat]` `a` dan `b` (jari-jari `R` sudah ada).\n- `astar(graf, koord, asal, tujuan, vmax)`: `graf` berbentuk `{ simpul: [{ ke, w }] }` dengan `w` dalam **detik**, `koord` memetakan simpul ke `[lon, lat]`, `vmax` kecepatan tertinggi graf dalam m/s. Prioritas `g + haversine / vmax`. Kembalikan `{ biaya, rute, diperiksa }`, dengan `diperiksa` jumlah simpul yang dikeluarkan dari heap (abaikan entri usang). Berhenti saat tujuan keluar. `MinHeap` sudah tersedia di setup. Kembalikan `null` bila tidak terjangkau.",
+     "starter": {
+      "code": "function haversine(a, b) {\n  return 0;\n}\n\nfunction astar(graf, koord, asal, tujuan, vmax) {\n  // { biaya, rute, diperiksa } atau null\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function haversine([lon1, lat1], [lon2, lat2]) {\n  const rad = (d) => (d * Math.PI) / 180;\n  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);\n  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;\n  return 2 * R * Math.asin(Math.sqrt(h));\n}\n\nfunction astar(graf, koord, asal, tujuan, vmax) {\n  const hh = (n) => haversine(koord[n], koord[tujuan]) / vmax;\n  const dist = { [asal]: 0 };\n  const prev = {};\n  const heap = new MinHeap();\n  heap.push([hh(asal), asal]);\n  const selesai = {};\n  let diperiksa = 0;\n  while (heap.size) {\n    const [, u] = heap.pop();\n    const g = dist[u];\n    if (u in selesai) continue;\n    selesai[u] = true;\n    diperiksa++;\n    if (u === tujuan) {\n      const rute = [];\n      for (let n = tujuan; n !== undefined; n = prev[n]) rute.push(n);\n      return { biaya: g, rute: rute.reverse(), diperiksa };\n    }\n    for (const { ke, w } of graf[u]) {\n      if (dist[ke] === undefined || g + w < dist[ke]) {\n        dist[ke] = g + w;\n        prev[ke] = u;\n        heap.push([dist[ke] + hh(ke), ke]);\n      }\n    }\n  }\n  return null;\n}\n"
+     },
+     "setup": "class MinHeap {\n  constructor() { this.a = []; }\n  get size() { return this.a.length; }\n  push(it) { const a = this.a; a.push(it); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }\n  pop() { const a = this.a; const top = a[0]; const last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; }\n}\nconst R = 6371008.8;\nfunction jarakRef([lo1, la1], [lo2, la2]) {\n  const rad = (d) => (d * Math.PI) / 180;\n  const a = rad(la2 - la1), b = rad(lo2 - lo1);\n  const h = Math.sin(a / 2) ** 2 + Math.cos(rad(la1)) * Math.cos(rad(la2)) * Math.sin(b / 2) ** 2;\n  return 2 * R * Math.asin(Math.sqrt(h));\n}\nconst N = 21, KOORD = { Z: [107.7, -6.8] }, GRAF = { Z: [] };\nfor (let i = 0; i < N; i++) for (let j = 0; j < N; j++) KOORD[i + ',' + j] = [107.6 + j * 0.002, -6.9 - i * 0.002];\nfor (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {\n  const e = [];\n  for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {\n    const x = i + di, y = j + dj;\n    if (x < 0 || y < 0 || x >= N || y >= N) continue;\n    const k = x + ',' + y;\n    e.push({ ke: k, w: jarakRef(KOORD[i + ',' + j], KOORD[k]) / (i === 10 && x === 10 ? 16 : 8) });\n  }\n  GRAF[i + ',' + j] = e;\n}\nfunction dijkstraRef(asal, tujuan) {\n  const dist = { [asal]: 0 }, selesai = {};\n  let n = 0;\n  for (;;) {\n    let u = null;\n    for (const k in dist) if (!selesai[k] && (u === null || dist[k] < dist[u])) u = k;\n    if (u === null) return null;\n    selesai[u] = true; n++;\n    if (u === tujuan) return { biaya: dist[u], diperiksa: n };\n    for (const { ke, w } of GRAF[u]) if (dist[ke] === undefined || dist[u] + w < dist[ke]) dist[ke] = dist[u] + w;\n  }\n}",
+     "tests": [
+      {
+       "name": "Haversine satu derajat di ekuator",
+       "check": "Math.round(haversine([0, 0], [1, 0])) === 111195"
+      },
+      {
+       "name": "Biaya sama dengan Dijkstra",
+       "check": "Math.abs(astar(GRAF, KOORD, '10,0', '10,20', 16).biaya - dijkstraRef('10,0', '10,20').biaya) < 1e-6"
+      },
+      {
+       "name": "Biaya optimal juga untuk diagonal",
+       "check": "Math.abs(astar(GRAF, KOORD, '5,2', '15,18', 16).biaya - dijkstraRef('5,2', '15,18').biaya) < 1e-6"
+      },
+      {
+       "name": "Rute dari asal sampai tujuan",
+       "check": "(() => { const r = astar(GRAF, KOORD, '5,2', '15,18', 16).rute; return r[0] === '5,2' && r.at(-1) === '15,18'; })()"
+      },
+      {
+       "name": "A* memeriksa jauh lebih sedikit simpul daripada Dijkstra",
+       "check": "astar(GRAF, KOORD, '10,0', '10,20', 16).diperiksa < 40 && dijkstraRef('10,0', '10,20').diperiksa > 150"
+      },
+      {
+       "name": "Tujuan tak terjangkau",
+       "check": "astar(GRAF, KOORD, '0,0', 'Z', 16) === null"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Bellman-Ford dan siklus negatif",
+     "prompt": "Tulis `bellmanFord(simpul, tepi, asal)`: `simpul` array nama, `tepi` array `[u, v, w]` (berarah, `w` boleh negatif). Kembalikan `{ dist, siklusNegatif }`. `dist` objek simpul ke jarak (`Infinity` bila tak terjangkau). `siklusNegatif` true bila ada siklus negatif yang terjangkau dari `asal`. Jangan relaksasi dari simpul yang jaraknya masih `Infinity`.",
+     "starter": {
+      "code": "function bellmanFord(simpul, tepi, asal) {\n  return { dist: {}, siklusNegatif: false };\n}\n"
+     },
+     "solution": {
+      "code": "function bellmanFord(simpul, tepi, asal) {\n  const dist = {};\n  for (const s of simpul) dist[s] = Infinity;\n  dist[asal] = 0;\n  for (let i = 0; i < simpul.length - 1; i++) {\n    let berubah = false;\n    for (const [u, v, w] of tepi) {\n      if (dist[u] !== Infinity && dist[u] + w < dist[v]) { dist[v] = dist[u] + w; berubah = true; }\n    }\n    if (!berubah) break;\n  }\n  let siklusNegatif = false;\n  for (const [u, v, w] of tepi) if (dist[u] !== Infinity && dist[u] + w < dist[v]) siklusNegatif = true;\n  return { dist, siklusNegatif };\n}\n"
+     },
+     "setup": "const S = ['A', 'B', 'C', 'D', 'E'];\nconst T1 = [['A', 'B', 4], ['A', 'C', 5], ['B', 'D', -3], ['C', 'D', 1], ['D', 'E', 2]];\nconst T2 = [['A', 'B', 1], ['B', 'C', -2], ['C', 'B', 1], ['C', 'D', 1]];\nconst T3 = [['A', 'B', 1], ['D', 'E', -5], ['E', 'D', 1]];",
+     "tests": [
+      {
+       "name": "Jarak dengan bobot negatif tanpa siklus",
+       "check": "JSON.stringify(bellmanFord(S, T1, 'A').dist) === '{\"A\":0,\"B\":4,\"C\":5,\"D\":1,\"E\":3}'"
+      },
+      {
+       "name": "Tanpa siklus negatif",
+       "check": "bellmanFord(S, T1, 'A').siklusNegatif === false"
+      },
+      {
+       "name": "Siklus negatif terdeteksi",
+       "check": "bellmanFord(S, T2, 'A').siklusNegatif === true"
+      },
+      {
+       "name": "Siklus negatif tak terjangkau diabaikan",
+       "check": "bellmanFord(S, T3, 'A').siklusNegatif === false && bellmanFord(S, T3, 'A').dist.E === Infinity"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "pgrouting-membangun-graf",
+   "title": "pgRouting: Membangun Graf di PostgreSQL",
+   "est_minutes": 40,
+   "slide_from": 19,
+   "slide_to": 22,
+   "body": "## Tujuan\n\n- Mengaktifkan pgRouting dan memahami perubahan besar pada versi 4.0.\n- Merancang tabel `edges` yang dipahami fungsi routing: `id`, `source`, `target`, `cost`, `reverse_cost`.\n- Membangun simpul dan mengisi `source` serta `target` dengan `pgr_extractVertices`.\n- Menghitung `cost` dan `reverse_cost` dari panjang, kecepatan, dan arah jalan.\n\n## Mengenal pgRouting\n\nDi bab sebelumnya kamu menulis Dijkstra sendiri di JavaScript. Itu bagus untuk belajar, tetapi untuk data jalan sungguhan kamu tidak mau memindahkan jutaan baris dari basis data ke aplikasi setiap kali ada permintaan rute. **pgRouting** memindahkan algoritma ke dalam PostgreSQL: kamu menulis `SELECT * FROM pgr_dijkstra(...)` dan mendapat rute sebagai baris tabel, lengkap dengan JOIN ke geometri PostGIS.\n\npgRouting adalah ekstensi di atas PostGIS. Saat ditulis, versi stabil terbarunya **4.0.3** (25 November 2026), berlisensi GPL-2.0-or-later. Instalasinya mengikuti pola PostGIS: paket sistem (`postgresql-<versi>-pgrouting` di Debian/Ubuntu) atau imej Docker `pgrouting/pgrouting`, lalu aktifkan per basis data:\n\n```sql\nCREATE EXTENSION IF NOT EXISTS postgis;\nCREATE EXTENSION IF NOT EXISTS pgrouting;\n\nSELECT pgr_version();\n```\n\n**Peringatan penting untuk versi 4.0.** Rilis 4.0.0 menghapus beberapa fungsi lama yang masih banyak muncul di tutorial lama: `pgr_createTopology`, `pgr_analyzeGraph`, `pgr_createVerticesTable`, `pgr_nodeNetwork`, `pgr_alphaShape`, dan beberapa fungsi `pgr_trsp` lama. Jika kamu menyalin contoh dari blog tahun 2018 dan mendapat error \"function does not exist\", itulah penyebabnya. Pengganti pembangun topologi adalah **`pgr_extractVertices`**, yang akan kamu pakai di bab ini. Untuk bentuk isochrone kita akan memakai `ST_ConcaveHull` dari PostGIS pada bab sembilan.\n\n## Rancangan tabel edges\n\nSemua fungsi pgRouting menerima **query SQL berupa teks** sebagai argumen pertama, yang harus menghasilkan kolom bernama tertentu. Untuk Dijkstra dan kebanyakan fungsi lain:\n\n| Kolom | Arti |\n|---|---|\n| `id` | Pengenal ruas |\n| `source` | Id simpul di salah satu ujung ruas |\n| `target` | Id simpul di ujung lainnya |\n| `cost` | Biaya dari `source` ke `target`; negatif berarti arah itu tidak ada |\n| `reverse_cost` | Biaya dari `target` ke `source`; bawaan `-1`, negatif berarti tidak ada |\n\nKarena Edges SQL hanyalah query, tabel aslimu boleh bernama dan berstruktur apa saja asal kamu memberi alias yang benar: `SELECT gid AS id, source, target, cost, reverse_cost FROM ways`. Itu memberi kebebasan besar. Misalnya, kamu bisa menyaring `WHERE jenis <> 'service'` untuk rute yang menghindari jalan servis, tanpa menyalin tabel.\n\nTabel `edges` yang kita rancang:\n\n```sql\nCREATE TABLE edges (\n  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  nama      text,\n  jenis     text,\n  oneway    text,\n  maxspeed  int,\n  geom      geometry(LineString, 4326) NOT NULL,\n  length_m  double precision,\n  source    bigint,\n  target    bigint,\n  cost      double precision,\n  reverse_cost double precision\n);\nCREATE INDEX edges_geom_idx ON edges USING gist (geom);\n```\n\nRuas harus **dipotong di setiap persimpangan**. Jika satu LineString panjang melewati tiga simpang tanpa terpotong, tidak ada simpul di simpang itu, dan rute tidak bisa belok di sana. Data OSM yang diimpor dengan `osm2pgrouting` sudah terpotong. Untuk data garis mentah dari sumber lain, PostGIS menyediakan `ST_Node`, yang menyisipkan titik di setiap perpotongan garis, kemudian `ST_Dump` untuk memecahnya menjadi baris. Ingat pula bahwa jalan layang tidak berpotongan secara topologi, jadi jangan sambungkan semua yang bersilangan secara visual.\n\n## Membangun simpul dengan pgr_extractVertices\n\n`pgr_extractVertices(edges_sql)` membaca geometri tiap ruas dan membuat satu simpul untuk setiap titik ujung unik. Ujung ruas yang koordinatnya **persis sama** menjadi satu simpul. Keluarannya berisi `id` simpul, larik `in_edges` dan `out_edges`, serta `x`, `y`, dan `geom`.\n\n```sql\nSELECT * INTO simpul\nFROM pgr_extractVertices('SELECT id, geom FROM edges ORDER BY id');\n```\n\nPerhatikan klausa `ORDER BY id` di dalam query: ia membuat penomoran simpul deterministik, sehingga menjalankan ulang menghasilkan id yang sama. Hasilnya disimpan ke tabel `simpul`.\n\nSelanjutnya isi `source` dan `target` pada `edges`. Ikuti pola dokumentasi resmi: `out_edges` mengisi `source`, dan `in_edges` mengisi `target`.\n\n```sql\nWITH k AS (\n  SELECT id AS vid, unnest(out_edges) AS eid FROM simpul\n)\nUPDATE edges SET source = vid FROM k WHERE edges.id = eid;\n\nWITH k AS (\n  SELECT id AS vid, unnest(in_edges) AS eid FROM simpul\n)\nUPDATE edges SET target = vid FROM k WHERE edges.id = eid;\n\nCREATE INDEX edges_source_idx ON edges (source);\nCREATE INDEX edges_target_idx ON edges (target);\n```\n\nSetelah keduanya jalan, setiap ruas punya `source` dan `target`. Ada dua cek wajib. Pertama, tidak boleh ada ruas tanpa ujung. Kedua, `source` harus benar-benar titik awal garis, karena `cost` dan `oneway` nanti bergantung pada arah itu:\n\n```sql\nSELECT count(*) FROM edges WHERE source IS NULL OR target IS NULL;\n\nSELECT count(*)\nFROM edges e JOIN simpul s ON s.id = e.source\nWHERE NOT ST_Equals(s.geom, ST_StartPoint(e.geom));\n```\n\nKeduanya harus 0. Jika cek kedua tidak nol, berarti arah tertukar: tukar isi `source` dan `target`, atau jalan satu arah akan menunjuk ke arah sebaliknya.\n\nJika kamu memakai `osm2pgrouting`, langkah ini tidak perlu: tabel `ways` dan `ways_vertices_pgr` sudah terisi. Namun, tetap penting memahaminya karena kamu akan butuh langkah ini begitu mengimpor data dari sumber lain, misalnya shapefile jalan dari dinas.\n\n## Menghitung cost dan reverse_cost\n\nPertama hitung panjang dalam meter. Cast ke `geography` agar hasilnya meter walaupun SRID 4326:\n\n```sql\nUPDATE edges SET length_m = ST_Length(geom::geography);\n```\n\nLalu hitung biaya dalam detik, dengan kecepatan dari `maxspeed` (km/j) atau bawaan menurut `jenis`, dan sesuaikan arah dari `oneway`:\n\n```sql\nUPDATE edges SET\n  maxspeed = COALESCE(maxspeed, CASE jenis\n    WHEN 'primary' THEN 60 WHEN 'secondary' THEN 50\n    WHEN 'tertiary' THEN 40 ELSE 30 END);\n\nUPDATE edges SET\n  cost = CASE WHEN oneway = '-1' THEN -1\n              ELSE length_m / (maxspeed / 3.6) END,\n  reverse_cost = CASE WHEN oneway IN ('yes', '1') THEN -1\n                      ELSE length_m / (maxspeed / 3.6) END;\n```\n\nPola ini sama dengan fungsi `biayaJalan` yang kamu tulis di bab dua, hanya dalam SQL. `cost` berlaku untuk arah `source` ke `target`, yaitu searah dengan geometri garis (titik pertama ke titik terakhir), sehingga `oneway=yes` berarti `reverse_cost = -1`, dan `oneway=-1` berarti `cost = -1`. Perhatikan juga bahwa semua `cost` dalam satu graf harus berada dalam satuan yang sama. Jangan campur detik dan meter.\n\nBeberapa pelajaran praktis:\n\n- Simpan **bahan mentah** (`length_m`, `maxspeed`, `oneway`) terpisah dari `cost`. Dengan begitu, mengganti profil (dari mobil ke motor, dari jarak ke waktu) cukup menjalankan ulang `UPDATE`.\n- Ruas dengan `cost` bernilai `NULL` hilang dari graf tanpa pesan error. Selalu cek `SELECT count(*) FROM edges WHERE cost IS NULL`.\n- Jika kamu sering membutuhkan graf dengan beberapa profil, buat tabel bobot terpisah per profil dan gabungkan di Edges SQL.\n\n## Memeriksa graf yang terbentuk\n\nSebelum memakai graf, pastikan ia terhubung. `pgr_connectedComponents` mengelompokkan simpul ke dalam komponen terhubung:\n\n```sql\nSELECT component, count(*) AS jumlah_simpul\nFROM pgr_connectedComponents(\n  'SELECT id, source, target, cost, reverse_cost FROM edges')\nGROUP BY component ORDER BY jumlah_simpul DESC;\n```\n\nKomponen terbesar adalah jaringan utamamu. Komponen kecil lainnya adalah \"pulau\". Rute yang melibatkan simpul di pulau akan gagal, dan kamu bisa menandai atau membuang ruas pulau tersebut. Karena jalan satu arah, hubungan yang lebih ketat bernama *strongly connected* (bisa pulang-pergi); pgRouting menyediakan `pgr_strongComponents` untuk itu.\n\n## Rangkuman\n\n- pgRouting menjalankan algoritma graf di dalam PostgreSQL; versi terbaru saat ditulis 4.0.3.\n- Versi 4.0 menghapus `pgr_createTopology` dan `pgr_alphaShape`; pakai `pgr_extractVertices` dan `ST_ConcaveHull`.\n- Edges SQL harus memberi kolom `id`, `source`, `target`, `cost`, `reverse_cost`; tabel aslimu bebas bernama selama dialiaskan.\n- Isi `source` dari `out_edges` dan `target` dari `in_edges` dengan dua `UPDATE`, lalu buat indeks.\n- `cost` dan `reverse_cost` memakai satuan seragam; nilai negatif berarti arah tidak ada.\n- Periksa komponen terhubung sebelum memercayai graf.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fungsi pengganti pgr_createTopology di pgRouting 4.0 adalah",
+     "code": "",
+     "options": [
+      "pgr_analyzeGraph",
+      "pgr_nodeNetwork",
+      "pgr_extractVertices",
+      "pgr_createVerticesTable"
+     ],
+     "answer": 2,
+     "explanation": "Fungsi lain di daftar itu juga dihapus di 4.0. pgr_extractVertices membangun simpul dari tabel ruas."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Pada pgRouting, reverse_cost bernilai negatif berarti ruas itu tidak bisa dilewati dari target ke source.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Nilai negatif pada cost atau reverse_cost menghapus arah tersebut dari graf."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Ruas dengan oneway = 'yes' dan geometri dari titik A ke titik B akan memiliki",
+     "code": "UPDATE edges SET\n  cost = CASE WHEN oneway = '-1' THEN -1\n              ELSE length_m / (maxspeed / 3.6) END,\n  reverse_cost = CASE WHEN oneway IN ('yes', '1') THEN -1\n                      ELSE length_m / (maxspeed / 3.6) END;",
+     "options": [
+      "cost = -1 dan reverse_cost positif",
+      "cost dan reverse_cost sama-sama positif",
+      "cost positif dan reverse_cost = -1",
+      "cost dan reverse_cost sama-sama -1"
+     ],
+     "answer": 2,
+     "explanation": "Searah geometri berarti cost positif, arah balik ditutup dengan reverse_cost -1."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa ruas jalan harus dipotong di setiap persimpangan sebelum dipakai di pgRouting?",
+     "code": "",
+     "options": [
+      "Supaya ukuran tabel lebih kecil",
+      "Karena algoritma hanya bisa berpindah jalur di simpul",
+      "Agar geometri bisa dicast ke geography",
+      "Karena Dijkstra tidak mendukung garis panjang"
+     ],
+     "answer": 1,
+     "explanation": "Tanpa simpul di persimpangan, rute tidak punya tempat untuk berbelok."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Untuk mengecek apakah graf terpecah menjadi pulau-pulau yang tidak terhubung, gunakan",
+     "code": "",
+     "options": [
+      "pgr_connectedComponents",
+      "pgr_KSP dengan K sama dengan jumlah simpul",
+      "pgr_dijkstraCostMatrix pada semua simpul sekaligus",
+      "ST_Node pada semua geometri ruas jalan"
+     ],
+     "answer": 0,
+     "explanation": "pgr_connectedComponents memberi komponen terhubung. Komponen kecil adalah pulau."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "pgrouting-rute-dan-snapping",
+   "title": "Rute di SQL, Snapping, dan Hasil GeoJSON",
+   "est_minutes": 45,
+   "slide_from": 23,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Menghitung rute dengan `pgr_dijkstra`, `pgr_aStar`, dan `pgr_KSP`, lalu membaca kolom hasilnya.\n- Menempelkan (*snap*) titik koordinat ke jaringan dengan `ST_ClosestPoint`, `ST_LineLocatePoint`, dan `pgr_findCloseEdges`.\n- Mengubah hasil rute menjadi satu LineString GeoJSON lengkap dengan jarak dan waktu.\n- Menulis sendiri perhitungan snapping titik ke segmen terdekat pada bidang lokal.\n\n## pgr_dijkstra: rute pertama di SQL\n\nJika graf sudah siap (`edges` dengan `source`, `target`, `cost`, `reverse_cost`), rute dari simpul 1042 ke simpul 3377 hanya satu query:\n\n```sql\nSELECT * FROM pgr_dijkstra(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  1042, 3377, directed => true);\n```\n\nHasilnya satu baris per simpul pada rute, dengan kolom yang perlu kamu hafal:\n\n| Kolom | Arti |\n|---|---|\n| `seq` | Nomor urut baris, mulai 1 |\n| `path_seq` | Urutan posisi dalam rute, mulai 1 |\n| `start_vid`, `end_vid` | Simpul asal dan tujuan |\n| `node` | Simpul pada langkah ini |\n| `edge` | Ruas yang diambil dari simpul ini ke simpul berikutnya; `-1` di baris terakhir |\n| `cost` | Biaya ruas itu |\n| `agg_cost` | Total biaya dari asal sampai simpul ini |\n\nDua hal yang sering membingungkan: baris terakhir selalu punya `edge = -1` karena tidak ada ruas lanjutan, dan `agg_cost` pada baris terakhir adalah total biaya seluruh rute (ETA bila cost-mu detik). Jika tidak ada rute, hasilnya kosong. Jika asal sama dengan tujuan, `agg_cost` bernilai 0.\n\nParameter `directed` bernilai `true` secara bawaan, jadi `reverse_cost` dihormati. Dengan `directed => false`, graf diperlakukan tak berarah. Berguna untuk pejalan kaki yang tidak peduli arus kendaraan. Fungsi ini juga punya bentuk **many-to-many**: asal dan tujuan berupa larik (`ARRAY[1, 2]`), hasilnya semua pasangan. Sejak 4.0.0 ada pula bentuk *combinations* yang menerima query pasangan `source` dan `target`.\n\n## pgr_aStar dan jebakan satuan\n\n`pgr_aStar` punya signature mirip, tetapi Edges SQL **wajib** punya kolom `x1, y1, x2, y2`: koordinat simpul `source` dan `target`. Opsi `heuristic` bernilai 0 sampai 5 (0 = tanpa estimasi seperti Dijkstra, 4 = jarak Euclidean, 5 = Manhattan, bawaan), ditambah `factor` dan `epsilon`.\n\nHeuristik Euclidean berbasis koordinat datar. Jika kamu menyetor koordinat derajat (SRID 4326) sedangkan `cost` dalam detik atau meter, estimasinya bersatuan derajat dan tidak berarti. Cara aman: transformasi ke proyeksi meter dan buat `cost` dalam meter.\n\n```sql\nSELECT * FROM pgr_aStar(\n  $$ SELECT id, source, target,\n            length_m AS cost,\n            CASE WHEN oneway IN ('yes', '1') THEN -1 ELSE length_m END AS reverse_cost,\n            ST_X(ST_StartPoint(u)) AS x1, ST_Y(ST_StartPoint(u)) AS y1,\n            ST_X(ST_EndPoint(u))   AS x2, ST_Y(ST_EndPoint(u))   AS y2\n     FROM (SELECT *, ST_Transform(geom, 32748) AS u FROM edges) t $$,\n  1042, 3377, heuristic => 4);\n```\n\nSRID 32748 adalah WGS 84 / UTM zona 48S, satuan meter, cocok untuk Jawa Barat. Kamu bisa menyederhanakan `oneway=-1` seperti di contoh ini karena fokus pada pola. Untuk rute dalam satu kota, Dijkstra sudah cepat, sehingga A* baru terasa pada graf besar. Mulailah dengan `pgr_dijkstra`, lalu pindah ke A* hanya jika pengukuran menunjukkan perlunya.\n\n## pgr_KSP: rute alternatif\n\nKadang pengguna ingin pilihan: rute tercepat, dan dua cadangan. `pgr_KSP` mencari **K rute terpendek yang berbeda**:\n\n```sql\nSELECT path_id, path_seq, node, edge, agg_cost\nFROM pgr_KSP(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  1042, 3377, 3);\n```\n\nHasilnya menambah kolom `path_id` untuk membedakan rute pertama, kedua, dan ketiga. Kedua dan ketiga hampir selalu sangat mirip dengan yang pertama (berbeda satu ruas kecil). Aplikasi nyata biasanya menyaring yang terlalu mirip. Opsi `heap_paths => true` mengembalikan semua jalur yang dihitung dalam proses, bukan hanya K.\n\n## Snapping: dari koordinat ke simpul\n\nPengguna mengirim koordinat GPS, bukan nomor simpul. Titik itu hampir pasti tidak berada tepat di jalan. Langkah menempelkannya ke jaringan disebut **snapping**. Ada dua tingkat.\n\n**Tingkat sederhana: simpul terdekat.** Pakai operator KNN `<->` yang memanfaatkan indeks GiST:\n\n```sql\nSELECT id FROM simpul\nORDER BY geom <-> ST_SetSRID(ST_Point(107.61, -6.90), 4326)\nLIMIT 1;\n```\n\nKelemahannya: pada ruas panjang (jalan tol), simpul terdekat bisa berjarak kilometer padahal titikmu tepat di tengah ruas.\n\n**Tingkat akurat: ruas terdekat.** Cari ruas terdekat dengan KNN yang sama pada kolom `geom` di `edges`, lalu hitung posisi tepatnya:\n\n```sql\nSELECT id,\n       ST_ClosestPoint(geom, p)        AS titik_snap,\n       ST_LineLocatePoint(geom, p)     AS pecahan\nFROM edges, (SELECT ST_SetSRID(ST_Point(107.61, -6.90), 4326) AS p) q\nORDER BY geom <-> p LIMIT 1;\n```\n\n`ST_ClosestPoint(garis, titik)` mengembalikan titik pada garis yang paling dekat. `ST_LineLocatePoint(garis, titik)` mengembalikan **pecahan 0 sampai 1** posisi titik itu sepanjang garis (0 awal, 1 akhir). Dengan pecahan itu kamu bisa memotong ruas lewat `ST_LineSubstring` dan membuat simpul virtual di tengah ruas. Alternatif bawaan pgRouting: `pgr_findCloseEdges(edges_sql, titik, tolerance, cap => 1)`, yang mengembalikan `edge_id`, `fraction`, `side`, `distance`, dan garis penghubung. `tolerance` memakai satuan geometri (derajat bila SRID 4326), jadi hati-hati. Untuk rute yang biasa-biasa saja, memilih ujung ruas (`source` bila `pecahan` < 0,5, selain itu `target`) sering cukup.\n\n## Hasil rute menjadi GeoJSON\n\nRute di peta berupa **satu garis**. Gabungkan geometri tiap ruas sesuai `path_seq`. Satu jebakan: sebuah ruas bisa dilalui dari `target` ke `source` (arah balik geometrinya), sehingga geometri harus dibalik dulu:\n\n```sql\nSELECT jsonb_build_object(\n  'type', 'Feature',\n  'properties', jsonb_build_object(\n    'detik', round(sum(d.cost)::numeric),\n    'meter', round(sum(w.length_m)::numeric)),\n  'geometry', ST_AsGeoJSON(ST_MakeLine(\n    CASE WHEN d.node = w.source THEN w.geom ELSE ST_Reverse(w.geom) END\n    ORDER BY d.path_seq))::jsonb)\nFROM pgr_dijkstra(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  1042, 3377) d\nJOIN edges w ON w.id = d.edge;\n```\n\n`JOIN edges ON w.id = d.edge` otomatis membuang baris terakhir yang `edge = -1`. `sum(d.cost)` menjumlahkan biaya semua ruas, yaitu waktu tempuh total. Bila tidak ada rute, geometri bernilai null, jadi tangani di aplikasi (kembalikan 404). Bungkus query ini sebagai fungsi SQL atau endpoint API, dan Leaflet tinggal memanggil `L.geoJSON(hasil)`.\n\n## Snapping di kode: bidang lokal\n\nDi latihan kamu menulis padanan `ST_ClosestPoint` dan `ST_LineLocatePoint` di JavaScript. Untuk jarak pendek, kamu tidak perlu rumus bola yang rumit. Proyeksikan koordinat ke **bidang lokal** (meter) di sekitar titik:\n\n```text\nx = R * radian(lon - lon0) * cos(radian(lat0))\ny = R * radian(lat - lat0)\n```\n\nPada bidang datar, memproyeksikan titik P ke segmen A-B adalah aljabar vektor: `t = ((P - A) . (B - A)) / |B - A|^2`, lalu **jepit** `t` ke rentang 0 sampai 1 agar titik hasil tidak keluar dari segmen. Titik terdekatnya `A + t (B - A)`, jaraknya `|P - titik|`, dan `t` adalah `pecahan`. Mengulang itu untuk semua ruas dan memilih yang jaraknya terkecil adalah snapping. Di basis data, indeks GiST dan operator `<->` melakukan penyaringan awal, sehingga kamu tidak memindai semua ruas.\n\n## Rangkuman\n\n- `pgr_dijkstra(edges_sql, asal, tujuan)` menghasilkan baris per simpul dengan `path_seq`, `edge`, `cost`, `agg_cost`; baris terakhir punya `edge = -1`.\n- `pgr_aStar` butuh `x1, y1, x2, y2` dan koordinat berunit sama dengan cost; pakai proyeksi meter.\n- `pgr_KSP` memberi K rute berbeda dengan `path_id`.\n- Snapping: KNN `<->` untuk simpul terdekat; `ST_ClosestPoint` dan `ST_LineLocatePoint` atau `pgr_findCloseEdges` untuk ruas terdekat.\n- Rute menjadi GeoJSON lewat `ST_MakeLine ... ORDER BY path_seq` dengan geometri dibalik jika dilalui mundur.\n- Di kode, snapping adalah proyeksi titik ke segmen pada bidang lokal dengan `t` dijepit ke 0..1.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada hasil pgr_dijkstra, baris terakhir memiliki nilai edge",
+     "code": "",
+     "options": [
+      "0",
+      "-1",
+      "sama dengan edge sebelumnya",
+      "NULL"
+     ],
+     "answer": 1,
+     "explanation": "Tidak ada ruas lanjutan setelah tujuan, jadi edge diisi -1."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "pgr_aStar dengan heuristic => 4 pada koordinat derajat dan cost dalam meter memberi estimasi yang bersatuan sama.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Euclidean pada derajat bersatuan derajat. Pakai koordinat terproyeksi dalam meter."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "ST_LineLocatePoint(garis, titik) mengembalikan",
+     "code": "",
+     "options": [
+      "Titik pada garis yang terdekat dengan titik masukan",
+      "Jarak dalam meter dari titik masukan ke garis tersebut",
+      "Panjang garis dalam meter pada bidang datar",
+      "Pecahan 0 sampai 1 posisi titik sepanjang garis"
+     ],
+     "answer": 3,
+     "explanation": "Hasilnya pecahan panjang dari awal garis. Titik terdekatnya sendiri dari ST_ClosestPoint."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Kenapa CASE ... ST_Reverse dipakai pada query ini?",
+     "code": "ST_MakeLine(\n  CASE WHEN d.node = w.source THEN w.geom\n       ELSE ST_Reverse(w.geom) END\n  ORDER BY d.path_seq)",
+     "options": [
+      "Agar geometri menjadi lebih ringkas",
+      "Agar rute terbaca dari tujuan ke asal",
+      "Karena ruas bisa dilalui dari target ke source, sehingga geometrinya harus dibalik",
+      "Supaya ST_MakeLine menerima Point"
+     ],
+     "answer": 2,
+     "explanation": "Jika rute melewati ruas dari target ke source, urutan titik harus dibalik agar garis rute menyambung."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fungsi yang mencari K rute terpendek berbeda adalah",
+     "code": "",
+     "options": [
+      "pgr_drivingDistance",
+      "pgr_KSP",
+      "pgr_TSP",
+      "pgr_dijkstraCost"
+     ],
+     "answer": 1,
+     "explanation": "pgr_KSP (K shortest paths) menghasilkan beberapa rute dengan path_id berbeda."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Snap titik ke segmen terdekat",
+     "prompt": "Tiru `ST_ClosestPoint` dan `ST_LineLocatePoint` pada bidang lokal.\n\nTulis `snap(titik, ruas)`. `titik` adalah `[lon, lat]`, `ruas` array `{ id, a, b }` dengan `a` dan `b` berupa `[lon, lat]`. Proyeksikan semua ke bidang lokal berpusat di `titik`: `x = R * rad(lon - lon0) * cos(rad(lat0))`, `y = R * rad(lat - lat0)`. Untuk setiap ruas hitung `t = ((P - A) . (B - A)) / |B - A|^2` dan jepit ke 0..1 (ruas panjang nol memakai `t = 0`). Pilih ruas dengan jarak terkecil. Kembalikan `{ id, titik, pecahan, meter }`, dengan `titik` koordinat `[lon, lat]` hasil snap (dikonversi balik: `lon = lon0 + x / (R * cos(rad(lat0))) * 180/PI`, `lat = lat0 + y / R * 180/PI`), `pecahan` nilai `t`, dan `meter` jarak ke titik snap. `R` sudah tersedia.",
+     "starter": {
+      "code": "function snap(titik, ruas) {\n  // { id, titik, pecahan, meter }\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function snap(titik, ruas) {\n  const [lon0, lat0] = titik;\n  const rad = (d) => (d * Math.PI) / 180;\n  const kx = R * Math.cos(rad(lat0));\n  const proy = ([lon, lat]) => [kx * rad(lon - lon0), R * rad(lat - lat0)];\n  let terbaik = null;\n  for (const r of ruas) {\n    const [ax, ay] = proy(r.a), [bx, by] = proy(r.b);\n    const dx = bx - ax, dy = by - ay;\n    const kuadrat = dx * dx + dy * dy;\n    let t = kuadrat === 0 ? 0 : ((0 - ax) * dx + (0 - ay) * dy) / kuadrat;\n    t = Math.max(0, Math.min(1, t));\n    const cx = ax + t * dx, cy = ay + t * dy;\n    const meter = Math.hypot(cx, cy);\n    if (!terbaik || meter < terbaik.meter) {\n      terbaik = { id: r.id, titik: [lon0 + (cx / kx) * (180 / Math.PI), lat0 + (cy / R) * (180 / Math.PI)], pecahan: t, meter };\n    }\n  }\n  return terbaik;\n}\n"
+     },
+     "setup": "const R = 6371008.8;\nconst RUAS = [\n  { id: 1, a: [107.60, -6.90], b: [107.61, -6.90] },\n  { id: 2, a: [107.60, -6.90], b: [107.60, -6.91] },\n];",
+     "tests": [
+      {
+       "name": "Titik di atas tengah ruas 1 snap ke pecahan 0,5",
+       "check": "(() => { const s = snap([107.605, -6.8991], RUAS); return s.id === 1 && Math.abs(s.pecahan - 0.5) < 1e-6; })()"
+      },
+      {
+       "name": "Koordinat titik snap tepat di garis",
+       "check": "(() => { const s = snap([107.605, -6.8991], RUAS); return Math.abs(s.titik[0] - 107.605) < 1e-8 && Math.abs(s.titik[1] + 6.90) < 1e-8; })()"
+      },
+      {
+       "name": "Jarak sekitar 100 m",
+       "check": "(() => { const s = snap([107.605, -6.8991], RUAS); return Math.abs(s.meter - 100.07) < 0.05; })()"
+      },
+      {
+       "name": "Memilih ruas terdekat",
+       "check": "snap([107.5995, -6.905], RUAS).id === 2"
+      },
+      {
+       "name": "Titik di luar ujung dijepit ke ujung ruas",
+       "check": "(() => { const s = snap([107.62, -6.9005], [RUAS[0]]); return s.pecahan === 1 && Math.abs(s.titik[0] - 107.61) < 1e-8; })()"
+      },
+      {
+       "name": "Titik tepat di ruas berjarak nol",
+       "check": "snap([107.60, -6.905], RUAS).meter < 1e-6"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "osrm-valhalla-graphhopper",
+   "title": "Mesin Routing: OSRM, Valhalla, GraphHopper, dan Polyline",
+   "est_minutes": 45,
+   "slide_from": 28,
+   "slide_to": 31,
+   "body": "## Tujuan\n\n- Membandingkan OSRM, Valhalla, dan GraphHopper: lisensi, kemampuan, dan kapan memilih masing-masing.\n- Menjalankan alur OSRM dari berkas `.osm.pbf` sampai `osrm-routed`.\n- Membaca respons OSRM `route` dan `table`, termasuk waypoint hasil snapping.\n- Mendekode polyline (presisi 5 dan 6) dan membuat parser respons sendiri.\n\n## Kapan memakai mesin siap pakai?\n\npgRouting sangat fleksibel, tetapi kamu yang harus membangun graf, mengurus biaya, dan menjaga performa. **Mesin routing** menyelesaikan semua itu sebagai satu layanan HTTP: kamu beri berkas OSM, mesin membangun grafnya sendiri, dan aplikasi tinggal menanyakan \"rute dari titik A ke B\" lewat URL. Untuk produk nyata yang butuh rute cepat dengan banyak pengguna, ini hampir selalu pilihan awal. Tiga mesin sumber terbuka yang paling populer:\n\n| | OSRM | Valhalla | GraphHopper |\n|---|---|---|---|\n| Bahasa | C++ | C++ | Java |\n| Lisensi | BSD-2-Clause | MIT | Apache-2.0 |\n| Versi saat ditulis | 26.11.0 (Nov 2026) | 3.9.3 (Nov 2026) | 11.1 (Sep 2026) |\n| Kekuatan | Sangat cepat, matriks besar | Costing lentur, isochrone, multimoda | Mudah dipasang, profil kendaraan lentur, isochrone |\n| Keterbatasan | Bobot dinamis terbatas, tanpa isochrone | Konfigurasi lebih banyak | Memori JVM, fitur tertentu di layanan komersial |\n\nSemua lisensi di atas mengizinkan pemakaian di aplikasi komersial. GraphHopper juga menjual layanan terkelola (*GraphHopper Directions API*) dengan kuota dan harga sendiri. Bila kamu memakai API hosting pihak ketiga, baca syarat penggunaan dan batas kuotanya. Server demo publik OSRM juga hanya untuk percobaan, bukan produksi. Dan apa pun mesinnya, data OSM tetap berlisensi ODbL: cantumkan atribusi.\n\n## Alur OSRM\n\nOSRM bekerja dalam dua fase: **praproses** (berat, sekali jalan) dan **layanan** (ringan, selalu hidup). Dengan Docker dari proyek resminya:\n\n```text\ndocker run -t -v \"${PWD}:/data\" ghcr.io/project-osrm/osrm-backend osrm-extract -p /opt/car.lua /data/bandung.osm.pbf\ndocker run -t -v \"${PWD}:/data\" ghcr.io/project-osrm/osrm-backend osrm-partition /data/bandung.osrm\ndocker run -t -v \"${PWD}:/data\" ghcr.io/project-osrm/osrm-backend osrm-customize /data/bandung.osrm\ndocker run -t -i -p 5000:5000 -v \"${PWD}:/data\" ghcr.io/project-osrm/osrm-backend osrm-routed --algorithm mld /data/bandung.osrm\n```\n\n`osrm-extract` membaca PBF dan profil Lua (`car.lua`, `bicycle.lua`, `foot.lua`) yang menentukan jalan mana yang boleh dan kecepatannya. `osrm-partition` dan `osrm-customize` menyiapkan Multi-Level Dijkstra. `osrm-routed` membuka server di port 5000. Ada jalur lain berbasis contraction hierarchies lewat `osrm-contract`. Praproses memakai banyak RAM, jadi untuk laptop kecil pakai potongan kota, bukan seluruh Indonesia.\n\n## Respons route OSRM\n\nPermintaan rute berbentuk:\n\n```text\nGET /route/v1/driving/107.61,-6.90;107.65,-6.93?overview=full&geometries=polyline6\n```\n\nPerhatikan urutan koordinat di URL: **lon,lat** dipisah titik koma. `driving` adalah nama profil yang kamu pakai saat praproses. Parameter yang paling sering dipakai: `overview` (`full`, `simplified`, `false`), `geometries` (`polyline`, `polyline6`, `geojson`), `steps`, `alternatives`, dan `annotations`.\n\nRespons berisi:\n\n```json\n{\n  \"code\": \"Ok\",\n  \"routes\": [\n    { \"distance\": 6120.3, \"duration\": 812.5, \"geometry\": \"~pcdL_gkflE...\", \"legs\": [] }\n  ],\n  \"waypoints\": [\n    { \"name\": \"Jalan Cihampelas\", \"location\": [107.6099, -6.9002], \"distance\": 3.2, \"hint\": \"...\" },\n    { \"name\": \"Jalan Buah Batu\",  \"location\": [107.6501, -6.9298], \"distance\": 5.1, \"hint\": \"...\" }\n  ]\n}\n```\n\n- `code`: `Ok` bila berhasil, `NoRoute` bila tidak ada jalur. Cek ini lebih dulu.\n- `routes`: diurutkan dari yang paling direkomendasikan. `distance` dalam **meter**, `duration` dalam **detik**.\n- `geometry`: format ditentukan `geometries`. Bila `geojson`, isinya objek LineString; bila `polyline6`, string terenkode.\n- `waypoints[].location`: koordinat `[lon, lat]` **setelah snapping** ke jalan, dan `distance` adalah jarak dari koordinat masukanmu ke titik itu. Jika `distance` besar (ratusan meter), koordinat masukan jauh dari jalan.\n\n## Polyline: geometri dalam satu string\n\nPolyline mengompresi deretan koordinat menjadi teks pendek. Algoritma *Encoded Polyline* dari Google, yang dipakai OSRM, bekerja per angka:\n\n1. Kalikan nilai dengan `10^presisi` (presisi 5 untuk `polyline`, 6 untuk `polyline6`) lalu bulatkan.\n2. Ambil **selisih** dari titik sebelumnya (titik pertama dari 0).\n3. Geser biner satu bit ke kiri; jika angka asli negatif, balik semua bit.\n4. Pecah menjadi kelompok 5 bit dari kanan, balik urutannya.\n5. Beri bit `0x20` pada semua kelompok kecuali yang terakhir, tambahkan 63, ubah ke karakter ASCII.\n\nUrutannya **lintang dulu, lalu bujur**, kebalikan URL. Contoh dari dokumentasi Google: titik (38.5, -120.2), (40.7, -120.95), (43.252, -126.453) pada presisi 5 menghasilkan ``_p~iF~ps|U_ulLnnqC_mqNvxq`@``. Mendekode adalah kebalikannya: baca karakter, kurangi 63, kumpulkan 5 bit selama bit `0x20` menyala, geser kanan satu bit dan balik bila bit terendah 1, lalu jumlahkan ke nilai sebelumnya. Presisi 6 memberi ketelitian sekitar 10 sentimeter, presisi 5 sekitar satu meter. Memilih presisi yang salah saat mendekode membuat rute melenceng 10 kali: ingat `geometries=polyline6` berarti dekode dengan 6.\n\n## Layanan table: matriks langsung dari mesin\n\n```text\nGET /table/v1/driving/107.61,-6.90;107.65,-6.93;107.58,-6.88?annotations=duration,distance\n```\n\nRespons berisi `durations` (detik) dan, bila diminta, `distances` (meter), keduanya larik dua dimensi: `durations[i][j]` adalah waktu dari titik ke-`i` ke titik ke-`j`. Nilainya `null` bila tidak ada rute. Parameter `sources` dan `destinations` memilih indeks tertentu saja. Perlu diingat, `distances` adalah jarak rute **tercepat**, bukan rute terpendek. Layanan ini inti dari masalah pengiriman di bab delapan.\n\nLayanan OSRM lain: `nearest` (snapping saja), `match` (mencocokkan jejak GPS ke jalan), `trip` (TSP aproksimasi), dan `tile`.\n\n## Valhalla dan GraphHopper sekilas\n\n**Valhalla** memakai permintaan JSON lewat POST, dengan koordinat sebagai objek `lat` dan `lon`, dan *costing* yang dipilih per permintaan:\n\n```json\n{ \"locations\": [ {\"lat\": -6.90, \"lon\": 107.61}, {\"lat\": -6.93, \"lon\": 107.65} ],\n  \"costing\": \"auto\" }\n```\n\nValhalla juga punya endpoint `/isochrone` untuk area layanan. **GraphHopper** memakai `GET /route?point=-6.90,107.61&point=-6.93,107.65&profile=car` dengan `point` berbentuk **lat,lon**, serta `/isochrone`. Tiga mesin, tiga urutan koordinat berbeda: URL OSRM lon,lat; GraphHopper lat,lon; JSON Valhalla bernama eksplisit. Sumber bug nomor satu saat berpindah mesin adalah urutan ini.\n\nKapan memilih? OSRM bila kecepatan dan matriks besar dominan dan bobotnya stabil. Valhalla bila butuh costing berbeda per permintaan dan isochrone. GraphHopper bila kamu nyaman dengan Java dan ingin profil kendaraan kustom lewat konfigurasi. Untuk kelas ini, kamu cukup paham pola umumnya.\n\n## Rangkuman\n\n- Mesin routing membaca `.osm.pbf` dan menjadi layanan HTTP: OSRM (BSD-2-Clause), Valhalla (MIT), GraphHopper (Apache-2.0).\n- Alur OSRM: `osrm-extract`, `osrm-partition`, `osrm-customize`, `osrm-routed --algorithm mld`.\n- URL OSRM memakai lon,lat; respons route memuat `code`, `routes[].distance` (meter), `duration` (detik), `geometry`, dan `waypoints` hasil snapping.\n- Polyline mengenkode selisih lat lalu lon dengan kelipatan 5 bit; presisi 6 untuk `polyline6`.\n- `table` mengembalikan matriks `durations` dan `distances`; sel `null` berarti tak ada rute.\n- Urutan koordinat berbeda antar mesin; cek dokumentasi tiap kali.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Urutan koordinat pada URL layanan OSRM adalah",
+     "code": "",
+     "options": [
+      "lat,lon",
+      "lon,lat",
+      "y,x dalam meter",
+      "tergantung profil"
+     ],
+     "answer": 1,
+     "explanation": "OSRM memakai {longitude},{latitude}, bujur dulu seperti GeoJSON."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Pada respons OSRM, routes[0].duration bersatuan menit dan routes[0].distance bersatuan kilometer.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "duration dalam detik dan distance dalam meter."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa arti nilai null pada durations[i][j] di respons layanan table?",
+     "code": "",
+     "options": [
+      "Waktu tempuhnya nol detik karena titiknya berimpit",
+      "Titik i dan titik j adalah titik yang sama",
+      "Tidak ada rute dari titik i ke titik j",
+      "Permintaan melebihi kuota server publik"
+     ],
+     "answer": 2,
+     "explanation": "Sel null menandakan tidak ada rute di antara pasangan itu."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Pada permintaan ini, geometri hasil harus didekode dengan presisi",
+     "code": "GET /route/v1/driving/107.61,-6.90;107.65,-6.93\n  ?overview=full&geometries=polyline6",
+     "options": [
+      "5 karena itu bawaan semua layanan",
+      "6",
+      "7 karena permintaan memakai overview=full",
+      "3 karena koordinat ditulis dengan tiga desimal"
+     ],
+     "answer": 1,
+     "explanation": "polyline6 memakai kelipatan 10^6, jadi dekode dengan presisi 6."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mesin routing di bawah ini yang berlisensi MIT adalah",
+     "code": "",
+     "options": [
+      "OSRM",
+      "GraphHopper",
+      "pgRouting",
+      "Valhalla"
+     ],
+     "answer": 3,
+     "explanation": "OSRM BSD-2-Clause, GraphHopper Apache-2.0, pgRouting GPL-2.0-or-later, Valhalla MIT."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Dekode polyline dan parser respons OSRM",
+     "prompt": "Tulis dua fungsi.\n\n- `dekodePolyline(teks, presisi = 6)`: dekode Encoded Polyline menjadi array `[lat, lon]`. Algoritma: untuk tiap angka baca karakter, kurangi 63, kumpulkan 5 bit selama bit `0x20` menyala, lalu bila bit terendah 1 balik (`~(r >> 1)`) selain itu `r >> 1`; jumlahkan ke nilai sebelumnya (lat dulu, lon kemudian); bagi dengan `10 ** presisi`.\n- `parseRute(resp)`: bila `resp.code !== 'Ok'` kembalikan `{ ok: false, kode }`. Selain itu kembalikan `{ ok: true, km, menit, koordinat, snap }`: `km` dari `distance` dibulatkan satu desimal (`Math.round(d / 100) / 10`), `menit` dari `duration` dengan `Math.round`, `koordinat` hasil dekode `routes[0].geometry` (presisi 6) dalam urutan **`[lon, lat]`**, dan `snap` daftar `location` tiap waypoint.\n\n`RESP` dan `GAGAL` contoh respons sudah ada di setup.",
+     "starter": {
+      "code": "function dekodePolyline(teks, presisi = 6) {\n  return [];\n}\n\nfunction parseRute(resp) {\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function dekodePolyline(teks, presisi = 6) {\n  const f = 10 ** presisi;\n  let i = 0, lat = 0, lon = 0;\n  const hasil = [];\n  const baca = () => {\n    let r = 0, geser = 0, b;\n    do {\n      b = teks.charCodeAt(i++) - 63;\n      r |= (b & 0x1f) << geser;\n      geser += 5;\n    } while (b >= 0x20);\n    return r & 1 ? ~(r >> 1) : r >> 1;\n  };\n  while (i < teks.length) {\n    lat += baca();\n    lon += baca();\n    hasil.push([lat / f, lon / f]);\n  }\n  return hasil;\n}\n\nfunction parseRute(resp) {\n  if (resp.code !== 'Ok') return { ok: false, kode: resp.code };\n  const r = resp.routes[0];\n  return {\n    ok: true,\n    km: Math.round(r.distance / 100) / 10,\n    menit: Math.round(r.duration / 60),\n    koordinat: dekodePolyline(r.geometry, 6).map(([lat, lon]) => [lon, lat]),\n    snap: resp.waypoints.map((w) => w.location),\n  };\n}\n"
+     },
+     "setup": "function enkode(titik, p) {\n  const f = 10 ** p;\n  let la = 0, lo = 0, s = '';\n  const e = (v) => {\n    v = v < 0 ? ~(v << 1) : v << 1;\n    while (v >= 0x20) { s += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; }\n    s += String.fromCharCode(v + 63);\n  };\n  for (const [a, b] of titik) {\n    const x = Math.round(a * f), y = Math.round(b * f);\n    e(x - la); e(y - lo); la = x; lo = y;\n  }\n  return s;\n}\nconst TITIK = [[-6.9, 107.6], [-6.9005, 107.601], [-6.9011, 107.6023], [-6.91, 107.62]];\nconst RESP = {\n  code: 'Ok',\n  routes: [{ distance: 6120.3, duration: 812.5, geometry: enkode(TITIK, 6) }],\n  waypoints: [\n    { name: 'Jalan A', location: [107.6, -6.9], distance: 3.2 },\n    { name: 'Jalan B', location: [107.62, -6.91], distance: 5.1 },\n  ],\n};\nconst GAGAL = { code: 'NoRoute', routes: [], waypoints: [] };",
+     "tests": [
+      {
+       "name": "Contoh Google presisi 5",
+       "check": "JSON.stringify(dekodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@', 5)) === '[[38.5,-120.2],[40.7,-120.95],[43.252,-126.453]]'"
+      },
+      {
+       "name": "Dekode polyline6 (presisi bawaan 6)",
+       "check": "JSON.stringify(dekodePolyline(enkode(TITIK, 6), 6)) === JSON.stringify(TITIK) && JSON.stringify(dekodePolyline(enkode(TITIK, 6))) === JSON.stringify(TITIK)"
+      },
+      {
+       "name": "Koordinat berurutan lon, lat",
+       "check": "JSON.stringify(parseRute(RESP).koordinat[0]) === '[107.6,-6.9]'"
+      },
+      {
+       "name": "Jarak km dan waktu menit",
+       "check": "parseRute(RESP).km === 6.1 && parseRute(RESP).menit === 14"
+      },
+      {
+       "name": "Titik snap diambil dari waypoints",
+       "check": "JSON.stringify(parseRute(RESP).snap) === '[[107.6,-6.9],[107.62,-6.91]]'"
+      },
+      {
+       "name": "NoRoute menjadi galat terstruktur",
+       "check": "JSON.stringify(parseRute(GAGAL)) === '{\"ok\":false,\"kode\":\"NoRoute\"}'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "matriks-dan-masalah-pengiriman",
+   "title": "Matriks Jarak, TSP, dan Masalah Pengiriman",
+   "est_minutes": 45,
+   "slide_from": 32,
+   "slide_to": 34,
+   "body": "## Tujuan\n\n- Membangun matriks jarak dan waktu dengan `pgr_dijkstraCostMatrix` atau layanan `table` OSRM.\n- Menjelaskan TSP dan VRP serta kenapa keduanya sulit.\n- Menulis heuristik nearest neighbour dan perbaikan 2-opt.\n- Mengenali kapan harus memakai solver siap pakai.\n\n## Dari satu rute ke banyak rute\n\nSampai sekarang pertanyaannya: \"bagaimana pergi dari A ke B?\" Pertanyaan sehari-hari yang lebih menantang: seorang kurir membawa delapan paket ke delapan alamat berbeda, **urutan mana** yang membuat perjalanannya paling singkat? Itu bukan lagi satu pencarian rute, tetapi masalah **kombinatorial**. Kuncinya adalah memisahkan dua tahap:\n\n1. **Hitung matriks biaya** antar semua pasangan titik memakai routing sungguhan (jalan, satu arah, kecepatan).\n2. **Susun urutan kunjungan** dengan algoritma yang hanya melihat matriks itu, tanpa peduli peta.\n\nPemisahan ini kuat: algoritma urutan bekerja sama untuk titik di Bandung maupun gudang di Surabaya, selama matriksnya benar.\n\n## Matriks jarak dan waktu\n\nDi pgRouting, `pgr_dijkstraCostMatrix` menghitung biaya terpendek antar semua pasangan simpul dalam satu larik:\n\n```sql\nSELECT * FROM pgr_dijkstraCostMatrix(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  ARRAY[1042, 2210, 3377, 4018], directed => true);\n```\n\nKeluarannya `start_vid`, `end_vid`, dan `agg_cost`: sebuah daftar, bukan larik dua dimensi, sehingga mudah di-`pivot` di aplikasi. Titik-titiknya harus sudah berupa simpul jaringan, jadi lakukan snapping lebih dulu. Dengan OSRM, layanan `table` melakukan hal yang sama lewat satu permintaan HTTP dan hasilnya langsung `durations[i][j]`.\n\nDua sifat matriks yang perlu kamu waspadai:\n\n- **Tidak simetris.** Karena jalan satu arah dan kemacetan berbeda tiap arah, `M[i][j]` tidak harus sama dengan `M[j][i]`. Banyak teori TSP mengasumsikan simetri. `pgr_TSP`, misalnya, ditulis untuk graf tak berarah dan jaminan kualitasnya hanya berlaku di sana. Untuk data jalan nyata, uji hasilnya.\n- **Ukuran N kuadrat.** 100 titik berarti 10.000 sel dan 100 pencarian Dijkstra (satu per asal). 1.000 titik berarti satu juta sel. Mesin seperti OSRM mengerjakannya dalam hitungan detik, tetapi memori dan batas ukuran permintaan jadi pertimbangan.\n\n## TSP: pedagang keliling\n\n**Traveling Salesman Problem (TSP)**: diberi N titik dan matriks biaya, cari urutan kunjungan yang mengunjungi tiap titik tepat sekali dan kembali ke awal dengan total biaya minimum. Hanya 10 titik sudah punya 9! = 362.880 urutan; 20 titik punya sekitar 1,2 x 10^17 urutan. TSP adalah masalah **NP-hard**: tidak ada algoritma yang diketahui menyelesaikan semua kasus dalam waktu polinomial. Untuk titik di bawah sekitar 12, brute force masih bisa. Di atasnya, kita memakai **heuristik**: cara cepat yang menghasilkan jawaban bagus tetapi tidak dijamin optimal.\n\n### Nearest neighbour\n\nHeuristik paling sederhana: mulai dari depot, lalu berulang kali pergi ke titik **terdekat yang belum dikunjungi**.\n\n```js\nconst rute = [0];\nconst sisa = new Set([1, 2, 3, 4, 5]);\nwhile (sisa.size) {\n  const a = rute.at(-1);\n  let terbaik = null;\n  for (const b of sisa) if (terbaik === null || M[a][b] < M[a][terbaik]) terbaik = b;\n  sisa.delete(terbaik);\n  rute.push(terbaik);\n}\n```\n\nKompleksitasnya O(N kuadrat) dan hasilnya rata-rata sekitar 25 persen lebih panjang dari optimal pada contoh-contoh klasik. Kelemahannya khas: di awal ia rakus memilih yang dekat, dan di akhir tersisa titik-titik yang tersebar sehingga harus melompat jauh. Jalur yang dihasilkan sering saling **berpotongan**, tanda jelas bahwa ada perbaikan yang mudah.\n\n## 2-opt: menghilangkan persilangan\n\nPerbaikan **2-opt** mengambil dua tepi rute, memutus keduanya, lalu menyambungnya kembali dengan membalik potongan di tengah. Jika total biaya turun, perubahan diterima. Secara kode: untuk setiap pasangan posisi `i < j` pada rute, bentuk kandidat `rute[0..i-1] + balik(rute[i..j]) + rute[j+1..]` dan terima bila lebih pendek.\n\n```js\nlet membaik = true;\nwhile (membaik) {\n  membaik = false;\n  for (let i = 1; i < rute.length - 1; i++)\n    for (let j = i + 1; j < rute.length; j++) {\n      const kandidat = [...rute.slice(0, i), ...rute.slice(i, j + 1).reverse(), ...rute.slice(j + 1)];\n      if (panjang(M, kandidat) < panjang(M, rute) - 1e-9) { rute = kandidat; membaik = true; }\n    }\n}\n```\n\nUlangi sampai tidak ada penukaran yang membaik; hasilnya **optimum lokal**. Kamu mulai loop dari `i = 1` supaya depot di posisi 0 tidak bergeser. Untuk matriks simetris kamu bisa menghitung selisih hanya dari empat tepi yang berubah (O(1) per kandidat), tetapi pada matriks tidak simetris pembalikan potongan mengubah arah tepi di dalamnya, jadi hitung ulang total (seperti kode di atas) atau gunakan varian khusus. Pada contoh di latihan, nearest neighbour memberi total 45,03 sedangkan 2-opt menurunkannya menjadi 38,81, sementara optimum eksak 36,04. Perhatikan bahwa 2-opt tidak menjamin optimum global, hanya jauh lebih baik daripada awalnya.\n\n## VRP: lebih dari satu kendaraan\n\nDi dunia nyata jarang hanya satu kurir. **Vehicle Routing Problem (VRP)** menambahkan beberapa kendaraan, **kapasitas** muatan, **jendela waktu** (paket harus tiba antara pukul 9 dan 11), shift pengemudi, dan banyak lagi. Setiap batasan membuat masalah jauh lebih sulit dan heuristik sederhana cepat kewalahan. Pola praktisnya:\n\n- Selalu mulai dari **matriks waktu nyata** dari mesin routing, bukan jarak lurus.\n- Untuk skala kecil (beberapa kendaraan, puluhan titik), heuristik seperti nearest neighbour ditambah 2-opt per kendaraan sudah memberi hasil yang layak.\n- Untuk produksi, pakai **solver**: Google OR-Tools, VROOM (solver VRP sumber terbuka yang terintegrasi dengan OSRM, Valhalla, dan GraphHopper), atau jsprit di ekosistem Java. Kamu menulis pemodelan masalah, solver mengurus pencarian.\n\nOSRM sendiri menyediakan layanan `trip` yang menyelesaikan TSP secara aproksimasi: brute force untuk kurang dari 10 titik dan farthest-insertion untuk 10 titik atau lebih. Tersedia opsi seperti `roundtrip`, `source=first`, dan `destination=last`. Di pgRouting, `pgr_TSP(matrix_sql, start_id, end_id)` menerima matriks `start_vid, end_vid, agg_cost` dan mengembalikan urutan kunjungan dengan `seq`, `node`, `cost`, `agg_cost`. Hasilnya aproksimasi, dan dokumentasinya mengingatkan bahwa hasil dapat berubah menurut urutan masukan.\n\n## Menyajikan hasil ke pengguna\n\nRute urutan kunjungan belum selesai. Pengguna butuh peta, jadi setelah urutan diketahui, kamu memanggil routing untuk setiap pasangan berurutan (A ke B, B ke C, ...) dan menggabungkan geometrinya. Sertakan juga ETA kumulatif per perhentian dari matriks, serta total jarak. Jangan lupa bahwa matriks dihitung sekali, sedangkan kondisi jalan berubah: sediakan tombol hitung ulang.\n\n## Rangkuman\n\n- Pisahkan dua tahap: matriks biaya dari routing nyata, lalu urutan kunjungan dari algoritma.\n- Matriks jalan sering tidak simetris; ukurannya tumbuh N kuadrat.\n- TSP bersifat NP-hard; di atas sekitar 12 titik pakai heuristik.\n- Nearest neighbour cepat tetapi rata-rata sekitar 25 persen di atas optimal; 2-opt membalik potongan rute untuk menghapus persilangan.\n- VRP menambah kendaraan, kapasitas, dan jendela waktu; produksi memakai OR-Tools, VROOM, atau jsprit.\n- `pgr_dijkstraCostMatrix` dan `table` OSRM menyuplai matriks; `pgr_TSP` dan `trip` OSRM memberi aproksimasi bawaan.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa matriks waktu antar titik dari data jalan nyata sering tidak simetris?",
+     "code": "",
+     "options": [
+      "Jalan satu arah dan kondisi lalu lintas berbeda tiap arah",
+      "Karena Dijkstra tidak adil",
+      "Karena koordinat memakai dua sistem",
+      "Karena jarak haversine tidak simetris"
+     ],
+     "answer": 0,
+     "explanation": "Jalan satu arah membuat A ke B berbeda dengan B ke A."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Heuristik nearest neighbour menjamin urutan kunjungan yang optimal.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Ia hanya heuristik rakus. Hasilnya cepat tetapi bisa jauh dari optimal."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Operasi inti algoritma 2-opt adalah",
+     "code": "",
+     "options": [
+      "Menukar dua titik yang berdekatan pada rute",
+      "Membalik potongan rute di antara dua posisi bila total biaya turun",
+      "Menghapus titik terjauh dari rute",
+      "Mengurutkan titik berdasarkan jarak ke depot"
+     ],
+     "answer": 1,
+     "explanation": "2-opt memutus dua tepi lalu menyambung ulang dengan membalik potongan di tengah."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Mengapa loop luar 2-opt dimulai dari i = 1, bukan 0?",
+     "code": "for (let i = 1; i < rute.length - 1; i++)\n  for (let j = i + 1; j < rute.length; j++) {\n    // balik rute[i..j]\n  }",
+     "options": [
+      "Supaya loop berjalan lebih lambat",
+      "Karena indeks 0 tidak ada di array",
+      "Agar depot di posisi 0 tidak ikut berpindah",
+      "Agar rute tidak berisi duplikat"
+     ],
+     "answer": 2,
+     "explanation": "Posisi 0 adalah depot awal rute dan harus tetap di tempatnya."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Solver yang cocok untuk VRP dengan kapasitas dan jendela waktu di produksi adalah",
+     "code": "",
+     "options": [
+      "pgr_KSP untuk mencari beberapa rute alternatif",
+      "Dijkstra polos untuk satu rute dari asal ke tujuan",
+      "ST_ConcaveHull untuk membentuk poligon layanan",
+      "VROOM atau OR-Tools"
+     ],
+     "answer": 3,
+     "explanation": "VROOM, OR-Tools, dan jsprit adalah solver VRP. Dijkstra hanya satu rute."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Nearest neighbour dan 2-opt",
+     "prompt": "Rute adalah array indeks titik yang diawali depot dan kembali ke depot secara implisit. Matriks `M[i][j]` (bisa tidak simetris) sudah tersedia di setup.\n\n- `panjang(M, rute)`: total biaya tur tertutup, termasuk kembali ke `rute[0]`, memakai arah `M[a][b]`.\n- `nearestNeighbour(M, mulai = 0)`: mulai dari `mulai`, selalu ke titik belum dikunjungi dengan `M[a][b]` terkecil (seri: indeks terkecil, karena `Set` menjaga urutan sisip dan perbandingan memakai `<`).\n- `duaOpt(M, rute)`: perbaiki rute dengan membalik `rute[i..j]` (`1 <= i < j`) selama ada kandidat yang lebih pendek (selisih lebih dari `1e-9`). Jangan ubah `rute[0]`, jangan ubah array masukan. Hitung ulang total tiap kandidat agar benar untuk matriks tidak simetris.",
+     "starter": {
+      "code": "function panjang(M, rute) {\n  return 0;\n}\n\nfunction nearestNeighbour(M, mulai = 0) {\n  return [mulai];\n}\n\nfunction duaOpt(M, rute) {\n  return rute;\n}\n"
+     },
+     "solution": {
+      "code": "function panjang(M, rute) {\n  let total = 0;\n  for (let i = 0; i < rute.length; i++) total += M[rute[i]][rute[(i + 1) % rute.length]];\n  return total;\n}\n\nfunction nearestNeighbour(M, mulai = 0) {\n  const sisa = new Set(M.map((_, i) => i));\n  sisa.delete(mulai);\n  const rute = [mulai];\n  while (sisa.size) {\n    const a = rute[rute.length - 1];\n    let terbaik = null;\n    for (const b of sisa) if (terbaik === null || M[a][b] < M[a][terbaik]) terbaik = b;\n    sisa.delete(terbaik);\n    rute.push(terbaik);\n  }\n  return rute;\n}\n\nfunction duaOpt(M, rute) {\n  let r = rute.slice();\n  let membaik = true;\n  while (membaik) {\n    membaik = false;\n    for (let i = 1; i < r.length - 1; i++) {\n      for (let j = i + 1; j < r.length; j++) {\n        const kandidat = [...r.slice(0, i), ...r.slice(i, j + 1).reverse(), ...r.slice(j + 1)];\n        if (panjang(M, kandidat) < panjang(M, r) - 1e-9) { r = kandidat; membaik = true; }\n      }\n    }\n  }\n  return r;\n}\n"
+     },
+     "setup": "const P = [[0, 0], [8, 1], [2, 7], [9, 8], [5, 4], [1, 3], [7, 5], [3, 9], [6, 0], [9, 3]];\nconst M = P.map((a) => P.map((b) => Math.hypot(a[0] - b[0], a[1] - b[1])));\nconst OPTIMAL = 36.0411;\nconst ASIM = [[0, 1, 9], [9, 0, 1], [1, 9, 0]];",
+     "tests": [
+      {
+       "name": "Panjang tur tertutup memakai arah tepi",
+       "check": "panjang(ASIM, [0, 1, 2]) === 3 && panjang(ASIM, [0, 2, 1]) === 27"
+      },
+      {
+       "name": "Nearest neighbour memuat semua titik tepat sekali",
+       "check": "(() => { const r = nearestNeighbour(M); return r[0] === 0 && r.length === 10 && new Set(r).size === 10; })()"
+      },
+      {
+       "name": "Urutan nearest neighbour",
+       "check": "nearestNeighbour(M).join() === '0,5,2,7,4,6,9,1,8,3'"
+      },
+      {
+       "name": "Panjang hasil nearest neighbour",
+       "check": "Math.abs(panjang(M, nearestNeighbour(M)) - 45.0288) < 0.001"
+      },
+      {
+       "name": "2-opt memperpendek rute",
+       "check": "panjang(M, duaOpt(M, nearestNeighbour(M))) < panjang(M, nearestNeighbour(M)) - 5"
+      },
+      {
+       "name": "2-opt dekat optimum, valid, dan masukan tidak diubah",
+       "check": "(() => { const r = duaOpt(M, nearestNeighbour(M)); return r[0] === 0 && new Set(r).size === 10 && panjang(M, r) <= OPTIMAL * 1.15; })() && (() => { const a = nearestNeighbour(M); const b = a.join(); duaOpt(M, a); return a.join() === b; })()"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "isochrone-dan-aksesibilitas",
+   "title": "Isochrone, Area Layanan, dan Aksesibilitas",
+   "est_minutes": 40,
+   "slide_from": 35,
+   "slide_to": 37,
+   "body": "## Tujuan\n\n- Menjelaskan isochrone dan service area serta bedanya dengan radius garis lurus.\n- Memakai `pgr_drivingDistance` dan membentuk poligon area layanan dengan PostGIS.\n- Menghitung cakupan layanan puskesmas dan menemukan kantong yang belum terlayani.\n- Memahami ukuran aksesibilitas, kedekatan (closeness), dan betweenness.\n\n## Isochrone: seberapa jauh bisa sampai?\n\nSampai di sini kamu menjawab \"rute dari A ke B\". Sekarang pertanyaannya dibalik: **dari A, semua tempat mana yang bisa dicapai dalam 10 menit?** Garis batas daerah itu disebut **isochrone** (kontur waktu tempuh yang sama); bila batasnya jarak, sebutannya *isodistance*. Dalam konteks layanan publik, daerah yang dikelilingi garis itu adalah **service area** (area layanan).\n\nBedakan dengan lingkaran radius. Lingkaran 2 km di sekitar puskesmas mengandaikan jalan lurus ke segala arah. Kenyataannya, sungai tanpa jembatan, rel kereta, jalan satu arah, dan jalan buntu membuat daerah yang benar-benar terjangkau berbentuk bintang bergerigi. Untuk keputusan seperti \"di mana puskesmas baru harus dibangun?\", selisih antara lingkaran dan isochrone bisa mengubah kesimpulan.\n\nAlgoritmanya sudah kamu punya: itu **Dijkstra dari satu asal tanpa tujuan tertentu**, yang berhenti begitu biaya melewati batas. Semua simpul yang dikeluarkan dari heap dengan biaya sampai batas adalah simpul terjangkau. A* tidak cocok di sini karena tidak ada satu tujuan yang bisa dituju.\n\n## pgr_drivingDistance\n\npgRouting menyediakan bentuk siap pakai:\n\n```sql\nSELECT node, agg_cost\nFROM pgr_drivingDistance(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  1042, 600);\n```\n\nArgumennya: Edges SQL, simpul asal, dan `distance` (batas atas biaya, dalam satuan `cost`; jika `cost` dalam detik maka 600 berarti 10 menit). Hasilnya `seq`, `depth`, `start_vid`, `pred`, `node`, `edge`, `cost`, `agg_cost`: satu baris per simpul terjangkau dengan simpul pendahulu (`pred`) dan total biaya (`agg_cost`). Parameter opsional `directed` bawaan `true`.\n\nUntuk beberapa titik asal sekaligus (misalnya semua puskesmas), berikan larik simpul asal:\n\n```sql\nSELECT * FROM pgr_drivingDistance(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  ARRAY[1042, 2210, 3377], 600, equicost => true);\n```\n\nDengan `equicost => true` (bawaan), setiap simpul hanya muncul sekali, untuk asal yang paling dekat (seri dipecah acak). Dengan `false`, hasilnya seperti memanggil fungsi untuk tiap asal secara terpisah. Jadi `equicost => true` cocok untuk \"daerah mana yang terlayani oleh salah satu puskesmas\", sedangkan `false` cocok bila kamu perlu hasil per puskesmas.\n\n## Dari simpul ke poligon\n\nHasil `pgr_drivingDistance` hanya titik (simpul). Untuk digambar di peta kamu perlu poligon. Dulu pgRouting punya `pgr_alphaShape`, tetapi fungsi itu **dihapus di versi 4.0**. Dua cara yang tersisa dan lebih mudah diatur:\n\n**Cara 1: cangkang cekung (concave hull) dari simpul terjangkau.**\n\n```sql\nWITH area AS (\n  SELECT DISTINCT node FROM pgr_drivingDistance(\n    'SELECT id, source, target, cost, reverse_cost FROM edges',\n    ARRAY[1042, 2210], 600, equicost => true)\n)\nSELECT ST_AsGeoJSON(ST_ConcaveHull(ST_Collect(v.geom), 0.3))\nFROM area a JOIN simpul v ON v.id = a.node;\n```\n\n`ST_ConcaveHull(geom, param_pctconvex)` bernilai 1 menghasilkan cangkang cembung biasa dan makin kecil makin menempel ke titik. Cepat, tetapi bisa menutupi daerah tanpa jalan, misalnya danau di tengah area.\n\n**Cara 2: buffer ruas yang terjangkau.** Ambil ruas yang kedua ujungnya terjangkau, lalu buffer sekitar 100 meter:\n\n```sql\nSELECT ST_AsGeoJSON(ST_Union(ST_Buffer(e.geom::geography, 100)::geometry))\nFROM edges e\nWHERE e.source IN (SELECT node FROM area) AND e.target IN (SELECT node FROM area);\n```\n\nCara ini lebih setia pada jaringan. Satu catatan ketelitian: kedua cara bekerja pada simpul utuh, sehingga ruas yang baru separuh terjangkau (sisa waktu habis di tengah ruas) tidak masuk. Pada ruas panjang, area terlihat lebih kecil dari seharusnya. Mesin isochrone seperti Valhalla menghitung sampai ke tengah ruas.\n\n## Isochrone dari mesin routing\n\nBila kamu sudah memakai Valhalla atau GraphHopper, isochrone langsung tersedia. Contoh permintaan Valhalla (POST `/isochrone`):\n\n```json\n{ \"locations\": [{ \"lat\": -6.90, \"lon\": 107.61 }],\n  \"costing\": \"auto\",\n  \"contours\": [{ \"time\": 5 }, { \"time\": 10 }],\n  \"polygons\": true }\n```\n\n`contours` memakai menit untuk `time`; dengan `polygons: true`, hasilnya poligon GeoJSON, tanpa itu garis. GraphHopper menyediakan `GET /isochrone?point=-6.90,107.61&time_limit=600&profile=car&buckets=2`, dengan `time_limit` dalam detik dan `buckets` jumlah kontur bersarang. OSRM tidak punya isochrone bawaan.\n\n## Service area puskesmas\n\nStudi kasus: berapa persen warga berada dalam 10 menit dari puskesmas? Langkahnya:\n\n1. Snap setiap puskesmas ke simpul jaringan terdekat.\n2. Jalankan `pgr_drivingDistance` dengan semua puskesmas sebagai asal, batas 600 detik.\n3. Bentuk poligon area layanan seperti di atas.\n4. Bandingkan dengan titik warga atau pusat kelurahan: `ST_Contains(area, titik_warga)`.\n5. Hitung proporsi terlayani, lalu tandai **kantong** yang tidak terlayani untuk prioritas pembangunan.\n\nSatu kewaspadaan: hitung dari sisi **warga ke puskesmas** (arah menuju fasilitas), bukan sebaliknya, bila jalan satu arah penting. Pada graf berarah, waktu dari puskesmas ke rumah dan dari rumah ke puskesmas berbeda. Pasien datang ke puskesmas, jadi arah yang benar adalah ke puskesmas. Caranya: gunakan `directed => true` pada graf yang dibalik (tukar `source` dan `target` serta `cost` dan `reverse_cost`).\n\n## Aksesibilitas dan sentralitas\n\n**Aksesibilitas** mengukur kemudahan mencapai peluang. Ukuran paling sederhana: *cumulative opportunities*, yaitu berapa fasilitas (sekolah, puskesmas, pasar) yang bisa dicapai dari sebuah titik dalam batas waktu tertentu. Dari satu run Dijkstra dengan batas waktu kamu dapat jumlah fasilitas di simpul terjangkau. Variasi lain memberi bobot lebih kecil untuk fasilitas yang makin jauh.\n\nSelain itu ada **sentralitas** (*centrality*) yang menilai peran simpul dalam jaringan:\n\n- **Closeness (kedekatan):** kebalikan dari rata-rata jarak terpendek simpul itu ke semua simpul lain. Simpul dengan closeness tinggi mudah dijangkau dari mana saja, cocok untuk menentukan lokasi posko.\n- **Betweenness:** seberapa sering sebuah simpul (atau ruas) berada di jalur terpendek antar pasangan simpul lain. Betweenness tinggi menandai titik kritis: jembatan, simpang utama. Jika ruas itu tutup, banyak rute terdampak.\n\nMenghitung betweenness eksak memakai algoritma Brandes dengan kompleksitas sekitar O(V x E), berat untuk graf berskala kota. Untuk graf besar, orang memakai **sampling**: pilih sejumlah simpul asal acak, jalankan Dijkstra dari tiap asal, dan hitung berapa kali tiap ruas dilalui. Hasilnya aproksimasi yang cukup untuk melihat pola.\n\n## Rangkuman\n\n- Isochrone adalah batas daerah yang bisa dicapai dalam waktu tertentu; service area menerapkannya untuk layanan.\n- Algoritmanya Dijkstra satu asal dengan batas biaya, bukan A*.\n- `pgr_drivingDistance(edges_sql, asal, distance)` mengembalikan simpul terjangkau; `equicost => true` untuk banyak asal.\n- `pgr_alphaShape` dihapus di 4.0; bentuk poligon dengan `ST_ConcaveHull` atau buffer ruas terjangkau.\n- Valhalla dan GraphHopper menghasilkan isochrone langsung; OSRM tidak.\n- Aksesibilitas menghitung peluang terjangkau; closeness dan betweenness menilai peran simpul dan ruas.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Isochrone adalah",
+     "code": "",
+     "options": [
+      "Rute terpendek antara dua titik yang dipilih pengguna",
+      "Lingkaran dengan radius tetap di sekitar sebuah titik",
+      "Garis batas wilayah yang dapat dicapai dalam waktu tempuh tertentu",
+      "Titik dengan nilai betweenness paling tinggi"
+     ],
+     "answer": 2,
+     "explanation": "Isochrone adalah kontur waktu tempuh yang sama dari suatu asal."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Di pgRouting 4.0 kamu masih bisa memakai pgr_alphaShape untuk membentuk poligon isochrone.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "pgr_alphaShape dihapus pada 4.0. Gunakan ST_ConcaveHull atau buffer ruas."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa arti equicost => true pada pemanggilan ini?",
+     "code": "SELECT * FROM pgr_drivingDistance(\n  'SELECT id, source, target, cost, reverse_cost FROM edges',\n  ARRAY[1042, 2210, 3377], 600, equicost => true);",
+     "options": [
+      "Semua asal diberi biaya yang sama",
+      "Setiap simpul hanya muncul sekali, untuk asal terdekatnya",
+      "Hasil diurutkan menurut biaya",
+      "Graf dianggap tak berarah"
+     ],
+     "answer": 1,
+     "explanation": "equicost true menempatkan simpul hanya di daftar asal yang paling dekat."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Algoritma yang tepat untuk menghitung semua simpul terjangkau dalam 10 menit dari satu titik adalah",
+     "code": "",
+     "options": [
+      "A* dengan heuristik haversine",
+      "BFS",
+      "Dijkstra dengan batas biaya",
+      "Bellman-Ford"
+     ],
+     "answer": 2,
+     "explanation": "Tidak ada satu tujuan, jadi A* tidak berguna. BFS mengabaikan bobot."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Betweenness yang tinggi pada sebuah ruas jalan menunjukkan bahwa",
+     "code": "",
+     "options": [
+      "Ruas itu sangat pendek",
+      "Ruas itu satu arah",
+      "Banyak jalur terpendek melewatinya, sehingga ia titik kritis",
+      "Ruas itu berada di tepi peta"
+     ],
+     "answer": 2,
+     "explanation": "Betweenness menghitung seberapa sering sebuah ruas dilewati jalur terpendek antar pasangan simpul."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "drivingDistance dan area layanan",
+     "prompt": "Graf berarah `G` (`{ simpul: [{ ke, w }] }`, `w` detik) dan `MinHeap` sudah ada di setup.\n\n- `drivingDistance(graf, asal, batas)`: objek `{ simpul: detik }` untuk semua simpul yang terjangkau dengan total biaya paling besar `batas` (batas ikut), termasuk `asal` bernilai 0. Jangan masukkan simpul yang melampaui batas.\n- `areaLayanan(graf, pos, batas)`: array nama simpul, **terurut alfabet** dan tanpa duplikat, yang terjangkau dari salah satu simpul di `pos` dalam `batas` detik.\n- `tidakTerlayani(graf, warga, pos, batas)`: elemen `warga` (nama simpul) yang tidak ada di area layanan, urutan masukan dipertahankan.",
+     "starter": {
+      "code": "function drivingDistance(graf, asal, batas) {\n  return {};\n}\n\nfunction areaLayanan(graf, pos, batas) {\n  return [];\n}\n\nfunction tidakTerlayani(graf, warga, pos, batas) {\n  return [];\n}\n"
+     },
+     "solution": {
+      "code": "function drivingDistance(graf, asal, batas) {\n  const dist = { [asal]: 0 };\n  const selesai = {};\n  const heap = new MinHeap();\n  heap.push([0, asal]);\n  while (heap.size) {\n    const [d, u] = heap.pop();\n    if (selesai[u]) continue;\n    selesai[u] = true;\n    for (const { ke, w } of graf[u] || []) {\n      const nd = d + w;\n      if (nd <= batas && (dist[ke] === undefined || nd < dist[ke])) {\n        dist[ke] = nd;\n        heap.push([nd, ke]);\n      }\n    }\n  }\n  return dist;\n}\n\nfunction areaLayanan(graf, pos, batas) {\n  const semua = new Set();\n  for (const p of pos) for (const n of Object.keys(drivingDistance(graf, p, batas))) semua.add(n);\n  return [...semua].sort();\n}\n\nfunction tidakTerlayani(graf, warga, pos, batas) {\n  const area = new Set(areaLayanan(graf, pos, batas));\n  return warga.filter((w) => !area.has(w));\n}\n"
+     },
+     "setup": "class MinHeap {\n  constructor() { this.a = []; }\n  get size() { return this.a.length; }\n  push(it) { const a = this.a; a.push(it); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }\n  pop() { const a = this.a; const top = a[0]; const last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; }\n}\nconst G = {};\nconst dua = (a, b, w) => { (G[a] = G[a] || []).push({ ke: b, w }); (G[b] = G[b] || []).push({ ke: a, w }); };\ndua('A', 'B', 120); dua('B', 'C', 180); dua('C', 'D', 240); dua('A', 'E', 300);\ndua('E', 'F', 200); dua('B', 'G', 400); dua('D', 'H', 150);\nG.F.push({ ke: 'D', w: 100 });",
+     "tests": [
+      {
+       "name": "Biaya simpul terjangkau dalam 600 detik dari A",
+       "check": "(() => { const r = drivingDistance(G, 'A', 600); return r.A === 0 && r.B === 120 && r.C === 300 && r.E === 300 && r.F === 500 && r.G === 520 && r.D === 540; })()"
+      },
+      {
+       "name": "Simpul di luar batas tidak ada",
+       "check": "(() => { const r = drivingDistance(G, 'A', 600); return !('H' in r) && Object.keys(r).length === 7; })()"
+      },
+      {
+       "name": "Batas ikut dihitung",
+       "check": "'D' in drivingDistance(G, 'A', 540) && !('D' in drivingDistance(G, 'A', 539))"
+      },
+      {
+       "name": "Satu arah: dari D tidak bisa ke F",
+       "check": "JSON.stringify(Object.keys(drivingDistance(G, 'D', 200)).sort()) === '[\"D\",\"H\"]'"
+      },
+      {
+       "name": "Area layanan gabungan dua pos",
+       "check": "areaLayanan(G, ['A', 'H'], 300).join() === 'A,B,C,D,E,H'"
+      },
+      {
+       "name": "Warga yang tidak terlayani",
+       "check": "tidakTerlayani(G, ['B', 'D', 'G', 'F'], ['A'], 400).join() === 'D,G,F'"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "rute-di-peta-dan-bobot-dinamis",
+   "title": "Rute di Peta dan Bobot Dinamis",
+   "est_minutes": 35,
+   "slide_from": 38,
+   "slide_to": 40,
+   "body": "## Tujuan\n\n- Menampilkan rute dan titik asal-tujuan di Leaflet dan MapLibre GL JS tanpa tertukar urutan koordinat.\n- Merancang bobot dinamis: jalan tutup, faktor kemacetan, dan penalti.\n- Mengetahui dampak bobot dinamis pada pgRouting, OSRM, dan contraction hierarchies.\n- Menyusun alur produk rute dari klik peta sampai ETA yang bisa dipercaya.\n\n## Dari hasil rute ke peta\n\nRute baru berguna jika terlihat. Di bab tujuh kamu tahu bahwa OSRM bisa mengembalikan geometri sebagai `geojson` atau `polyline6`. Cara termudah di peta adalah meminta `geometries=geojson`, karena hasilnya langsung objek LineString dengan urutan `[lon, lat]`.\n\n**Leaflet.** `L.geoJSON` sudah paham GeoJSON dan otomatis membalik urutan menjadi lat,lng:\n\n```js\nasync function gambarRute(peta, asal, tujuan) {\n  const url = `/route/v1/driving/${asal.lon},${asal.lat};${tujuan.lon},${tujuan.lat}` +\n              `?overview=full&geometries=geojson`;\n  const data = await fetch(url).then((r) => r.json());\n  if (data.code !== \"Ok\") throw new Error(data.code);\n  const rute = data.routes[0];\n  const garis = L.geoJSON(rute.geometry, { style: { weight: 5 } }).addTo(peta);\n  peta.fitBounds(garis.getBounds());\n  return { km: rute.distance / 1000, menit: Math.round(rute.duration / 60) };\n}\n```\n\nKalau kamu meminta `polyline6` dan mendekodenya sendiri (seperti latihan bab tujuh), hasilnya `[lat, lon]`, yang cocok langsung untuk `L.polyline`. Namun untuk GeoJSON atau MapLibre, urutannya harus dibalik menjadi `[lon, lat]`. Itu satu-satunya sumber bug di bagian ini: konversi yang salah membuat garis rute muncul di Samudra Atlantik.\n\n**MapLibre GL JS** memakai source dan layer:\n\n```js\npeta.addSource(\"rute\", { type: \"geojson\", data: rute.geometry });\npeta.addLayer({\n  id: \"rute-garis\", type: \"line\", source: \"rute\",\n  layout: { \"line-cap\": \"round\", \"line-join\": \"round\" },\n  paint: { \"line-color\": \"#1d9a6c\", \"line-width\": 6 },\n});\n```\n\nUntuk memperbarui rute, panggil `peta.getSource(\"rute\").setData(geometriBaru)` alih-alih menambah layer baru. Tambahkan penanda asal dan tujuan dari `waypoints[].location` (titik hasil snapping, bukan klik mentah), dan tampilkan ringkasan: jarak dalam km (meter dibagi 1000) dan ETA dalam menit (detik dibagi 60, dibulatkan ke atas bila untuk janji kepada pengguna).\n\nHal yang membedakan aplikasi rute yang enak dipakai: klik pertama menetapkan asal, klik kedua tujuan, dan menyeret penanda menghitung ulang rute. Tangani `NoRoute` dengan pesan ramah (\"titik terlalu jauh dari jalan\") dan batasi frekuensi permintaan (*debounce*) saat penanda diseret.\n\n## Bobot yang berubah\n\nSejauh ini bobot adalah angka tetap. Dunia nyata tidak begitu: jalan ditutup untuk perbaikan atau banjir, jam sibuk melambatkan arteri, hujan menurunkan kecepatan. Algoritmanya tidak berubah, hanya bobot yang diperbarui. Tiga jenis perubahan yang umum:\n\n| Kejadian | Cara memodelkan |\n|---|---|\n| Jalan ditutup | Hapus tepi, atau `cost = -1` di pgRouting |\n| Macet / jam sibuk | Kalikan bobot dengan faktor, misalnya 2,5 pada 07.00-09.00 |\n| Penalti | Tambah detik tetap untuk belokan, lampu merah, atau jalan rusak |\n\nPrinsip rancangan yang baik: **jangan menimpa tabel dasar**. Simpan kondisi di tabel terpisah dan gabungkan di Edges SQL. Dengan begitu kondisi bisa kedaluwarsa otomatis dan data dasar tetap utuh.\n\n```sql\nSELECT w.id, w.source, w.target,\n  CASE WHEN k.tutup THEN -1\n       ELSE w.cost * COALESCE(k.faktor, 1) END AS cost,\n  CASE WHEN k.tutup THEN -1\n       ELSE w.reverse_cost * COALESCE(k.faktor, 1) END AS reverse_cost\nFROM edges w\nLEFT JOIN kondisi k ON k.edge_id = w.id AND now() BETWEEN k.mulai AND k.selesai;\n```\n\nPerhatikan trik kecil di `reverse_cost`: nilai `-1` dikalikan faktor tetap negatif, sehingga arah yang memang tertutup tidak tiba-tiba terbuka. Hati-hati dengan faktor yang bisa bernilai 0 atau negatif, dan pastikan tidak ada `cost` yang menjadi `NULL`.\n\nAda dua pertanyaan rancangan. Pertama, **siapa yang menyuplai faktor?** Bisa dari tabel yang diisi petugas (jalan tutup), jadwal per jam hari (profil harian dari data historis), atau data lalu lintas langsung dari sumber pihak ketiga. Kedua, **seberapa sering rute lama dihitung ulang?** Rute ambulans yang sedang berjalan harus dihitung ulang begitu ada penutupan baru di jalurnya. Sedangkan rute wisata bisa dihitung sekali. Jika perubahan mengenai ruas yang ada di rute aktif, hitung ulang; jika tidak, abaikan.\n\n## Dampak pada mesin routing\n\nPerubahan bobot punya biaya berbeda tergantung mesinnya:\n\n- **pgRouting / Dijkstra sendiri:** bobot dibaca dari query setiap kali, jadi perubahan langsung berlaku. Biayanya hanya waktu query.\n- **OSRM dengan contraction hierarchies:** tepi pintas dihitung dari bobot saat praproses, sehingga bobot baru berarti praproses ulang. Dengan algoritma MLD, hanya `osrm-customize` yang perlu diulang. OSRM mendukung pembaruan kecepatan segmen lewat berkas CSV yang diberikan dengan opsi `--segment-speed-file` pada `osrm-customize` (atau `osrm-contract`). Pembaruan tetap bersifat batch, bukan per permintaan.\n- **Valhalla dan GraphHopper:** keduanya memungkinkan mengatur preferensi biaya per permintaan (costing option di Valhalla, *custom model* di GraphHopper), sehingga cocok untuk skenario seperti \"hindari jalan tol\" yang berbeda tiap pengguna.\n\nKesimpulannya sama dengan pelajaran bab empat: kecepatan query dan kelenturan bobot saling menukar. Pilih sesuai kebutuhan: ratusan ribu permintaan per hari dengan bobot stabil cocok untuk OSRM; kondisi yang berubah menit demi menit dan preferensi per pengguna menuntut yang lebih lentur.\n\n## Keterpercayaan ETA\n\nETA adalah janji. Beberapa sumber ketidakakuratan yang perlu kamu jelaskan di aplikasi:\n\n- Kecepatan di graf berasal dari batas `maxspeed` atau tebakan bawaan, bukan kecepatan nyata.\n- Waktu berhenti di lampu merah, belokan, dan parkir tidak tercakup kecuali kamu memberi penalti.\n- Kemacetan tidak terjadwal tidak tampak kecuali ada data langsung.\n\nPraktik yang baik: tampilkan ETA sebagai rentang atau dengan kata \"sekitar\", kalibrasi dengan data nyata (bandingkan ETA hitungan dengan waktu aktual dari uji lapangan), dan simpan faktor koreksi per jam yang bisa disetel, bukan angka ajaib di dalam kode.\n\n## Menuju proyek akhir\n\nDi proyek akhir kamu menyatukan seluruh isi kelas: graf kota fiktif dengan bobot waktu dan jalan satu arah, Dijkstra dengan priority queue, jalan tutup yang memaksa rute berubah, ETA, dan area layanan 10 menit dari tiap pos ambulans. Perhatikan bahwa keputusan rancangan di bab ini, memisahkan graf dasar dari kondisi, akan muncul lagi sebagai fungsi `terapkanKondisi`.\n\n## Rangkuman\n\n- Untuk peta, minta `geometries=geojson` agar langsung `[lon, lat]`; polyline yang didekode `[lat, lon]` harus dibalik untuk GeoJSON dan MapLibre.\n- Leaflet: `L.geoJSON(...)` lalu `fitBounds`; MapLibre: source geojson dan layer line, perbarui dengan `setData`.\n- Tampilkan titik hasil snapping, jarak, dan ETA; tangani `NoRoute` dan batasi frekuensi permintaan.\n- Bobot dinamis: jalan tutup (hapus tepi), macet (faktor), penalti (tambah detik); simpan di tabel kondisi terpisah.\n- CH membeku pada bobot praproses; MLD lebih lentur; pgRouting membaca bobot tiap query.\n- ETA adalah perkiraan: kalibrasi dan komunikasikan ketidakpastiannya.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Urutan koordinat pada geometri GeoJSON yang diminta dari OSRM (geometries=geojson) adalah",
+     "code": "",
+     "options": [
+      "lat, lon",
+      "lon, lat",
+      "x, y dalam meter",
+      "tergantung zoom peta"
+     ],
+     "answer": 1,
+     "explanation": "GeoJSON selalu [lon, lat]. Hasil dekode polyline [lat, lon] harus dibalik."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Untuk menutup jalan sementara, cara yang disarankan adalah menghapus ruas itu dari tabel dasar secara permanen.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Simpan kondisi di tabel terpisah dan gabungkan di Edges SQL agar mudah kedaluwarsa dan data dasar utuh."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Mengapa reverse_cost = -1 tetap tertutup setelah dikalikan faktor?",
+     "code": "w.reverse_cost * COALESCE(k.faktor, 1)",
+     "options": [
+      "Karena PostgreSQL mengabaikan perkalian dengan -1",
+      "Karena COALESCE mengembalikan 0",
+      "Karena -1 dikalikan faktor positif tetap negatif",
+      "Karena pgRouting memakai nilai absolut"
+     ],
+     "answer": 2,
+     "explanation": "Selama faktor positif, hasil kali tetap negatif sehingga arah itu tetap dianggap tidak ada."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mode OSRM yang paling lentur terhadap pembaruan bobot tanpa praproses penuh adalah",
+     "code": "",
+     "options": [
+      "osrm-contract saja tanpa langkah lain",
+      "MLD dengan osrm-customize ulang",
+      "Pemrosesan tanpa osrm-extract sama sekali",
+      "osrm-routed yang dijalankan tanpa berkas data"
+     ],
+     "answer": 1,
+     "explanation": "Pada MLD hanya langkah customize yang diulang saat bobot berubah."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara yang paling tepat menggambarkan ETA kepada pengguna adalah",
+     "code": "",
+     "options": [
+      "Sebagai angka pasti hingga detik",
+      "Sebagai perkiraan, dikalibrasi dengan data nyata",
+      "Tanpa menyebut asumsi kecepatan",
+      "Sama dengan jarak dibagi 50 km/j"
+     ],
+     "answer": 1,
+     "explanation": "ETA bergantung pada asumsi kecepatan dan kondisi. Kalibrasi dan komunikasikan ketidakpastian."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Bobot dinamis: jalan tutup dan macet",
+     "prompt": "`GRAF` (waktu dalam detik) dan `dijkstra(graf, asal, tujuan)` (mengembalikan `{ biaya, rute }` atau `null`) sudah tersedia.\n\n- `terapkanKondisi(graf, kondisi)`: kembalikan graf **baru** (jangan ubah masukan). `kondisi` berkunci `\"dari>ke\"` dengan nilai `{ tutup: true }` atau `{ faktor: n }`. Tepi yang tutup dibuang, tepi dengan `faktor` memakai `w * faktor`, sisanya tetap.\n- `rencana(graf, kondisi, asal, tujuan)`: terapkan kondisi lalu cari rute. Kembalikan `{ rute, detik, menit }` dengan `menit = Math.ceil(detik / 60)`, atau `null` bila tidak ada rute.",
+     "starter": {
+      "code": "function terapkanKondisi(graf, kondisi) {\n  return graf;\n}\n\nfunction rencana(graf, kondisi, asal, tujuan) {\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function terapkanKondisi(graf, kondisi) {\n  const baru = {};\n  for (const [u, tepi] of Object.entries(graf)) {\n    baru[u] = [];\n    for (const { ke, w } of tepi) {\n      const k = kondisi[u + '>' + ke];\n      if (k && k.tutup) continue;\n      baru[u].push({ ke, w: k && k.faktor ? w * k.faktor : w });\n    }\n  }\n  return baru;\n}\n\nfunction rencana(graf, kondisi, asal, tujuan) {\n  const r = dijkstra(terapkanKondisi(graf, kondisi), asal, tujuan);\n  if (!r) return null;\n  return { rute: r.rute, detik: r.biaya, menit: Math.ceil(r.biaya / 60) };\n}\n"
+     },
+     "setup": "class MinHeap {\n  constructor() { this.a = []; }\n  get size() { return this.a.length; }\n  push(it) { const a = this.a; a.push(it); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }\n  pop() { const a = this.a; const top = a[0]; const last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; }\n}\nfunction dijkstra(graf, asal, tujuan) {\n  const dist = { [asal]: 0 }, prev = {};\n  const heap = new MinHeap();\n  heap.push([0, asal]);\n  while (heap.size) {\n    const [d, u] = heap.pop();\n    if (d > dist[u]) continue;\n    if (u === tujuan) {\n      const rute = [];\n      for (let n = tujuan; n !== undefined; n = prev[n]) rute.push(n);\n      return { biaya: d, rute: rute.reverse() };\n    }\n    for (const { ke, w } of graf[u] || []) {\n      if (dist[ke] === undefined || d + w < dist[ke]) { dist[ke] = d + w; prev[ke] = u; heap.push([dist[ke], ke]); }\n    }\n  }\n  return null;\n}\nconst GRAF = {\n  A: [{ ke: 'B', w: 240 }, { ke: 'C', w: 120 }],\n  B: [{ ke: 'D', w: 300 }],\n  C: [{ ke: 'B', w: 60 }, { ke: 'D', w: 480 }],\n  D: [],\n};",
+     "tests": [
+      {
+       "name": "Tanpa kondisi: rute normal 480 detik",
+       "check": "JSON.stringify(rencana(GRAF, {}, 'A', 'D')) === '{\"rute\":[\"A\",\"C\",\"B\",\"D\"],\"detik\":480,\"menit\":8}'"
+      },
+      {
+       "name": "Jalan C ke B tutup: rute berubah",
+       "check": "JSON.stringify(rencana(GRAF, { 'C>B': { tutup: true } }, 'A', 'D')) === '{\"rute\":[\"A\",\"B\",\"D\"],\"detik\":540,\"menit\":9}'"
+      },
+      {
+       "name": "Macet di B ke D: pindah ke jalur C ke D",
+       "check": "rencana(GRAF, { 'B>D': { faktor: 3 } }, 'A', 'D').rute.join() === 'A,C,D'"
+      },
+      {
+       "name": "ETA dibulatkan ke atas",
+       "check": "rencana(GRAF, { 'C>B': { faktor: 1.5 } }, 'A', 'D').menit === 9"
+      },
+      {
+       "name": "Semua jalan ke D tutup",
+       "check": "rencana(GRAF, { 'B>D': { tutup: true }, 'C>D': { tutup: true } }, 'A', 'D') === null"
+      },
+      {
+       "name": "Graf asli tidak berubah",
+       "check": "(() => { terapkanKondisi(GRAF, { 'A>B': { tutup: true } }); return GRAF.A.length === 2 && GRAF.A[0].w === 240; })()"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

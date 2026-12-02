@@ -1,0 +1,1993 @@
+{
+ "title": "Vector Tiles & Tile Server Skala Besar",
+ "description": "Bongkar format MVT, bangun dan simpan tile dengan Tippecanoe, PostGIS, dan PMTiles, sajikan dengan Martin dan CDN, lalu rancang pipeline tile peta tematik nasional.",
+ "summary": "Kelas ini melanjutkan MapLibre GL JS dan PostGIS ke sisi yang jarang diajarkan: bagaimana vector tile dibuat, disimpan, disajikan, dan dijaga tetap cepat saat datanya sebesar satu negara. Kamu mulai dari anatomi Mapbox Vector Tile 2.1: struktur protobuf, extent 4096, buffer, serta cara geometri ditulis sebagai command integer dan zigzag. Kamu menulis encoder dan decoder geometri sendiri, lalu menurunkan skema tile XYZ, TMS, dan quadkey beserta hitungan jumlah tile untuk sebuah bounding box.\n\nBagian tengah membahas pembuatan dan penyimpanan: Tippecanoe dengan opsi seperti -zg, --drop-densest-as-needed, dan --coalesce, simplifikasi Douglas-Peucker yang toleransinya mengikuti resolusi piksel tiap zoom, Planetiler dan skema OpenMapTiles, query ST_TileEnvelope, ST_AsMVTGeom, dan ST_AsMVT, serta MBTiles dan PMTiles v3 sampai ke tile ID kurva Hilbert dan byte header. Setelah itu kamu menyajikan tile dengan Martin, pg_tileserv, GeoServer, atau PMTiles langsung dari object storage dan CDN, lengkap dengan caching, ETag, kompresi, dan anggaran ukuran tile.\n\nKelas ditutup dengan debugging di MapLibre (showTileBoundaries, inspeksi tile dengan vector-tile-js), pertimbangan biaya dan keamanan (CORS, proxy kunci API, rate limit, hak akses basis data), dan proyek akhir: Perencana Pipeline Tile Nasional yang menghitung tile per zoom, penyimpanan, zoom dalam budget, dan pilihan penyajian dari kendala.",
+ "tips": [
+  "Hitung jumlah tile dan perkiraan ukuran sebelum membangun; zoom terdalam hampir selalu mendominasi biaya.",
+  "Mulai Tippecanoe dari -zg dan --drop-densest-as-needed, lalu pangkas atribut dengan -y sebelum menyentuh opsi lain.",
+  "Kalau peta vector kosong tanpa galat, cek dulu source-layer, rentang zoom, dan tipe atribut sebelum menyalahkan data.",
+  "Beri nama berversi pada setiap rilis tile dan jangan menimpa berkas PMTiles lama; rollback jadi cukup mengganti URL.",
+  "Anggap semua atribut di dalam tile bersifat publik, dan jangan pernah menaruh kunci API di JavaScript klien.",
+  "Ukur persentil ukuran tile per zoom (p95 dan maksimum), bukan hanya rata-rata, karena tile terburuk yang membuat ponsel macet."
+ ],
+ "flashcards": [
+  {
+   "front": "MVT",
+   "back": "Mapbox Vector Tile: pesan protobuf berisi layer dan fitur dengan geometri bilangan bulat di koordinat lokal tile."
+  },
+  {
+   "front": "Extent",
+   "back": "Lebar dan tinggi ruang koordinat lokal sebuah layer; bawaan dan paling umum 4096."
+  },
+  {
+   "front": "Buffer tile",
+   "back": "Kelebihan geometri di luar tepi tile agar garis dan simbol tidak terpotong di batas tile."
+  },
+  {
+   "front": "keys dan values",
+   "back": "Tabel atribut per layer; fitur hanya menyimpan pasangan indeks (tags) ke tabel itu."
+  },
+  {
+   "front": "Command integer",
+   "back": "(id & 7) | (count << 3): ID perintah di tiga bit bawah dan jumlah pengulangan di bit sisanya."
+  },
+  {
+   "front": "ID perintah geometri MVT",
+   "back": "MoveTo = 1, LineTo = 2, ClosePath = 7."
+  },
+  {
+   "front": "Zigzag encoding",
+   "back": "Memetakan bilangan bertanda ke tak bertanda: (v << 1) ^ (v >> 31), sehingga 0, -1, 1, -2 menjadi 0, 1, 2, 3."
+  },
+  {
+   "front": "Winding order poligon MVT",
+   "back": "Ring berluas positif (shoelace, koordinat tile) adalah eksterior; berluas negatif adalah interior."
+  },
+  {
+   "front": "Skema XYZ",
+   "back": "Tile z/x/y dengan y = 0 di utara; dipakai OSM, MapLibre, dan Leaflet."
+  },
+  {
+   "front": "Skema TMS",
+   "back": "Tile dengan y = 0 di selatan; y_tms = 2^z - 1 - y_xyz; dipakai tile_row di MBTiles."
+  },
+  {
+   "front": "Quadkey",
+   "back": "String digit 0-3 sepanjang zoom yang menyandikan z/x/y; quadkey induk adalah prefiks anak."
+  },
+  {
+   "front": "Jumlah tile per zoom",
+   "back": "4^z tile untuk seluruh dunia; kumulatif sampai z adalah (4^(z+1) - 1) / 3."
+  },
+  {
+   "front": "Tippecanoe",
+   "back": "Alat Felt yang membangun MBTiles atau PMTiles dari GeoJSON, FlatGeobuf, atau CSV."
+  },
+  {
+   "front": "-zg (Tippecanoe)",
+   "back": "Menebak zoom maksimum dari jarak antar fitur."
+  },
+  {
+   "front": "--drop-densest-as-needed",
+   "back": "Menaikkan jarak minimum antar fitur per zoom sampai tile muat di bawah batas 500 KB."
+  },
+  {
+   "front": "--coalesce (-ac)",
+   "back": "Menggabungkan fitur berurutan yang atributnya sama; sering dipasangkan dengan --reorder."
+  },
+  {
+   "front": "Batas bawaan Tippecanoe",
+   "back": "500 KB terkompresi dan 200.000 fitur per tile; -pk dan -pf mematikannya."
+  },
+  {
+   "front": "Douglas-Peucker",
+   "back": "Algoritma simplifikasi garis yang mempertahankan titik terjauh bila jaraknya melebihi toleransi."
+  },
+  {
+   "front": "Resolusi piksel per zoom",
+   "back": "40075016,686 / (512 * 2^z) meter per piksel di ekuator untuk tile 512 px."
+  },
+  {
+   "front": "Planetiler",
+   "back": "Pembuat tile dari data OpenStreetMap yang hemat memori; menulis MBTiles atau PMTiles."
+  },
+  {
+   "front": "ST_AsMVTGeom",
+   "back": "Mengubah geometri ke koordinat tile, memotong, dan membulatkan; NULL bila di luar tile."
+  },
+  {
+   "front": "MBTiles",
+   "back": "Berkas SQLite dengan tabel metadata dan tiles; format pbf berarti MVT gzip dan tile_row TMS."
+  },
+  {
+   "front": "PMTiles",
+   "back": "Arsip tile tunggal yang dibaca lewat HTTP range request, tanpa server tile."
+  },
+  {
+   "front": "Header PMTiles v3",
+   "back": "127 byte little-endian; byte 0-6 magic PMTiles, byte 7 versi 3."
+  },
+  {
+   "front": "Tile ID PMTiles",
+   "back": "Posisi sepanjang kurva Hilbert mulai zoom 0; (z12, 3423, 1763) adalah 19078479."
+  },
+  {
+   "front": "Martin",
+   "back": "Server tile MapLibre dalam Rust untuk PostGIS, MBTiles, PMTiles, dan GeoJSON."
+  },
+  {
+   "front": "pg_tileserv",
+   "back": "Server tile CrunchyData khusus PostGIS; path /skema.tabel/z/x/y.pbf, port bawaan 7800."
+  },
+  {
+   "front": "s-maxage",
+   "back": "Direktif Cache-Control yang hanya berlaku bagi cache bersama seperti CDN."
+  },
+  {
+   "front": "source-layer",
+   "back": "Properti layer gaya MapLibre yang harus sama persis dengan nama layer di dalam tile."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa isi sebuah layer MVT selain nama?",
+   "code": "",
+   "options": [
+    "extent, fitur, dan tabel keys serta values",
+    "Hanya daftar koordinat dalam derajat bujur dan lintang",
+    "Proyeksi dan batas tile dalam meter",
+    "Daftar tile anak untuk zoom berikutnya"
+   ],
+   "answer": 0,
+   "explanation": "Layer memuat name, features, keys, values, dan extent."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fitur MVT dengan `tags = [1, 0]` berarti",
+   "code": "",
+   "options": [
+    "keys[0] bernilai values[1]",
+    "Nilai fitur adalah 1 dan 0",
+    "keys[1] bernilai values[0]",
+    "Fitur punya dua atribut kosong"
+   ],
+   "answer": 2,
+   "explanation": "Pasangan pertama adalah indeks kunci, pasangan kedua indeks nilai."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa command integer untuk `MoveTo` sekali?",
+   "code": "",
+   "options": [
+    "8",
+    "9",
+    "10",
+    "1"
+   ],
+   "answer": 1,
+   "explanation": "(1 & 7) | (1 << 3) = 1 + 8 = 9."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Hasil zigzag untuk 3 adalah",
+   "code": "",
+   "options": [
+    "3",
+    "5",
+    "-6",
+    "6"
+   ],
+   "answer": 3,
+   "explanation": "(3 << 1) ^ (3 >> 31) = 6."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Posisi cursor berpindah ke titik awal ring setelah ClosePath.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "ClosePath tidak mengubah cursor."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Skema tile yang `y = 0`-nya di selatan disebut",
+   "code": "",
+   "options": [
+    "TMS",
+    "XYZ",
+    "Quadkey",
+    "WMTS"
+   ],
+   "answer": 0,
+   "explanation": "TMS memulai Y dari selatan; XYZ dari utara."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berapa tile dunia pada zoom 3?",
+   "code": "",
+   "options": [
+    "16",
+    "9",
+    "64",
+    "256"
+   ],
+   "answer": 2,
+   "explanation": "4^3 = 64."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi Tippecanoe untuk menamai layer adalah",
+   "code": "",
+   "options": [
+    "-z untuk zoom maksimum",
+    "-l",
+    "-x",
+    "-P"
+   ],
+   "answer": 1,
+   "explanation": "-l nama memakai nama itu sebagai nama layer."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi yang mengubah geometri 3857 ke koordinat tile di PostGIS adalah",
+   "code": "",
+   "options": [
+    "ST_AsMVT",
+    "ST_TileEnvelope",
+    "ST_Transform",
+    "ST_AsMVTGeom"
+   ],
+   "answer": 3,
+   "explanation": "ST_AsMVTGeom memotong dan mengubah ke ruang tile; ST_AsMVT hanya mengemas."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berkas PMTiles paling cocok dihosting di",
+   "code": "",
+   "options": [
+    "Object storage dengan dukungan range request di belakang CDN",
+    "Server FTP lama tanpa dukungan HTTP range request sama sekali",
+    "Kolom bytea di PostgreSQL",
+    "Direktori yang diubah-ubah di tempat setiap hari"
+   ],
+   "answer": 0,
+   "explanation": "PMTiles dibaca lewat HTTP range request sehingga cocok untuk penyimpanan statis."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Server tile yang hanya mendukung PostGIS dan memakai port 7800 secara bawaan adalah",
+   "code": "",
+   "options": [
+    "Martin",
+    "pg_tileserv",
+    "GeoServer",
+    "Planetiler"
+   ],
+   "answer": 1,
+   "explanation": "pg_tileserv membaca DATABASE_URL dan melayani tabel serta fungsi PostGIS."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Header yang memungkinkan jawaban 304 Not Modified adalah",
+   "code": "",
+   "options": [
+    "Vary bersama Accept",
+    "Content-Length bersama Host",
+    "ETag bersama If-None-Match",
+    "Origin bersama Referer"
+   ],
+   "answer": 2,
+   "explanation": "Klien mengirim If-None-Match; bila ETag cocok, server membalas 304."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Properti MapLibre untuk menampilkan batas dan nomor tile adalah",
+   "code": "",
+   "options": [
+    "map.showCollisionBoxes",
+    "map.setTileLimit",
+    "map.debugTiles()",
+    "map.showTileBoundaries"
+   ],
+   "answer": 3,
+   "explanation": "showTileBoundaries menggambar batas tile beserta z/x/y."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Atribut yang tidak digambar oleh gaya peta tidak dapat dibaca pengguna.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Semua atribut dalam tile dapat dibaca siapa pun yang memintanya."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Spesifikasi MVT yang dibahas kelas ini memakai format serialisasi",
+   "code": "",
+   "options": [
+    "JSON ringkas",
+    "Protocol Buffers",
+    "XML terkompresi dengan gzip bawaan",
+    "SQLite"
+   ],
+   "answer": 1,
+   "explanation": "MVT adalah pesan protobuf."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai bawaan `extent` di berkas proto MVT adalah",
+   "code": "",
+   "options": [
+    "256",
+    "512",
+    "4096",
+    "65536"
+   ],
+   "answer": 2,
+   "explanation": "Berkas proto menetapkan default extent 4096."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Satu layer MVT boleh memuat dua layer lain dengan nama yang sama dalam satu tile.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Spesifikasi melarang dua layer bernama sama dalam satu tile."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tipe geometri yang didukung MVT adalah",
+   "code": "",
+   "options": [
+    "Hanya POLYGON",
+    "POINT, LINESTRING, dan GEOMETRYCOLLECTION campuran",
+    "CIRCLE, LINE, dan BOX",
+    "POINT, LINESTRING, dan POLYGON"
+   ],
+   "answer": 3,
+   "explanation": "Geometry collection tidak didukung."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Atribut fitur di MVT disimpan sebagai",
+   "code": "",
+   "options": [
+    "Objek JSON lengkap yang disimpan di dalam tiap fitur sebagai teks",
+    "Kolom teks WKT",
+    "Tabel terpisah di luar tile",
+    "Pasangan indeks ke tabel keys dan values layer"
+   ],
+   "answer": 3,
+   "explanation": "tags berisi pasangan indeks kunci dan nilai."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Buffer bawaan Martin untuk sumber tabel PostGIS adalah",
+   "code": "",
+   "options": [
+    "5 satuan",
+    "256 satuan",
+    "64 satuan",
+    "0 satuan"
+   ],
+   "answer": 2,
+   "explanation": "Konfigurasi Martin: buffer 64, extent 4096."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai bawaan argumen `buffer` pada ST_AsMVTGeom adalah",
+   "code": "",
+   "options": [
+    "64",
+    "4096",
+    "0",
+    "256"
+   ],
+   "answer": 3,
+   "explanation": "Tanda tangan ST_AsMVTGeom: extent 4096, buffer 256, clip_geom true."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Command integer untuk `MoveTo` dua kali (multipoint) adalah",
+   "code": "",
+   "options": [
+    "10",
+    "17",
+    "16, yaitu count dikali 8 tanpa ID",
+    "18"
+   ],
+   "answer": 1,
+   "explanation": "1 | (2 << 3) = 17."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Command integer `ClosePath` adalah",
+   "code": "",
+   "options": [
+    "7",
+    "8",
+    "15",
+    "23, bila count-nya 2"
+   ],
+   "answer": 2,
+   "explanation": "7 | (1 << 3) = 15."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "ClosePath menerima dua parameter selisih seperti LineTo.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "ClosePath tidak punya parameter dan count-nya harus 1."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Ring poligon dengan luas bertanda negatif pada koordinat tile adalah",
+   "code": "",
+   "options": [
+    "Ring eksterior",
+    "Ring interior (lubang)",
+    "Ring tak valid yang harus dibuang",
+    "Garis tertutup tanpa isi"
+   ],
+   "answer": 1,
+   "explanation": "Spesifikasi mendefinisikan interior sebagai luas negatif."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Array geometri `[17, 10, 14, 3, 9]` memuat titik",
+   "code": "",
+   "options": [
+    "(10,14) dan (3,9)",
+    "(5,7) dan (8,12)",
+    "(5,7) dan (3,2)",
+    "Satu garis dari (5,7) ke (3,2)"
+   ],
+   "answer": 2,
+   "explanation": "Dua MoveTo: pertama (5,7), kedua selisih (-2,-5) dari kursor."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Rumus konversi Y antara XYZ dan TMS adalah",
+   "code": "",
+   "options": [
+    "y' = 2^z - y + 1 pada semua zoom",
+    "y' = 2^z - 1 - y",
+    "y' = y / 2^z",
+    "y' = z - y"
+   ],
+   "answer": 1,
+   "explanation": "Membalik baris dengan 2^z - 1 - y."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Quadkey tile x=3, y=5, z=3 adalah",
+   "code": "",
+   "options": [
+    "312",
+    "135",
+    "213",
+    "321"
+   ],
+   "answer": 2,
+   "explanation": "Per level: digit 2, lalu 1, lalu 3."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Titik (0, 0) derajat jatuh di tile zoom 1",
+   "code": "",
+   "options": [
+    "0/0",
+    "1/1",
+    "0/1",
+    "1/0"
+   ],
+   "answer": 1,
+   "explanation": "Bujur 0 ada di kolom 1 dan lintang 0 di baris 1 pada XYZ."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Menurut README Tippecanoe, batas 500K berlaku untuk ukuran tile",
+   "code": "",
+   "options": [
+    "Tak terkompresi",
+    "Hanya geometri",
+    "Hanya atribut",
+    "Terkompresi"
+   ],
+   "answer": 3,
+   "explanation": "Opsi -M mengubah ukuran tile terkompresi maksimum."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Resolusi tile 512 px pada zoom 0 di ekuator kira-kira",
+   "code": "",
+   "options": [
+    "156.543 meter per piksel",
+    "9.783 meter per piksel",
+    "78.271 meter per piksel",
+    "305 meter per piksel"
+   ],
+   "answer": 2,
+   "explanation": "40075016,686 / 512 = 78271,5."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Planetiler menghasilkan tile terutama dari data",
+   "code": "",
+   "options": [
+    "Citra satelit Landsat",
+    "Data sensus tabular",
+    "Log server",
+    "OpenStreetMap"
+   ],
+   "answer": 3,
+   "explanation": "Planetiler membaca ekstrak OSM dan sumber lain seperti Natural Earth."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi PostGIS yang memberi kotak tile dalam 3857 adalah",
+   "code": "",
+   "options": [
+    "ST_AsMVT",
+    "ST_TileEnvelope",
+    "ST_Expand",
+    "ST_MakeBox2D"
+   ],
+   "answer": 1,
+   "explanation": "ST_TileEnvelope(z, x, y) menghasilkan poligon tile EPSG:3857."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi sumber Martin dapat mengembalikan teks tambahan yang dipakai sebagai",
+   "code": "",
+   "options": [
+    "ETag",
+    "Nama layer",
+    "Extent",
+    "Kunci primer tabel"
+   ],
+   "answer": 0,
+   "explanation": "Hash teks dari fungsi menjadi ETag tile."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tabel `metadata` MBTiles wajib memuat kunci",
+   "code": "",
+   "options": [
+    "bounds dan center",
+    "name dan format",
+    "tiles dan images",
+    "author dan license"
+   ],
+   "answer": 1,
+   "explanation": "Spesifikasi: name dan format wajib; bounds dan lainnya disarankan."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Arsip PMTiles dapat diperbarui sebagian dengan perintah UPDATE seperti MBTiles.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "PMTiles hanya-baca; pembaruan berarti membuat arsip baru."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Posisi byte magic number `PMTiles` di header v3 adalah",
+   "code": "",
+   "options": [
+    "Byte 8 sampai 14",
+    "Byte 120 sampai 126",
+    "Byte 0 sampai 6",
+    "Byte 96 sampai 102"
+   ],
+   "answer": 2,
+   "explanation": "Magic menempati 7 byte pertama; byte 7 adalah versi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Header PMTiles v3 menyimpan posisi geografis sebagai",
+   "code": "",
+   "options": [
+    "int32 little-endian dikali 10.000.000",
+    "float64 dalam derajat",
+    "string WKT",
+    "uint16 dalam menit busur"
+   ],
+   "answer": 0,
+   "explanation": "Bujur lalu lintang, masing-masing int32 dikali 1e7."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai tipe tile 1 pada PMTiles v3 berarti",
+   "code": "",
+   "options": [
+    "PNG",
+    "WebP",
+    "MVT",
+    "MLT"
+   ],
+   "answer": 2,
+   "explanation": "Tipe 1 adalah MVT; 6 adalah MapLibre Tile."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Batas header ditambah direktori root terkompresi pada PMTiles v3 adalah",
+   "code": "",
+   "options": [
+    "16.384 byte",
+    "4.096 byte",
+    "65.536 byte",
+    "127 byte"
+   ],
+   "answer": 0,
+   "explanation": "Agar klien mengambil 16 KiB pertama dalam satu permintaan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Entri direktori PMTiles dengan RunLength 0 menandakan",
+   "code": "",
+   "options": [
+    "Tile kosong",
+    "Penunjuk ke direktori leaf",
+    "Akhir arsip",
+    "Tile terkompresi zstd"
+   ],
+   "answer": 1,
+   "explanation": "RunLength lebih dari 0 berarti entri tile; 0 berarti leaf."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Menurut spesifikasi, tile ID PMTiles untuk (z1, 1, 1) adalah",
+   "code": "",
+   "options": [
+    "3",
+    "2",
+    "4",
+    "1"
+   ],
+   "answer": 0,
+   "explanation": "Urutan Hilbert zoom 1: (0,0)=1, (0,1)=2, (1,1)=3, (1,0)=4."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kompresi PMTiles v3 dengan nilai enum 4 adalah",
+   "code": "",
+   "options": [
+    "gzip",
+    "zstd",
+    "brotli",
+    "tanpa kompresi"
+   ],
+   "answer": 1,
+   "explanation": "0 tidak diketahui, 1 none, 2 gzip, 3 brotli, 4 zstd."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada Martin, endpoint untuk cek kesehatan layanan adalah",
+   "code": "",
+   "options": [
+    "/catalog",
+    "/status.json",
+    "/health",
+    "/ping.mvt"
+   ],
+   "answer": 2,
+   "explanation": "/health mengembalikan 200 OK."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kunci Martin untuk membatasi jumlah fitur per tile pada koneksi PostGIS adalah",
+   "code": "",
+   "options": [
+    "max_feature_count",
+    "tile_limit",
+    "feature_cap",
+    "pool_size"
+   ],
+   "answer": 0,
+   "explanation": "max_feature_count membatasi fitur per tile; pool_size mengatur koneksi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Menurut dokumentasi Martin, `preferred_encoding` dipakai untuk",
+   "code": "",
+   "options": [
+    "Memilih SRID bawaan",
+    "Memilih kompresi bila klien menerima beberapa format",
+    "Mengatur CORS",
+    "Memilih skema XYZ atau TMS"
+   ],
+   "answer": 1,
+   "explanation": "gzip lebih cepat, brotli lebih kecil."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Peran `s-maxage` pada Cache-Control adalah",
+   "code": "",
+   "options": [
+    "Berlaku untuk cache bersama seperti CDN",
+    "Menonaktifkan ETag",
+    "Mengatur lama kompresi",
+    "Menandai tile sebagai privat"
+   ],
+   "answer": 0,
+   "explanation": "s-maxage mengesampingkan max-age pada cache bersama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Strategi invalidasi tile statis yang paling bersih adalah",
+   "code": "",
+   "options": [
+    "Menimpa berkas lama dan berharap cache habis",
+    "Mematikan CDN",
+    "Nama atau URL berversi untuk tiap rilis",
+    "Mengubah z/x/y tiap hari"
+   ],
+   "answer": 2,
+   "explanation": "URL baru berarti kunci cache baru."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Konsekuensi jika server mengirim tile gzip tanpa `Content-Encoding: gzip` adalah",
+   "code": "",
+   "options": [
+    "Tile otomatis dikirim ulang",
+    "Decoder protobuf menerima byte terkompresi dan gagal",
+    "Browser menambah header itu sendiri",
+    "Tile tampil lebih cepat"
+   ],
+   "answer": 1,
+   "explanation": "Klien tidak tahu harus membuka gzip, sehingga parse gagal."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Batas ukuran tile terkompresi yang menjadi aturan praktis dalam kelas ini adalah",
+   "code": "",
+   "options": [
+    "Sekitar 500 KB",
+    "Sekitar 5 MB",
+    "Sekitar 50 KB",
+    "Tidak ada batas"
+   ],
+   "answer": 0,
+   "explanation": "Itu batas atas, bukan target."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dalam latihan drop-densest, fitur dipertahankan lebih dulu berdasarkan",
+   "code": "",
+   "options": [
+    "Urutan alfabet nama",
+    "Bobot terbesar",
+    "Luas terkecil",
+    "Jarak ke pusat peta"
+   ],
+   "answer": 1,
+   "explanation": "Fitur paling penting diproses lebih dulu dan lolos bila cukup jauh dari yang sudah terpilih."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Opsi sumber vector MapLibre untuk menjadikan atribut sebagai id fitur adalah",
+   "code": "",
+   "options": [
+    "generateId",
+    "setId",
+    "promoteId",
+    "featureKey"
+   ],
+   "answer": 2,
+   "explanation": "promoteId memungkinkan feature-state tanpa id di tile."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pustaka JavaScript untuk membuat tile MVT dari GeoJSON (misalnya untuk tes) adalah",
+   "code": "",
+   "options": [
+    "vt-pbf",
+    "pbf-reader",
+    "mvt-writer",
+    "geojson-vt-lite"
+   ],
+   "answer": 0,
+   "explanation": "vt-pbf menulis tile dari GeoJSON via geojson-vt atau dari objek VectorTile."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Cara terbaik menangani kunci API pihak ketiga untuk peta publik adalah",
+   "code": "",
+   "options": [
+    "Menaruhnya di style JSON publik",
+    "Menyisipkannya di nama layer",
+    "Mengirimnya sebagai atribut fitur",
+    "Memasangnya di proxy server atau edge"
+   ],
+   "answer": 3,
+   "explanation": "Kunci di klien dapat dibaca siapa pun."
+  }
+ ],
+ "prerequisites": [
+  "maplibre-gl-js",
+  "postgis"
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Perencana Pipeline Tile Nasional",
+  "prompt": "Lengkapi `tileDalamBbox`, `rencanaZoom`, `estimasiStorage`, `zoomMaksDalamBudget`, dan `pilihPenyajian` sesuai brief.",
+  "starter": {
+   "code": "function tileDalamBbox(bbox, z) {\n  // jumlah tile yang menutup bbox\n  return 0;\n}\n\nfunction rencanaZoom(bbox, zMin, zMaks) {\n  // [{ z, tile, kumulatif }]\n  return [];\n}\n\nfunction estimasiStorage(rencana, rataByte, rasioKosong) {\n  return 0;\n}\n\nfunction zoomMaksDalamBudget(bbox, zMin, budgetTile) {\n  return -1;\n}\n\nfunction pilihPenyajian(k) {\n  return \"mbtiles\";\n}\n"
+  },
+  "solution": {
+   "code": "function tileDalamBbox(bbox, z) {\n  const [x0, y0] = lonLatKeTile(bbox[0], bbox[3], z);\n  const [x1, y1] = lonLatKeTile(bbox[2], bbox[1], z);\n  return (x1 - x0 + 1) * (y1 - y0 + 1);\n}\n\nfunction rencanaZoom(bbox, zMin, zMaks) {\n  const hasil = [];\n  let kumulatif = 0;\n  for (let z = zMin; z <= zMaks; z++) {\n    const tile = tileDalamBbox(bbox, z);\n    kumulatif += tile;\n    hasil.push({ z, tile, kumulatif });\n  }\n  return hasil;\n}\n\nfunction estimasiStorage(rencana, rataByte, rasioKosong) {\n  let total = 0;\n  for (const r of rencana) total += r.tile * rataByte(r.z) * (1 - rasioKosong(r.z));\n  return Math.round(total);\n}\n\nfunction zoomMaksDalamBudget(bbox, zMin, budgetTile) {\n  let terbaik = -1;\n  for (const r of rencanaZoom(bbox, zMin, 18)) {\n    if (r.kumulatif <= budgetTile) terbaik = r.z;\n  }\n  return terbaik;\n}\n\nfunction pilihPenyajian(k) {\n  if (k.perubahan === \"sering\" && k.punyaDatabase) return \"martin-postgis\";\n  if (k.penyimpananObjek) return \"pmtiles\";\n  return \"mbtiles\";\n}\n"
+  },
+  "tests": [
+   {
+    "name": "Tile menutup Indonesia pada beberapa zoom",
+    "check": "tileDalamBbox(INDONESIA, 0) === 1 && tileDalamBbox(INDONESIA, 5) === 10 && tileDalamBbox(INDONESIA, 8) === 442 && tileDalamBbox(INDONESIA, 10) === 6600"
+   },
+   {
+    "name": "Bbox kecil di sekitar Bandung",
+    "check": "tileDalamBbox([107.5, -7.0, 107.7, -6.8], 12) === 9"
+   },
+   {
+    "name": "Rencana zoom 0 sampai 3",
+    "check": "JSON.stringify(rencanaZoom(INDONESIA, 0, 3)) === JSON.stringify([{ z: 0, tile: 1, kumulatif: 1 }, { z: 1, tile: 2, kumulatif: 3 }, { z: 2, tile: 2, kumulatif: 5 }, { z: 3, tile: 4, kumulatif: 9 }])"
+   },
+   {
+    "name": "Kumulatif dimulai dari zMin",
+    "check": "(() => { const r = rencanaZoom(INDONESIA, 6, 8); return r.length === 3 && r[0].kumulatif === 40 && r[2].kumulatif === 608; })()"
+   },
+   {
+    "name": "Storage dengan ukuran dan rasio kosong tetap",
+    "check": "estimasiStorage(rencanaZoom(INDONESIA, 0, 3), () => 1000, () => 0) === 9000"
+   },
+   {
+    "name": "Rasio kosong memperkecil estimasi",
+    "check": "estimasiStorage(rencanaZoom(INDONESIA, 5, 8), () => 10000, () => 0.5) === 3090000"
+   },
+   {
+    "name": "Ukuran dan rasio bergantung zoom, dibulatkan sekali",
+    "check": "estimasiStorage(rencanaZoom(INDONESIA, 0, 2), (z) => 100 + z, (z) => z / 3) === 303"
+   },
+   {
+    "name": "Zoom maksimum dalam budget tile",
+    "check": "zoomMaksDalamBudget(INDONESIA, 0, 700) === 8 && zoomMaksDalamBudget(INDONESIA, 0, 8) === 2 && zoomMaksDalamBudget(INDONESIA, 0, 2200000) === 14"
+   },
+   {
+    "name": "Budget terlalu kecil",
+    "check": "zoomMaksDalamBudget(INDONESIA, 5, 9) === -1"
+   },
+   {
+    "name": "Pilihan penyajian dari kendala",
+    "check": "pilihPenyajian({ perubahan: 'sering', penyimpananObjek: true, punyaDatabase: true }) === 'martin-postgis' && pilihPenyajian({ perubahan: 'jarang', penyimpananObjek: true, punyaDatabase: true }) === 'pmtiles' && pilihPenyajian({ perubahan: 'sering', penyimpananObjek: true, punyaDatabase: false }) === 'pmtiles' && pilihPenyajian({ perubahan: 'jarang', penyimpananObjek: false, punyaDatabase: false }) === 'mbtiles'"
+   }
+  ],
+  "setup": "function lonLatKeTile(lon, lat, z) {\n  const n = 2 ** z;\n  const rad = (Math.max(-85.0511287798, Math.min(85.0511287798, lat)) * Math.PI) / 180;\n  const x = Math.floor(((lon + 180) / 360) * n);\n  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);\n  return [x, y];\n}\nconst INDONESIA = [95, -11, 141, 6];",
+  "brief": "Kamu membangun inti **Perencana Pipeline Tile Nasional**: alat yang menjawab pertanyaan rapat sebelum sebuah tileset peta tematik nasional dibuat. Fungsi `lonLatKeTile(lon, lat, z)` dan `INDONESIA = [barat, selatan, timur, utara]` sudah tersedia.\n\n## Fungsi wajib\n\n1. `tileDalamBbox(bbox, z)`: jumlah tile XYZ yang menutup bbox pada zoom `z` (rentang dari sudut barat laut ke tenggara, jumlah = lebar x tinggi).\n2. `rencanaZoom(bbox, zMin, zMaks)`: array `{ z, tile, kumulatif }` untuk tiap zoom dari `zMin` sampai `zMaks`; `kumulatif` adalah jumlah `tile` sejak `zMin`.\n3. `estimasiStorage(rencana, rataByte, rasioKosong)`: total byte. `rataByte(z)` adalah fungsi ukuran rata-rata tile pada zoom itu, `rasioKosong(z)` fungsi pecahan tile yang kosong atau sama (dibuang atau di-dedup, 0 sampai 1). Hasil = jumlah `tile * rataByte(z) * (1 - rasioKosong(z))` dibulatkan **sekali di akhir** dengan `Math.round`.\n4. `zoomMaksDalamBudget(bbox, zMin, budgetTile)`: zoom tertinggi (maksimum 18) yang `kumulatif`-nya masih `<= budgetTile`, atau `-1` bila zoom `zMin` pun sudah melebihi budget.\n5. `pilihPenyajian(k)`: string rekomendasi dari kendala `k = { perubahan, penyimpananObjek, punyaDatabase }` (`perubahan` bernilai `\"jarang\"` atau `\"sering\"`):\n   - `\"martin-postgis\"` bila `perubahan === \"sering\"` dan `punyaDatabase`;\n   - selain itu `\"pmtiles\"` bila `penyimpananObjek`;\n   - selain itu `\"mbtiles\"`.\n\n## Contoh hasil\n\n```js\ntileDalamBbox(INDONESIA, 8); // 442\nrencanaZoom(INDONESIA, 0, 3);\n// [ { z: 0, tile: 1, kumulatif: 1 }, { z: 1, tile: 2, kumulatif: 3 }, ... ]\n```\n\n## Petunjuk\n\n- Angka bbox persegi panjang melebihi tile berisi data sebenarnya karena lautan ikut terhitung; itulah gunanya `rasioKosong`.\n- Rencana sungguhan menambahkan biaya CDN dan egress, tetapi pola hitungnya sama."
+ },
+ "chapters": [
+  {
+   "slug": "anatomi-mvt",
+   "title": "Anatomi Mapbox Vector Tile (MVT)",
+   "est_minutes": 45,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan kenapa peta skala besar disajikan sebagai vector tile, bukan GeoJSON utuh.\n- Menyebut struktur MVT: Tile, Layer, Feature, keys, values, dan extent.\n- Membaca definisi protobuf `vector_tile.proto` dan menghubungkan nomor field dengan isi tile.\n- Memahami koordinat lokal tile, extent 4096, dan fungsi buffer di tepi tile.\n\n## Dari GeoJSON ke tile\n\nDi kelas MapLibre dan PostGIS kamu sudah memakai vector tile sebagai pengguna: kamu menunjuk URL `{z}/{x}/{y}` dan peta muncul. Kelas ini membuka kap mesinnya. Pertanyaan yang akan kita jawab: bagaimana menyajikan peta tematik **seluruh Indonesia**, dengan jutaan fitur, tanpa membuat browser pengguna atau tagihan server kamu meledak.\n\nGeoJSON utuh jelas tidak cukup. Satu berkas batas desa nasional bisa ratusan megabyte, harus diunduh sebelum peta tampil, dan koordinatnya berupa teks desimal panjang. Vector tile memecahkan masalah itu dengan tiga gagasan:\n\n- **Potong per wilayah dan per zoom**: klien hanya meminta tile yang terlihat di layar.\n- **Sederhanakan sesuai zoom**: di zoom jauh, garis pantai tidak perlu memuat ribuan titik.\n- **Kemas biner dan padat**: koordinat jadi bilangan bulat kecil, atribut dipakai bersama.\n\nFormat yang hampir menjadi standar de facto adalah **Mapbox Vector Tile (MVT)**, spesifikasi versi 2.1 di `github.com/mapbox/vector-tile-spec`. MapLibre, OpenLayers, Tippecanoe, PostGIS, Martin, dan GeoServer semuanya membaca atau menulis MVT. Menurut spesifikasi, ekstensi berkas sebaiknya `.mvt` dan MIME type sebaiknya `application/vnd.mapbox-vector-tile`. Di dunia nyata kamu juga akan melihat ekstensi `.pbf`.\n\n## Protobuf: bahasa yang dipakai MVT\n\nMVT adalah pesan **Protocol Buffers** (protobuf): format biner dengan skema. Skemanya ada di berkas `vector_tile.proto`. Versi ringkasnya begini:\n\n```text\nmessage Tile {\n  enum GeomType { UNKNOWN = 0; POINT = 1; LINESTRING = 2; POLYGON = 3; }\n  message Value {\n    optional string  string_value = 1;\n    optional float   float_value  = 2;\n    optional double  double_value = 3;\n    optional int64   int_value    = 4;\n    optional uint64  uint_value   = 5;\n    optional sint64  sint_value   = 6;\n    optional bool    bool_value   = 7;\n  }\n  message Feature {\n    optional uint64  id       = 1 [default = 0];\n    repeated uint32  tags     = 2 [packed = true];\n    optional GeomType type    = 3 [default = UNKNOWN];\n    repeated uint32  geometry = 4 [packed = true];\n  }\n  message Layer {\n    required uint32  version  = 15 [default = 1];\n    required string  name     = 1;\n    repeated Feature features = 2;\n    repeated string  keys     = 3;\n    repeated Value   values   = 4;\n    optional uint32  extent   = 5 [default = 4096];\n  }\n  repeated Layer layers = 3;\n}\n```\n\nSetiap field ditandai nomor. Di kabel (wire), protobuf hanya menulis nomor field dan nilainya, bukan nama field. Itu sebabnya MVT ringkas, dan itu juga sebabnya kamu tidak bisa membaca `.mvt` dengan mata telanjang: kamu butuh decoder.\n\n## Tile berisi layer, layer berisi fitur\n\nSusunannya bertingkat:\n\n1. **Tile** hanya berisi daftar `layers`.\n2. **Layer** punya `name` (misalnya `desa` atau `jalan`), `extent`, daftar `features`, serta tabel `keys` dan `values` yang dipakai bersama semua fitur di layer itu. Spesifikasi mewajibkan `version` dan `name`, dan melarang dua layer bernama sama dalam satu tile.\n3. **Feature** punya `type` (titik, garis, atau poligon), `geometry` berupa array bilangan bulat, `tags`, dan `id` opsional.\n\nPerhatikan bahwa **geometry collection tidak didukung**. Satu fitur hanya satu jenis geometri; multi-titik, multi-garis, dan multi-poligon dibuat dengan mengulang bagian di dalam array `geometry` yang sama (bab berikut menjelaskannya).\n\n### Atribut: pasangan indeks\n\nAtribut fitur tidak ditulis sebagai `{\"nama\": \"Desa Sukamaju\"}`. Layer menyimpan satu daftar `keys` (misalnya `[\"nama\", \"jenis\"]`) dan satu daftar `values` (misalnya `[\"Desa Sukamaju\", \"desa\"]`). Fitur hanya menyimpan `tags`, deretan pasangan **indeks kunci, indeks nilai**. Fitur dengan `tags = [0, 0, 1, 1]` berarti `nama = values[0]` dan `jenis = values[1]`.\n\nKeuntungannya besar untuk data nasional: nilai `\"desa\"` yang muncul di 50.000 fitur hanya disimpan sekali, dan tiap fitur cukup memakai satu angka kecil. Kerugiannya: nilai bertipe unik per fitur (misalnya nama atau nomor identitas) tidak bisa dihemat, jadi **setiap kolom atribut yang tidak dipakai klien adalah pemborosan murni**. Kita akan kembali ke ini di bab kinerja.\n\nNilai punya tipe: string, float, double, int, uint, sint, dan bool. Setiap `Value` harus berisi tepat satu field. Karena itu pemilihan tipe angka memengaruhi ukuran: `float` 32-bit cukup untuk banyak ukuran, sedangkan `double` makan dua kali lipat.\n\n## Koordinat lokal: extent dan buffer\n\nSpesifikasi menyatakan sebuah tile **tidak** perlu membawa informasi batas atau proyeksinya. Dekoder dianggap sudah tahu tile itu `z/x/y` dan proyeksinya (Web Mercator adalah acuan). Yang ada di dalam tile hanyalah koordinat **lokal**: bilangan bulat di ruang persegi berukuran `extent` kali `extent`.\n\n- Layer mewajibkan `extent`; nilai bawaan di berkas proto dan yang paling umum adalah **4096**.\n- Titik `(0, 0)` ada di **kiri atas** tile dan `(4096, 4096)` di kanan bawah. Sumbu Y mengarah **ke bawah**, berlawanan dengan lintang di peta.\n- Satu tile di MapLibre dirender 512 piksel (tile bergaya lama 256 piksel). Dengan extent 4096, satu piksel layar adalah 8 satuan tile (atau 16 pada tile 256 piksel). Itu resolusi yang sudah rapat untuk hampir semua peta tematik.\n\nKoordinat boleh **keluar** dari rentang 0 sampai extent. Spesifikasi menyebut geometri yang melewati tepi sering dipakai sebagai **buffer**: fitur yang melintasi dua tile ikut disalin ke tile tetangga, dengan kelebihan beberapa satuan di luar tepi. Tanpa buffer, garis tebal dan simbol akan terpotong lurus tepat di batas tile dan terlihat seperti retakan. Nilai bawaan beberapa alat berbeda:\n\n| Alat | Buffer bawaan | Catatan |\n|---|---|---|\n| Tippecanoe | 5 piksel layar (dari 256) | setara 80 satuan pada detail 12 |\n| Martin (tabel PostGIS) | 64 satuan | dapat diatur per tabel |\n| `ST_AsMVTGeom` | 256 satuan | argumen `buffer` |\n\nBuffer lebih besar membuat tepi lebih mulus, tetapi geometri yang sama muncul di beberapa tile sehingga ukuran total naik.\n\n![Anatomi tile MVT](slide:3)\n\n## Bagaimana melihat isi tile?\n\nKarena binari, kamu perlu alat. Beberapa yang akan kita pakai di bab selanjutnya: `tippecanoe-decode` (mengubah tile menjadi GeoJSON), `pmtiles tile` (mengambil satu tile dari arsip), dan pustaka `@mapbox/vector-tile` untuk JavaScript. Satu hal penting yang sering membingungkan: tile di jaringan biasanya **terkompresi gzip** (atau brotli). Bila decoder melaporkan galat aneh seperti \"Unimplemented type 3\", hampir pasti kamu mem-parse byte yang masih terkompresi, atau sebaliknya.\n\n## Rangkuman\n\n- MVT adalah pesan protobuf: `Tile` berisi `layers`; tiap `Layer` berisi `features`, `keys`, `values`, dan `extent`.\n- Atribut disimpan sebagai pasangan indeks ke tabel `keys` dan `values` per layer, sehingga nilai berulang hemat tetapi nilai unik tidak.\n- Koordinat bersifat lokal terhadap tile: bilangan bulat, asal kiri atas, Y ke bawah, extent bawaan 4096.\n- Buffer adalah kelebihan geometri di luar tepi tile agar garis dan simbol tidak terpotong; ukurannya berbeda antar alat.\n- Satu fitur hanya satu jenis geometri; geometry collection tidak didukung.\n- Tile di jaringan biasanya terkompresi, sehingga decoding harus memperhatikan kompresinya.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pernyataan yang benar tentang `extent` di MVT adalah",
+     "code": "",
+     "options": [
+      "Lebar dan tinggi tile dalam koordinat bilangan bulat, umumnya 4096",
+      "Jarak antar tile dalam meter di ekuator",
+      "Jumlah maksimum fitur yang diizinkan ada dalam satu layer sebelum tile ditolak server",
+      "Tingkat zoom tertinggi yang boleh dipakai layer itu"
+     ],
+     "answer": 0,
+     "explanation": "Extent adalah ukuran ruang koordinat lokal tile; nilai bawaan di proto dan yang paling umum adalah 4096."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fitur dengan `tags = [0, 2, 1, 0]` berarti",
+     "code": "",
+     "options": [
+      "key[0] sama dengan 2 dan key[1] sama dengan 0",
+      "values[0] bernilai key[2] dan values[1] bernilai key[0]",
+      "key[0] bernilai values[2] dan key[1] bernilai values[0]",
+      "Fitur punya empat atribut dengan nilai 0, 2, 1, 0"
+     ],
+     "answer": 2,
+     "explanation": "tags adalah deretan pasangan indeks kunci lalu indeks nilai."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Satu fitur MVT boleh berisi campuran titik dan poligon (geometry collection).",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Spesifikasi hanya mendukung POINT, LINESTRING, dan POLYGON; geometry collection tidak didukung."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tujuan utama buffer di luar tepi tile adalah",
+     "code": "",
+     "options": [
+      "Mempercepat kompresi gzip dengan sengaja menambah byte yang berulang",
+      "Mencegah garis dan simbol terpotong lurus di batas tile",
+      "Menyimpan atribut tambahan tiap fitur",
+      "Membuat tile selalu berukuran persis 512 piksel"
+     ],
+     "answer": 1,
+     "explanation": "Fitur yang melintasi batas disalin sedikit ke tile tetangga sehingga render tepi mulus."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "geometri-mvt-zigzag",
+   "title": "Geometri MVT: Command Integer dan Zigzag",
+   "est_minutes": 55,
+   "slide_from": 6,
+   "slide_to": 9,
+   "body": "## Tujuan\n\n- Menguraikan array `geometry` MVT menjadi perintah `MoveTo`, `LineTo`, dan `ClosePath`.\n- Menghitung command integer dan encoding zigzag untuk selisih koordinat.\n- Meng-encode dan men-decode titik, garis, dan poligon dengan tangan.\n- Membedakan ring eksterior dan interior lewat tanda luas (winding order).\n\n## Geometri sebagai urutan perintah\n\nGeometri sebuah fitur MVT bukan daftar koordinat, melainkan **program kecil** untuk pena imajiner. Pena punya posisi yang disebut **cursor**. Untuk perintah pertama di sebuah fitur, cursor ada di `(0, 0)`. Setiap koordinat yang ditulis bukan posisi absolut, melainkan **selisih** dari cursor, lalu cursor pindah ke posisi baru.\n\nTiga perintah ada:\n\n| Perintah | ID | Parameter | Efek |\n|---|---|---|---|\n| MoveTo | 1 | pasangan `dX, dY` | cursor pindah, memulai titik atau bagian baru |\n| LineTo | 2 | pasangan `dX, dY` | menarik garis dari cursor ke titik baru |\n| ClosePath | 7 | tidak ada | menutup ring poligon ke titik awalnya |\n\nSelisih kecil muat dalam sedikit byte (protobuf memakai varint), itulah rahasia kepadatan MVT: garis yang titiknya berdekatan hampir seluruhnya berisi bilangan satu digit.\n\n## Command integer\n\nSetiap perintah diawali satu bilangan bulat tak bertanda yang menggabungkan ID dan **jumlah pengulangan**:\n\n```text\nCommandInteger = (id & 0x7) | (count << 3)\n```\n\nTiga bit bawah menyimpan ID, bit sisanya menyimpan `count`. Contoh perhitungan:\n\n- `MoveTo` sekali: `(1 & 7) | (1 << 3) = 9`\n- `LineTo` tiga kali: `(2 & 7) | (3 << 3) = 26`\n- `MoveTo` dua kali (multipoint): `1 | (2 << 3) = 17`\n- `ClosePath` (count harus 1): `7 | (1 << 3) = 15`\n\nSetelah command integer, tulis `count` pasang parameter. Untuk `ClosePath` tidak ada parameter. Untuk membaca: `id = ci & 7`, `count = ci >> 3`.\n\n## Zigzag untuk selisih negatif\n\nSelisih bisa negatif, padahal varint hemat hanya untuk angka kecil tak bertanda. Solusinya **zigzag encoding**, yang memetakan bilangan bertanda ke bilangan tak bertanda bergantian: 0, -1, 1, -2, 2 menjadi 0, 1, 2, 3, 4.\n\n```text\nencode: ParameterInteger = (value << 1) ^ (value >> 31)\ndecode: value = (ParameterInteger >> 1) ^ (-(ParameterInteger & 1))\n```\n\nTabel kecil untuk dihafal:\n\n| nilai | zigzag |\n|---|---|\n| 0 | 0 |\n| -1 | 1 |\n| 1 | 2 |\n| -2 | 3 |\n| 2 | 4 |\n| 5 | 10 |\n| -5 | 9 |\n\nSpesifikasi menyatakan nilai parameter di luar rentang `-(2^31 - 1)` sampai `2^31 - 1` tidak didukung. Di JavaScript, hati-hati: operator bit bekerja pada integer 32-bit bertanda, jadi hasil `<<` dan `^` bisa negatif untuk selisih sangat besar. Gunakan `>>> 0` bila butuh bilangan tak bertanda.\n\n![Zigzag dan command integer](slide:8)\n\n## Contoh lengkap: garis dan poligon\n\nAmbil tiga titik tile `(3, 6)`, `(8, 12)`, `(20, 34)` sebagai garis. Langkahnya:\n\n1. `MoveTo` sekali ke `(3, 6)`: command `9`, parameter selisih dari `(0,0)` yaitu `(3, 6)` yang dizigzag menjadi `6, 12`.\n2. `LineTo` dua kali. Titik kedua selisih `(5, 6)` menjadi `10, 12`. Titik ketiga selisih `(12, 22)` menjadi `24, 44`. Command: `(2 & 7) | (2 << 3) = 18`.\n\nHasil akhir array geometri: `[9, 6, 12, 18, 10, 12, 24, 44]`. Jika ketiga titik itu adalah ring poligon, tambahkan `ClosePath` (`15`) di akhir: `[9, 6, 12, 18, 10, 12, 24, 44, 15]`. Titik penutup tidak ditulis ulang; spesifikasi bahkan mewajibkan posisi cursor sebelum `ClosePath` **tidak** sama dengan titik awal ring.\n\nUntuk multipoint, satu `MoveTo` dengan `count` lebih dari 1 sudah cukup: titik `(5, 7)` dan `(3, 2)` ditulis `[17, 10, 14, 3, 9]`. Selisih kedua dari titik pertama adalah `(-2, -5)` yang dizigzag menjadi `3, 9`.\n\nUntuk multilinestring, ulangi pasangan `MoveTo`, `LineTo`. Untuk multipolygon, ulangi urutan ring. Satu hal yang sering terlewat: **`ClosePath` tidak menggerakkan cursor**. `MoveTo` berikutnya tetap dihitung dari titik terakhir sebelum penutupan, bukan dari titik awal ring.\n\n## Poligon: eksterior, interior, dan arah\n\nPoligon dalam MVT ditulis sebagai satu ring eksterior diikuti nol atau lebih ring interior (lubang). Bagaimana pembaca tahu mana yang lubang? Lewat **tanda luas** hasil rumus shoelace (surveyor's formula) pada koordinat tile:\n\n- Ring dengan luas **positif** adalah eksterior.\n- Ring dengan luas **negatif** adalah interior.\n- Ring interior harus langsung mengikuti ring eksteriornya.\n\nKarena sumbu Y tile mengarah ke bawah, ring eksterior tampak berputar searah jarum jam di layar. Rumus luas bertanda `A = (1/2) * sum(x[i] * y[i+1] - x[i+1] * y[i])`. Untuk ring contoh di atas, jumlahnya 38 dan luasnya 19 (positif), jadi eksterior. Bila urutan titik dibalik, luasnya -19 dan dekoder menafsirkannya sebagai lubang.\n\nKesalahan encoder yang paling umum: menulis ring dengan arah terbalik sehingga poligon \"menghilang\" atau muncul lubang yang tidak ada. Ketika kamu menulis konverter sendiri, uji arah ring di sini lebih dulu.\n\nJenis ring juga menentukan cara membaca multipolygon: bila hanya ada satu eksterior, hasilnya satu poligon; setiap eksterior baru menandai poligon berikutnya, dan ring interior melekat ke eksterior terdekat sebelumnya.\n\n## Menulis encoder dan decoder\n\nEncoder untuk garis hanyalah tiga langkah: tulis `MoveTo`, hitung selisih tiap titik dari cursor, zigzag, lalu tulis `LineTo`. Decoder membalik prosesnya dengan loop yang membaca command integer, lalu `count` pasang parameter, sambil memperbarui cursor. Latihan di bawah meminta kamu menulis keduanya. Setelah itu, uji dengan data nyata: ambil tile dari `tippecanoe-decode` atau `pmtiles tile`, decode geometri, dan cocokkan dengan GeoJSON.\n\n## Rangkuman\n\n- Geometri MVT adalah urutan perintah `MoveTo` (1), `LineTo` (2), `ClosePath` (7) dengan koordinat sebagai selisih dari cursor.\n- Command integer = `(id & 7) | (count << 3)`; `ClosePath` selalu count 1 tanpa parameter.\n- Parameter ditulis zigzag: `(v << 1) ^ (v >> 31)`; urutan 0, -1, 1, -2, 2 menjadi 0, 1, 2, 3, 4.\n- Ring poligon tidak mengulang titik awal, dan `ClosePath` tidak memindahkan cursor.\n- Ring eksterior berluas positif dan interior berluas negatif menurut rumus shoelace pada koordinat tile.\n- Multi-geometri dibuat dengan mengulang perintah dalam satu array `geometry`.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Command integer untuk `LineTo` sebanyak 3 kali adalah",
+     "code": "",
+     "options": [
+      "19",
+      "26",
+      "27",
+      "13"
+     ],
+     "answer": 1,
+     "explanation": "Rumusnya (2 & 7) | (3 << 3) = 2 + 24 = 26."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Hasil zigzag untuk nilai -5 adalah",
+     "code": "",
+     "options": [
+      "10",
+      "5",
+      "9",
+      "-9"
+     ],
+     "answer": 2,
+     "explanation": "(-5 << 1) ^ (-5 >> 31) = -10 ^ -1 = 9."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`ClosePath` memindahkan cursor ke titik awal ring.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Spesifikasi menyatakan ClosePath tidak mengubah posisi cursor."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Ring poligon dianggap interior (lubang) bila",
+     "code": "",
+     "options": [
+      "Jumlah titiknya kurang dari empat",
+      "Ia ditulis lebih dulu daripada ring eksterior di dalam array geometry",
+      "Ia memakai command LineTo, bukan MoveTo",
+      "Luasnya negatif menurut rumus shoelace di koordinat tile"
+     ],
+     "answer": 3,
+     "explanation": "Tanda luas ring menentukan eksterior atau interior."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Array geometri `[9, 6, 12, 18, 10, 12, 24, 44]` mewakili",
+     "code": "",
+     "options": [
+      "Garis tiga titik (3,6), (8,12), (20,34)",
+      "Tiga titik terpisah di tile",
+      "Poligon tertutup dengan tiga sisi",
+      "Garis dua titik dengan selisih negatif"
+     ],
+     "answer": 0,
+     "explanation": "Satu MoveTo ke (3,6), lalu dua LineTo dengan selisih (5,6) dan (12,22)."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Zigzag dan command integer",
+     "prompt": "Tulis empat fungsi yang dipakai encoder geometri MVT (spesifikasi 2.1):\n\n- `zigzag(n)`: ParameterInteger dari bilangan bulat bertanda `n` (32-bit), hasilnya bilangan tak bertanda.\n- `unzigzag(z)`: kebalikannya.\n- `commandInteger(id, count)`: command integer; ID di 3 bit bawah, jumlah perintah di bit sisanya.\n- `bacaCommand(ci)`: objek `{ id, count }` dari command integer.\n\nContoh: `zigzag(-2)` adalah `3`, `commandInteger(1, 2)` adalah `17`.",
+     "starter": {
+      "code": "function zigzag(n) {\n  // tulis kode di sini\n  return 0;\n}\n\nfunction unzigzag(z) {\n  return 0;\n}\n\nfunction commandInteger(id, count) {\n  return 0;\n}\n\nfunction bacaCommand(ci) {\n  return { id: 0, count: 0 };\n}\n"
+     },
+     "solution": {
+      "code": "function zigzag(n) {\n  return ((n << 1) ^ (n >> 31)) >>> 0;\n}\n\nfunction unzigzag(z) {\n  return (z >>> 1) ^ -(z & 1);\n}\n\nfunction commandInteger(id, count) {\n  return (id & 7) | (count << 3);\n}\n\nfunction bacaCommand(ci) {\n  return { id: ci & 7, count: ci >>> 3 };\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Urutan zigzag 0, -1, 1, -2, 2",
+       "check": "[0, -1, 1, -2, 2].map(zigzag).join() === '0,1,2,3,4'"
+      },
+      {
+       "name": "Nilai besar dan negatif",
+       "check": "zigzag(5) === 10 && zigzag(-5) === 9 && zigzag(1000) === 2000 && zigzag(-1000) === 1999"
+      },
+      {
+       "name": "unzigzag membalik zigzag",
+       "check": "[-1000, -7, -1, 0, 1, 6, 4096].every((v) => unzigzag(zigzag(v)) === v)"
+      },
+      {
+       "name": "Command integer MoveTo, LineTo, ClosePath",
+       "check": "commandInteger(1, 1) === 9 && commandInteger(2, 3) === 26 && commandInteger(7, 1) === 15 && commandInteger(1, 2) === 17"
+      },
+      {
+       "name": "bacaCommand membalik commandInteger",
+       "check": "(() => { const c = bacaCommand(26); const d = bacaCommand(15); return c.id === 2 && c.count === 3 && d.id === 7 && d.count === 1; })()"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Encode dan decode geometri MVT",
+     "prompt": "Bangun geometri MVT dari titik koordinat tile. Fungsi `zigzag`, `unzigzag`, dan `commandInteger` sudah tersedia. Tulis:\n\n- `encodeGaris(titik)`: array integer geometri untuk LINESTRING. Satu `MoveTo` (1 titik), lalu satu `LineTo` untuk sisa titik. Setiap koordinat ditulis sebagai selisih dari kursor sebelumnya (kursor awal `[0, 0]`), lalu di-zigzag.\n- `encodeRing(titik)`: sama, tetapi diakhiri `ClosePath` (`15`). Titik penutup **tidak** diulang.\n- `decodeGeometri(arr)`: array bagian, tiap `MoveTo` memulai bagian baru berisi titik absolut. `ClosePath` tidak menambah titik.\n- `luasRing(ring)`: luas bertanda dengan rumus shoelace `sum(x[i]*y[i+1] - x[i+1]*y[i]) / 2`. Positif berarti ring eksterior (sumbu Y ke bawah).\n\nContoh dari spesifikasi: ring `[[3,6],[8,12],[20,34]]` menjadi `[9,6,12,18,10,12,24,44,15]`.",
+     "starter": {
+      "code": "function encodeGaris(titik) {\n  // tulis kode di sini\n  return [];\n}\n\nfunction encodeRing(titik) {\n  return [];\n}\n\nfunction decodeGeometri(arr) {\n  return [];\n}\n\nfunction luasRing(ring) {\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "function encodeGaris(titik) {\n  const out = [commandInteger(1, 1)];\n  let cx = 0, cy = 0;\n  const taruh = ([x, y]) => {\n    out.push(zigzag(x - cx), zigzag(y - cy));\n    cx = x; cy = y;\n  };\n  taruh(titik[0]);\n  out.push(commandInteger(2, titik.length - 1));\n  titik.slice(1).forEach(taruh);\n  return out;\n}\n\nfunction encodeRing(titik) {\n  return [...encodeGaris(titik), commandInteger(7, 1)];\n}\n\nfunction decodeGeometri(arr) {\n  const bagian = [];\n  let x = 0, y = 0, i = 0, cur = null;\n  while (i < arr.length) {\n    const id = arr[i] & 7, n = arr[i] >>> 3;\n    i++;\n    if (id === 7) continue;\n    for (let k = 0; k < n; k++) {\n      x += unzigzag(arr[i++]);\n      y += unzigzag(arr[i++]);\n      if (id === 1) { cur = []; bagian.push(cur); }\n      cur.push([x, y]);\n    }\n  }\n  return bagian;\n}\n\nfunction luasRing(ring) {\n  let s = 0;\n  for (let i = 0; i < ring.length; i++) {\n    const [a, b] = ring[i], [c, d] = ring[(i + 1) % ring.length];\n    s += a * d - c * b;\n  }\n  return s / 2;\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Garis tiga titik",
+       "check": "JSON.stringify(encodeGaris([[3, 6], [8, 12], [20, 34]])) === '[9,6,12,18,10,12,24,44]'"
+      },
+      {
+       "name": "Ring ditutup dengan 15",
+       "check": "JSON.stringify(encodeRing([[3, 6], [8, 12], [20, 34]])) === '[9,6,12,18,10,12,24,44,15]'"
+      },
+      {
+       "name": "Selisih bisa negatif",
+       "check": "JSON.stringify(encodeGaris([[10, 10], [7, 12]])) === '[9,20,20,10,5,4]'"
+      },
+      {
+       "name": "Decode ring",
+       "check": "JSON.stringify(decodeGeometri([9, 6, 12, 18, 10, 12, 24, 44, 15])) === '[[[3,6],[8,12],[20,34]]]'"
+      },
+      {
+       "name": "Decode multipoint dari spesifikasi",
+       "check": "JSON.stringify(decodeGeometri([17, 10, 14, 3, 9])) === '[[[5,7]],[[3,2]]]'"
+      },
+      {
+       "name": "Encode lalu decode kembali dan luas bertanda memisahkan eksterior dan interior",
+       "check": "((() => { const g = [[0, 0], [4096, 0], [4096, 4096], [0, 4096]]; return JSON.stringify(decodeGeometri(encodeRing(g))) === JSON.stringify([g]); })()) && (luasRing([[3, 6], [8, 12], [20, 34]]) === 19 && luasRing([[3, 6], [20, 34], [8, 12]]) === -19)"
+      }
+     ],
+     "setup": "function zigzag(n) { return ((n << 1) ^ (n >> 31)) >>> 0; }\nfunction unzigzag(z) { return (z >>> 1) ^ -(z & 1); }\nfunction commandInteger(id, count) { return (id & 7) | (count << 3); }"
+    }
+   ]
+  },
+  {
+   "slug": "skema-tile-xyz-tms-quadkey",
+   "title": "Skema Tile: XYZ, TMS, dan Quadkey",
+   "est_minutes": 50,
+   "slide_from": 10,
+   "slide_to": 13,
+   "body": "## Tujuan\n\n- Menjelaskan skema tile XYZ pada Web Mercator dan jumlah tile tiap zoom.\n- Mengonversi antara XYZ dan TMS, serta antara koordinat bumi dan nomor tile.\n- Menghitung quadkey dan memahami hubungan induk-anak.\n- Menghitung berapa tile yang menutup sebuah bounding box pada zoom tertentu.\n\n## Piramida tile\n\nSemua alat di kelas ini sepakat pada satu skema: **piramida tile Web Mercator**. Pada zoom `z`, dunia dibagi menjadi `2^z` kolom dan `2^z` baris, jadi ada `4^z` tile. Satu tile diidentifikasi tiga bilangan bulat `z/x/y`:\n\n- `z`: tingkat zoom, mulai dari 0 (satu tile mencakup seluruh dunia).\n- `x`: kolom, dihitung dari barat (0) ke timur.\n- `y`: baris, dihitung dari **utara** (0) ke selatan pada skema XYZ.\n\nTiap tile induk terbagi menjadi empat tile anak pada zoom berikutnya. Pertumbuhannya eksponensial, dan inilah yang menentukan biaya skala besar:\n\n| Zoom | Jumlah tile dunia | Komentar |\n|---|---|---|\n| 0 | 1 | seluruh dunia |\n| 1 | 4 | |\n| 2 | 16 | |\n| 10 | 1.048.576 | kota terlihat jelas |\n| 12 | 16.777.216 | |\n| 14 | 268.435.456 | |\n\nMenjumlahkan zoom 0 sampai 14 memberi 357.913.941 tile (rumus: `(4^(z+1) - 1) / 3`). Itu angka untuk **seluruh dunia**, termasuk samudra. Untuk wilayah tertentu angkanya jauh lebih kecil, dan kita akan menghitungnya sebentar lagi.\n\nPeta Web Mercator memotong lintang di sekitar ±85,0511287798 derajat supaya dunia berbentuk persegi. Di luar lintang itu tidak ada tile.\n\n![Skema tile XYZ](slide:10)\n\n## XYZ versus TMS\n\nAda dua konvensi arah sumbu Y:\n\n- **XYZ** (juga disebut \"Google/OSM scheme\"): `y = 0` di **utara**. Dipakai OpenStreetMap, MapLibre, Leaflet, dan sebagian besar server tile.\n- **TMS** (Tile Map Service): `y = 0` di **selatan**.\n\nMengonversinya cukup membalik baris: `y_tms = 2^z - 1 - y_xyz`, dan rumus yang sama berlaku di arah sebaliknya. Contoh pada zoom 12, `y = 2126` di XYZ menjadi `4096 - 1 - 2126 = 1969` di TMS.\n\nKenapa kamu perlu peduli? Karena spesifikasi **MBTiles** menyimpan `tile_row` dalam skema TMS. Bila kamu membaca langsung dari berkas MBTiles dengan SQL, baris yang kamu kirim ke klien XYZ harus dibalik. Kebanyakan server (Martin, misalnya) melakukannya untukmu, tetapi galat \"tile ada, tapi di tempat yang salah\" hampir selalu berasal dari lupa membalik Y. Di MapLibre, sumber dapat memakai opsi `scheme: \"tms\"` bila server memang menyajikan TMS.\n\n## Dari koordinat ke nomor tile\n\nUntuk titik `(lon, lat)` pada zoom `z`, dengan `n = 2^z`:\n\n```js\nconst x = Math.floor(((lon + 180) / 360) * n);\nconst rad = (lat * Math.PI) / 180;\nconst y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);\n```\n\nBujur dipetakan linear, sedangkan lintang melewati proyeksi Mercator (logaritma) sehingga tile makin \"pendek\" ke arah kutub dalam satuan derajat. Contoh yang akan kamu pakai berulang: Bandung `(107.6, -6.9)` berada di tile `10/818/531` dan `12/3272/2126`.\n\nArah sebaliknya, dari tile ke batas, memberi bounding box `[barat, selatan, timur, utara]`:\n\n```text\nlon(i) = i / n * 360 - 180\nlat(j) = atan(sinh(pi * (1 - 2 * j / n))) * 180 / pi\nbarat = lon(x), timur = lon(x + 1), utara = lat(y), selatan = lat(y + 1)\n```\n\nKarena Mercator, tile pada zoom sama punya lebar bujur yang sama tetapi lebar lintang yang berbeda.\n\n## Quadkey\n\n**Quadkey** (dipopulerkan Bing Maps) menyandikan `z/x/y` menjadi satu string digit 0 sampai 3, satu digit per zoom. Untuk setiap level dari paling atas: digit = `1` bila bit X menyala, ditambah `2` bila bit Y menyala. Contoh klasik: `x = 3, y = 5, z = 3` menjadi `\"213\"`.\n\nSifat pentingnya:\n\n- **Panjang string = zoom**, jadi zoom 0 menghasilkan string kosong.\n- **Prefiks = induk**: quadkey sebuah tile selalu diawali quadkey induknya. Mencari semua tile anak cukup dengan pencarian prefiks.\n- Satu kunci tunggal dapat dipakai sebagai indeks basis data atau kunci objek di penyimpanan.\n\nQuadkey cocok untuk kunci partisi dan awalan nama berkas; kamu akan melihat versi lain gagasan ini, kurva Hilbert, saat membahas PMTiles.\n\n## Berapa tile menutup sebuah wilayah?\n\nPertanyaan perencanaan paling sering: \"berapa tile kalau kita bangun peta ini sampai zoom Z?\" Jawabannya dari dua sudut bounding box, barat laut dan tenggara:\n\n```js\nconst [x0, y0] = lonLatKeTile(barat, utara, z);\nconst [x1, y1] = lonLatKeTile(timur, selatan, z);\nconst jumlah = (x1 - x0 + 1) * (y1 - y0 + 1);\n```\n\nUntuk bounding box Indonesia `[95, -11, 141, 6]`, hasilnya seperti berikut (angka dari persegi panjang, jadi laut ikut terhitung):\n\n| Zoom | Tile | Kumulatif |\n|---|---|---|\n| 0 | 1 | 1 |\n| 4 | 6 | 15 |\n| 8 | 442 | 633 |\n| 10 | 6.600 | 8.883 |\n| 12 | 102.375 | 137.032 |\n| 14 | 1.629.910 | 2.174.614 |\n\nSetiap zoom menambah sekitar empat kali lipat tile. Aturan ini akan menjadi dasar pemilihan zoom maksimum nanti: **zoom paling dalam mendominasi hampir seluruh biaya** (di tabel, zoom 14 saja sekitar 75 persen total tile). Itu pula alasan data jarang disiapkan sampai zoom 16 atau 18 untuk seluruh negara, melainkan memanfaatkan overzoom di klien.\n\n## Overzoom\n\nMapLibre dapat menampilkan tile zoom 14 pada zoom peta 17 dengan memperbesar geometrinya (overzoom). Opsi `maxzoom` di sumber vector memberi tahu klien: \"jangan minta tile di atas zoom ini; pakai tile zoom ini lalu perbesar\". Karena geometri vektor tidak buram saat diperbesar, overzoom hampir tak terasa selama data memang tidak lebih detail dari zoom tersebut. Ini pengungkit biaya termurah dalam seluruh pipeline.\n\n## Rangkuman\n\n- Pada zoom `z` ada `4^z` tile Web Mercator; jumlah kumulatif sampai zoom `z` adalah `(4^(z+1) - 1) / 3`.\n- XYZ memulai Y dari utara, TMS dari selatan; konversinya `y' = 2^z - 1 - y`, dan MBTiles memakai TMS.\n- Koordinat ke tile: bujur linear, lintang lewat logaritma Mercator, dengan lintang dipotong ±85,0511287798.\n- Quadkey adalah string digit 0-3 sepanjang zoom, dan quadkey induk adalah prefiks quadkey anak.\n- Jumlah tile untuk bbox dihitung dari sudut barat laut dan tenggara.\n- Zoom terdalam mendominasi biaya, jadi `maxzoom` plus overzoom adalah penghemat terbesar.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa jumlah tile dunia pada zoom 10?",
+     "code": "",
+     "options": [
+      "10.240",
+      "1.048.576",
+      "2.097.152, yaitu 2^21",
+      "262.144"
+     ],
+     "answer": 1,
+     "explanation": "4^10 = 1.048.576."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tile XYZ `12/3272/2126` pada skema TMS memiliki Y sebesar",
+     "code": "",
+     "options": [
+      "2126, tidak berubah sama sekali",
+      "2125",
+      "1969",
+      "1970"
+     ],
+     "answer": 2,
+     "explanation": "y_tms = 2^12 - 1 - 2126 = 4095 - 2126 = 1969."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Quadkey sebuah tile selalu diawali dengan quadkey tile induknya.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Satu digit ditambahkan per zoom, sehingga prefiks mengikuti garis induk."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa MBTiles sering memunculkan galat tile \"di tempat yang salah\"?",
+     "code": "",
+     "options": [
+      "tile_row di MBTiles memakai skema TMS sedangkan klien umumnya XYZ",
+      "MBTiles hanya mendukung zoom 0 sampai 10",
+      "MBTiles menyimpan bujur dan lintang dalam urutan terbalik untuk semua tile",
+      "SQLite menghitung indeks mulai dari nol"
+     ],
+     "answer": 0,
+     "explanation": "Spesifikasi MBTiles memakai TMS, jadi Y harus dibalik saat menyajikan ke klien XYZ."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Zoom yang paling mendominasi total jumlah tile sebuah piramida adalah",
+     "code": "",
+     "options": [
+      "Zoom 0 sampai 2",
+      "Zoom paling dalam",
+      "Zoom tengah",
+      "Semua zoom sama berpengaruh"
+     ],
+     "answer": 1,
+     "explanation": "Tiap zoom menambah sekitar 4 kali lipat tile, sehingga yang terdalam memuat sebagian besar."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "XYZ, TMS, dan batas tile",
+     "prompt": "Tulis tiga fungsi untuk skema tile Web Mercator:\n\n- `yTms(z, y)`: balik sumbu Y antara XYZ (asal kiri atas) dan TMS (asal kiri bawah). Rumusnya simetris, jadi fungsi yang sama dipakai di dua arah.\n- `lonLatKeTile(lon, lat, z)`: `[x, y]` tile XYZ yang memuat titik (lintang dipotong ke 85,0511287798).\n- `tileKeBbox(z, x, y)`: `[barat, selatan, timur, utara]` dalam derajat. Lintang: `atan(sinh(pi * (1 - 2 * y / n)))`.\n\nContoh: Bandung (107.6, -6.9) pada zoom 12 ada di tile `3272/2126`.",
+     "starter": {
+      "code": "function yTms(z, y) {\n  // tulis kode di sini\n  return y;\n}\n\nfunction lonLatKeTile(lon, lat, z) {\n  return [0, 0];\n}\n\nfunction tileKeBbox(z, x, y) {\n  return [0, 0, 0, 0];\n}\n"
+     },
+     "solution": {
+      "code": "function yTms(z, y) {\n  return 2 ** z - 1 - y;\n}\n\nfunction lonLatKeTile(lon, lat, z) {\n  const n = 2 ** z;\n  const rad = (Math.max(-85.0511287798, Math.min(85.0511287798, lat)) * Math.PI) / 180;\n  const x = Math.floor(((lon + 180) / 360) * n);\n  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);\n  return [x, y];\n}\n\nfunction tileKeBbox(z, x, y) {\n  const n = 2 ** z;\n  const lon = (i) => (i / n) * 360 - 180;\n  const lat = (j) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * j) / n))) * 180) / Math.PI;\n  return [lon(x), lat(y + 1), lon(x + 1), lat(y)];\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Flip Y XYZ ke TMS",
+       "check": "yTms(3, 5) === 2 && yTms(0, 0) === 0 && yTms(12, 2126) === 1969"
+      },
+      {
+       "name": "Flip Y dua arah kembali ke awal",
+       "check": "yTms(10, yTms(10, 531)) === 531"
+      },
+      {
+       "name": "Bandung zoom 10 dan 12",
+       "check": "lonLatKeTile(107.6, -6.9, 10).join() === '818,531' && lonLatKeTile(107.6, -6.9, 12).join() === '3272,2126'"
+      },
+      {
+       "name": "Titik (0,0) ada di tile kanan bawah zoom 1",
+       "check": "lonLatKeTile(0, 0, 1).join() === '1,1'"
+      },
+      {
+       "name": "Lintang ekstrem dipotong",
+       "check": "lonLatKeTile(-180, 89, 3).join() === '0,0'"
+      },
+      {
+       "name": "Bbox tile dunia dan bbox tile zoom 1 kiri atas dan titik ada di dalam bbox tilenya",
+       "check": "((() => { const b = tileKeBbox(0, 0, 0); return b[0] === -180 && b[2] === 180 && Math.abs(b[3] - 85.0511287798) < 1e-6 && Math.abs(b[1] + 85.0511287798) < 1e-6; })()) && (((() => { const b = tileKeBbox(1, 0, 0); return b[0] === -180 && b[2] === 0 && Math.abs(b[1]) < 1e-9 && Math.abs(b[3] - 85.0511287798) < 1e-6; })()) && ((() => { const [x, y] = lonLatKeTile(107.6, -6.9, 12); const b = tileKeBbox(12, x, y); return 107.6 >= b[0] && 107.6 < b[2] && -6.9 > b[1] && -6.9 <= b[3]; })()))"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Quadkey dan cakupan bbox",
+     "prompt": "Fungsi `lonLatKeTile(lon, lat, z)` sudah tersedia. Tulis:\n\n- `quadkey(z, x, y)`: string quadkey ala Bing Maps. Untuk tiap level dari yang paling atas, digit = `1` bila bit X menyala ditambah `2` bila bit Y menyala. Zoom 0 menghasilkan string kosong.\n- `dariQuadkey(q)`: objek `{ z, x, y }`.\n- `tileDalamBbox(bbox, z)`: objek `{ x0, x1, y0, y1, jumlah }`, rentang tile XYZ yang menutup `bbox = [barat, selatan, timur, utara]` (sudut barat laut dan tenggara menentukan rentang).\n\nContoh: tile `x=3, y=5` pada zoom 3 memiliki quadkey `\"213\"`.",
+     "starter": {
+      "code": "function quadkey(z, x, y) {\n  // tulis kode di sini\n  return \"\";\n}\n\nfunction dariQuadkey(q) {\n  return { z: 0, x: 0, y: 0 };\n}\n\nfunction tileDalamBbox(bbox, z) {\n  return { x0: 0, x1: 0, y0: 0, y1: 0, jumlah: 0 };\n}\n"
+     },
+     "solution": {
+      "code": "function quadkey(z, x, y) {\n  let q = \"\";\n  for (let i = z; i > 0; i--) {\n    const m = 1 << (i - 1);\n    q += (x & m ? 1 : 0) + (y & m ? 2 : 0);\n  }\n  return q;\n}\n\nfunction dariQuadkey(q) {\n  let x = 0, y = 0;\n  for (const ch of q) {\n    const d = Number(ch);\n    x = x * 2 + (d & 1);\n    y = y * 2 + (d >> 1);\n  }\n  return { z: q.length, x, y };\n}\n\nfunction tileDalamBbox(bbox, z) {\n  const [x0, y0] = lonLatKeTile(bbox[0], bbox[3], z);\n  const [x1, y1] = lonLatKeTile(bbox[2], bbox[1], z);\n  return { x0, x1, y0, y1, jumlah: (x1 - x0 + 1) * (y1 - y0 + 1) };\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Quadkey contoh Bing",
+       "check": "quadkey(3, 3, 5) === '213'"
+      },
+      {
+       "name": "Quadkey zoom 0 kosong, zoom 1 satu digit",
+       "check": "quadkey(0, 0, 0) === '' && quadkey(1, 1, 0) === '1' && quadkey(1, 0, 1) === '2' && quadkey(1, 1, 1) === '3'"
+      },
+      {
+       "name": "Quadkey Bandung zoom 10",
+       "check": "quadkey(10, 818, 531) === '3100130032'"
+      },
+      {
+       "name": "dariQuadkey membalik",
+       "check": "(() => { const t = dariQuadkey('213'); const u = dariQuadkey(quadkey(10, 818, 531)); return t.z === 3 && t.x === 3 && t.y === 5 && u.x === 818 && u.y === 531; })()"
+      },
+      {
+       "name": "Quadkey tile anak diawali quadkey induk",
+       "check": "quadkey(5, 25, 17).startsWith(quadkey(4, 12, 8))"
+      },
+      {
+       "name": "Bbox kecil di sekitar Bandung dan rentang tile Indonesia zoom 8",
+       "check": "(tileDalamBbox([107.5, -7.0, 107.7, -6.8], 12).jumlah === 9) && ((() => { const r = tileDalamBbox([95, -11, 141, 6], 8); return r.x0 === 195 && r.x1 === 228 && r.y0 === 123 && r.y1 === 135 && r.jumlah === 442; })())"
+      }
+     ],
+     "setup": "function lonLatKeTile(lon, lat, z) {\n  const n = 2 ** z;\n  const rad = (Math.max(-85.0511287798, Math.min(85.0511287798, lat)) * Math.PI) / 180;\n  const x = Math.floor(((lon + 180) / 360) * n);\n  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);\n  return [x, y];\n}"
+    }
+   ]
+  },
+  {
+   "slug": "tippecanoe-dan-planetiler",
+   "title": "Membuat Tile: Tippecanoe, Planetiler, dan Simplifikasi",
+   "est_minutes": 55,
+   "slide_from": 14,
+   "slide_to": 17,
+   "body": "## Tujuan\n\n- Menjalankan Tippecanoe dengan opsi inti: `-zg`, `-z`, `-Z`, `-l`, `-x`/`-y`, `--drop-densest-as-needed`, `--coalesce`, dan opsi batas.\n- Membedakan strategi menjatuhkan fitur, menggabungkan fitur, dan menyederhanakan geometri.\n- Menghitung toleransi simplifikasi dari resolusi piksel tiap zoom.\n- Menjelaskan peran Planetiler dan skema OpenMapTiles untuk peta dasar.\n\n## Tippecanoe: dari GeoJSON ke piramida tile\n\n**Tippecanoe** (dikelola Erica Fischer di Felt, repo `felt/tippecanoe`) membangun tileset vektor dari GeoJSON, FlatGeobuf, atau CSV. Filosofinya, dari README, adalah menampilkan **kepadatan dan tekstur data di setiap zoom** daripada memberi kamu satu versi yang disederhanakan atau dikelompokkan. Cek rilis terbaru di halaman Releases sebelum memasang; seri 2.x adalah yang aktif.\n\nTitik awal yang direkomendasikan README:\n\n```bash\ntippecanoe -zg -o desa.pmtiles --drop-densest-as-needed desa.geojson\n```\n\nOutput bisa berekstensi `.mbtiles` atau `.pmtiles`; Tippecanoe menulis keduanya. Tanpa berkas input, ia membaca GeoJSON dari standard input. Tiap berkas input menjadi satu layer, bernama sesuai nama berkas.\n\n## Opsi yang paling sering dipakai\n\n| Opsi | Arti |\n|---|---|\n| `-zg` | menebak zoom maksimum dari jarak antar fitur |\n| `-z N` | zoom maksimum (bawaan 14) |\n| `-Z N` | zoom minimum (bawaan 0) |\n| `-l nama` | nama layer, menggantikan nama berkas |\n| `-L nama:berkas` | nama layer per berkas |\n| `-x atribut` | buang atribut itu; boleh diulang |\n| `-y atribut` | **simpan hanya** atribut ini; boleh diulang |\n| `-f` | timpa berkas output jika sudah ada |\n| `-P` | baca GeoJSON baris-per-baris secara paralel |\n\n`-zg` bagus untuk mulai, tetapi sebuah tebakan. README sendiri menyarankan memakai `-z` yang lebih tinggi bila hasilnya kurang detail. Gunakan `-x` dan `-y` agresif: seperti dibahas di bab MVT, setiap atribut yang tidak dipakai peta adalah pemborosan. README menyarankan `-x` bila terlalu banyak fitur dijatuhkan.\n\n### Mengendalikan ukuran tile\n\nTippecanoe memegang dua batas bawaan per tile: **500 KB** ukuran terkompresi dan **200.000 fitur**. Bila sebuah tile melebihi batas, Tippecanoe berusaha menyelamatkannya sesuai strategi yang kamu pilih:\n\n- `--drop-densest-as-needed` (`-as`): menaikkan jarak minimum antar fitur sampai tile muat. Jarak yang ditemukan berlaku untuk **seluruh zoom** itu, jadi tampilannya tetap konsisten.\n- `--coalesce-densest-as-needed` (`-aS`): menggabungkan fitur terpadat ke fitur di dekatnya. Cocok untuk poligon karena luas total tetap terjaga.\n- `--drop-smallest-as-needed` (`-an`): membuang fitur terkecil (garis terpendek, poligon tersempit).\n- `--extend-zooms-if-still-dropping` (`-ae`): bila di zoom maksimum masih ada fitur yang dijatuhkan, tambah zoom sampai semuanya muat.\n- `-pf` (`--no-feature-limit`) dan `-pk` (`--no-tile-size-limit`): mematikan batas 200.000 fitur dan 500 KB. Gunakan hanya bila kamu benar-benar tahu konsekuensi pada klien.\n\nDua opsi lain sering muncul di resep. `--coalesce` (`-ac`) menggabungkan fitur **berurutan yang atributnya sama** (misalnya ribuan petak lahan ber-kelas sama) dan sebaiknya dipasangkan dengan `--reorder` (`-ao`) agar fitur beratribut sama saling berdekatan. Sedangkan `-B` (base zoom) dan `-r` (drop rate, bawaan 2,5) mengatur penipisan titik di zoom rendah. Gunakan `-r1` bila kamu memakai klaster sendiri.\n\nContoh untuk poligon batas desa nasional:\n\n```bash\ntippecanoe -zg -o desa.pmtiles -l desa \\\n  -y kode -y nama -y penduduk \\\n  --coalesce-densest-as-needed --extend-zooms-if-still-dropping \\\n  desa.geojson\n```\n\n![Opsi inti Tippecanoe](slide:15)\n\n## Simplifikasi mengikuti zoom\n\nDi zoom 5 satu piksel layar mencakup sekitar 2,4 km di ekuator; garis pantai dengan titik tiap 10 meter jelas mubazir. Simplifikasi geometri per zoom adalah sumber penghematan terbesar kedua setelah pembuangan fitur.\n\nPrinsipnya sederhana: **toleransi simplifikasi sebanding dengan ukuran piksel pada zoom itu**. Resolusi Web Mercator di ekuator dengan tile 512 piksel:\n\n```text\nresolusi(z) = 40075016,686 / (512 * 2^z)  meter per piksel\nz = 0  -> 78271,5 m\nz = 10 -> 76,4 m\nz = 14 -> 4,78 m\n```\n\n(Pada tile 256 piksel angkanya dua kali lipat.) Titik yang menyimpang dari garis lurus kurang dari satu piksel tidak akan terlihat, jadi boleh dibuang. Algoritma klasiknya **Douglas-Peucker**: pertahankan titik ujung, cari titik tengah terjauh dari garis penghubung ujung; bila jaraknya melebihi toleransi, pertahankan titik itu dan ulangi pada dua sisinya; bila tidak, buang semua titik tengah. Tippecanoe memakai Douglas-Peucker secara bawaan dan menyediakan Visvalingam lewat `-av`.\n\nOpsi yang relevan:\n\n- `-S skala`: kalikan toleransi bawaan dengan `skala` (nilai lebih besar berarti lebih agresif).\n- `-ps` (`--no-line-simplification`): matikan simplifikasi.\n- `-pS`: jangan sederhanakan di zoom maksimum, tetapi sederhanakan di zoom di bawahnya.\n- `-pn`: jangan hapus simpul yang dipakai bersama garis atau cincin lain, supaya batas berbagi antara dua poligon tetap menyatu tanpa celah.\n\nPerhatikan jebakan batas bersama: bila dua desa bertetangga disederhanakan **sendiri-sendiri**, batas di antaranya bisa menghasilkan celah atau tumpang tindih. Itulah alasan opsi simpul bersama itu ada.\n\n## Detail koordinat\n\nResolusi koordinat tile ditentukan `-d` (detail di zoom maksimum, bawaan 12 atau 4096 satuan) dan `-D` (detail di zoom lebih rendah, bawaan 12). Bila tile terlalu besar, Tippecanoe mencoba mengurangi detail sampai batas `-m` (bawaan 7) sebelum menyerah. Buffer diatur `-b`, bawaan 5 piksel layar dari 256.\n\n## Planetiler dan OpenMapTiles\n\nUntuk **peta dasar** (jalan, bangunan, air, label) kamu tidak mulai dari GeoJSON, melainkan dari data OpenStreetMap. **Planetiler** (repo `onthegomap/planetiler`) adalah program yang membaca ekstrak OSM `.osm.pbf`, Natural Earth, dan sumber lain, lalu menulis MBTiles atau PMTiles. README menyebut ia dirancang hemat memori sehingga peta dunia bisa dibangun dalam beberapa jam pada satu mesin, tanpa alat eksternal. Contoh dari README:\n\n```bash\nplanetiler --area=monaco --output=monaco.pmtiles\n```\n\nBerkas yang belum ada diunduh otomatis. Planetiler tersedia sebagai biner mandiri atau berkas `.jar` (README menyebut jar memerlukan Java 25 atau lebih baru; cek persyaratan terkini).\n\nPlanetiler menjalankan sebuah **profil** yang menentukan layer apa yang dihasilkan. Profil paling terkenal adalah **OpenMapTiles**: skema layer terbuka (`water`, `landcover`, `transportation`, `building`, `place`, dan seterusnya) dengan atribut dan aturan zoom yang sudah ditetapkan. Banyak style MapLibre publik ditulis untuk skema ini. Secara konsep, memakai skema yang sudah ada berarti kamu tidak perlu mendesain sendiri aturan simplifikasi dan zoom tiap fitur, dan style pihak ketiga langsung kompatibel. Untuk data tematik milikmu sendiri (statistik desa, jaringan irigasi) gunakan Tippecanoe atau PostGIS; peta dasar dari Planetiler berada di bawah peta tematikmu.\n\n## Memilih alat\n\n| Situasi | Pilihan wajar |\n|---|---|\n| GeoJSON atau CSV hasil olahan, sesekali berubah | Tippecanoe |\n| Data hidup di PostGIS, sering diedit | `ST_AsMVT` atau server tile (bab berikutnya) |\n| Peta dasar dari OSM | Planetiler dengan skema OpenMapTiles |\n| Menggabung beberapa tileset | `tile-join` (bagian dari Tippecanoe) |\n\n## Rangkuman\n\n- Tippecanoe membangun MBTiles atau PMTiles dari GeoJSON, FlatGeobuf, atau CSV; titik awalnya `-zg` plus `--drop-densest-as-needed`.\n- Batas bawaan per tile adalah 500 KB terkompresi dan 200.000 fitur; strategi `-as`, `-aS`, `-an`, dan `-ae` menyelamatkan tile yang terlalu besar.\n- `-x` dan `-y` memangkas atribut, `-l` menamai layer, `--coalesce` menggabungkan fitur berurutan beratribut sama.\n- Toleransi simplifikasi ideal setara satu piksel pada zoom itu: `resolusi(z) = 40075016,686 / (512 * 2^z)`.\n- Douglas-Peucker mempertahankan titik yang menyimpang lebih dari toleransi dari garis penghubung ujung.\n- Planetiler membuat peta dasar dari OSM dengan profil seperti OpenMapTiles; data tematik milikmu cocok dengan Tippecanoe atau PostGIS.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Opsi Tippecanoe `-zg` melakukan",
+     "code": "",
+     "options": [
+      "Menebak zoom maksimum dari jarak antar fitur",
+      "Mengompres tile dengan gzip",
+      "Menjatuhkan fitur terkecil di tiap tile",
+      "Menggabungkan semua fitur beratribut sama menjadi satu fitur tunggal"
+     ],
+     "answer": 0,
+     "explanation": "-zg memilih maxzoom yang kira-kira cukup membedakan fitur dan detailnya."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Batas bawaan Tippecanoe per tile adalah",
+     "code": "",
+     "options": [
+      "1 MB tak terkompresi dan 50.000 fitur",
+      "500 KB terkompresi dan 200.000 fitur",
+      "250 KB terkompresi dan 1 juta fitur",
+      "100 KB terkompresi dan 10.000 fitur"
+     ],
+     "answer": 1,
+     "explanation": "README menyebut batas 500K dan 200.000 fitur; -M mengubah batas byte dan -pf/-pk mematikannya."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`--drop-densest-as-needed` menjatuhkan fitur secara berbeda di tiap tile sehingga tampil tidak konsisten.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Jarak minimum yang ditemukan berlaku untuk seluruh zoom itu, bukan per tile."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Toleransi simplifikasi yang masuk akal di zoom tertentu kira-kira",
+     "code": "",
+     "options": [
+      "Selalu 1 meter di semua zoom",
+      "Setengah dari lebar tile",
+      "Satu piksel layar dalam satuan peta pada zoom itu",
+      "Sama dengan nilai extent tile"
+     ],
+     "answer": 2,
+     "explanation": "Penyimpangan di bawah satu piksel tidak terlihat sehingga aman dibuang."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Planetiler paling cocok dipakai untuk",
+     "code": "",
+     "options": [
+      "Menyajikan tile dari tabel PostGIS secara langsung",
+      "Mengompres tile PMTiles dengan brotli",
+      "Mengonversi MBTiles ke GeoParquet",
+      "Membangun peta dasar dari data OpenStreetMap"
+     ],
+     "answer": 3,
+     "explanation": "Planetiler membaca ekstrak OSM dan menulis MBTiles atau PMTiles memakai profil seperti OpenMapTiles."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Douglas-Peucker per zoom",
+     "prompt": "Tulis simplifikasi garis dengan toleransi yang mengikuti resolusi piksel:\n\n- `resolusiMeter(z)`: meter per piksel di ekuator untuk tile 512 px: `40075016.685578488 / (512 * 2 ** z)`.\n- `sederhanakan(titik, tol)`: Douglas-Peucker pada titik `[x, y]` (satuan meter). Titik ujung selalu dipertahankan. Titik tengah dipertahankan bila jaraknya ke garis penghubung ujung lebih besar dari `tol`. Bila ada beberapa titik dengan jarak maksimum sama, ambil yang pertama.\n- `sederhanakanZoom(titik, z, px = 1)`: `sederhanakan` dengan toleransi `resolusiMeter(z) * px`.\n\nJarak titik ke garis ujung memakai jarak tegak lurus ke **garis tak hingga** yang melalui kedua ujung (jarak ke titik ujung bila kedua ujung sama).",
+     "starter": {
+      "code": "function resolusiMeter(z) {\n  // tulis kode di sini\n  return 0;\n}\n\nfunction sederhanakan(titik, tol) {\n  return titik;\n}\n\nfunction sederhanakanZoom(titik, z, px = 1) {\n  return titik;\n}\n"
+     },
+     "solution": {
+      "code": "function resolusiMeter(z) {\n  return 40075016.685578488 / (512 * 2 ** z);\n}\n\nfunction jarak(p, a, b) {\n  const dx = b[0] - a[0], dy = b[1] - a[1];\n  const len = Math.hypot(dx, dy);\n  if (len === 0) return Math.hypot(p[0] - a[0], p[1] - a[1]);\n  return Math.abs(dy * p[0] - dx * p[1] + b[0] * a[1] - b[1] * a[0]) / len;\n}\n\nfunction sederhanakan(titik, tol) {\n  if (titik.length < 3) return titik.slice();\n  const a = titik[0], b = titik[titik.length - 1];\n  let maks = -1, idx = -1;\n  for (let i = 1; i < titik.length - 1; i++) {\n    const d = jarak(titik[i], a, b);\n    if (d > maks) { maks = d; idx = i; }\n  }\n  if (maks <= tol) return [a, b];\n  const kiri = sederhanakan(titik.slice(0, idx + 1), tol);\n  const kanan = sederhanakan(titik.slice(idx), tol);\n  return [...kiri.slice(0, -1), ...kanan];\n}\n\nfunction sederhanakanZoom(titik, z, px = 1) {\n  return sederhanakan(titik, resolusiMeter(z) * px);\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Resolusi zoom 0 dan 1",
+       "check": "Math.abs(resolusiMeter(0) - 78271.51696402048) < 1e-6 && Math.abs(resolusiMeter(1) - resolusiMeter(0) / 2) < 1e-9"
+      },
+      {
+       "name": "Tiga titik hampir lurus dibuang",
+       "check": "JSON.stringify(sederhanakan([[0, 0], [100, 5], [200, -5], [300, 0]], 10)) === '[[0,0],[300,0]]'"
+      },
+      {
+       "name": "Toleransi kecil mempertahankan semua titik",
+       "check": "sederhanakan([[0, 0], [100, 5], [200, -5], [300, 0]], 4).length === 4"
+      },
+      {
+       "name": "Titik tajam dipertahankan",
+       "check": "JSON.stringify(sederhanakan([[0, 0], [50, 100], [100, 0]], 10)) === '[[0,0],[50,100],[100,0]]'"
+      },
+      {
+       "name": "Dua titik tidak diubah",
+       "check": "JSON.stringify(sederhanakan([[1, 1], [2, 2]], 1000)) === '[[1,1],[2,2]]'"
+      },
+      {
+       "name": "Zoom 10 membuang tikungan 50 m, zoom 11 mempertahankannya dan parameter px melonggarkan toleransi",
+       "check": "((() => { const g = [[0, 0], [1000, 50], [2000, -50], [3000, 0]]; return sederhanakanZoom(g, 10).length === 2 && sederhanakanZoom(g, 11).length === 4; })()) && ((() => { const g = [[0, 0], [1000, 50], [2000, -50], [3000, 0]]; return sederhanakanZoom(g, 11, 2).length === 2; })())"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "postgis-st-asmvt-tile",
+   "title": "Tile dari PostGIS: ST_TileEnvelope dan ST_AsMVT",
+   "est_minutes": 50,
+   "slide_from": 18,
+   "slide_to": 20,
+   "body": "## Tujuan\n\n- Menyusun query tile lengkap dengan `ST_TileEnvelope`, `ST_AsMVTGeom`, dan `ST_AsMVT`.\n- Menjelaskan arti argumen extent, buffer, dan clip pada `ST_AsMVTGeom`.\n- Membungkus query menjadi fungsi `(z, x, y)` yang dapat dipakai server tile dan menerapkan filter per zoom.\n- Mengenali bottleneck on-demand dan cara menguranginya.\n\n## Pola dasar satu tile\n\nDi kelas PostGIS kamu sudah melihat potongan query tile. Sekarang kita bedah penuh karena bab-bab berikutnya bergantung padanya. Tiga fungsi bekerja berurutan:\n\n1. `ST_TileEnvelope(z, x, y)` mengembalikan kotak (poligon) tile tersebut dalam **EPSG:3857** (Web Mercator).\n2. `ST_AsMVTGeom(geom, bounds, extent, buffer, clip_geom)` mengubah geometri dari koordinat peta ke koordinat tile lokal (bilangan bulat), memotong, dan membuang yang di luar.\n3. `ST_AsMVT(row, nama_layer, extent, nama_kolom_geom)` mengemas baris-baris menjadi satu nilai `bytea`: layer MVT.\n\nContoh untuk tabel `desa(kode, nama, penduduk, geom)` dengan geometri 4326:\n\n```sql\nWITH batas AS (SELECT ST_TileEnvelope(12, 3272, 2126) AS g)\nSELECT ST_AsMVT(t, 'desa', 4096, 'geom') AS tile\nFROM (\n  SELECT d.kode, d.nama, d.penduduk,\n         ST_AsMVTGeom(ST_Transform(d.geom, 3857), batas.g,\n                      4096, 64, true) AS geom\n  FROM desa d, batas\n  WHERE d.geom && ST_Transform(batas.g, 4326)\n) AS t\nWHERE t.geom IS NOT NULL;\n```\n\nPerhatikan dua pola penting. Pertama, `WHERE` memakai operator `&&` pada **kolom asli** (`d.geom`) dengan kotak yang ditransformasikan ke 4326, sehingga indeks GiST terpakai. Jangan menulis `ST_Transform(d.geom, 3857) && ...`, karena transformasi tiap baris membuat indeks tak terpakai. Kedua, `ST_AsMVTGeom` mengembalikan `NULL` untuk geometri yang jatuh sepenuhnya di luar tile (setelah buffer), sehingga baris itu perlu dibuang dengan `WHERE geom IS NOT NULL`.\n\n![Query tile ST_AsMVT](slide:18)\n\n## Argumen ST_AsMVTGeom\n\nDokumentasi PostGIS memberi tanda tangan `ST_AsMVTGeom(geom, bounds, extent = 4096, buffer = 256, clip_geom = true)`:\n\n- **`bounds`**: kotak tile dalam satuan yang sama dengan `geom`; biasanya `ST_TileEnvelope(z, x, y)` pada 3857.\n- **`extent`**: ukuran ruang tile; harus sama dengan extent yang kamu berikan ke `ST_AsMVT`.\n- **`buffer`**: lebar buffer di luar tepi, dalam satuan tile. Bawaan 256; Martin dan banyak resep memakai 64.\n- **`clip_geom`**: bila `true`, geometri dipotong di batas extent plus buffer. Bila `false`, geometri yang beririsan dengan tile dikembalikan utuh (dengan koordinat di luar rentang). Itu tidak dianjurkan untuk poligon besar karena ukuran tile membengkak.\n\nHasilnya dibulatkan ke grid bilangan bulat. Itu persis yang akan kamu tiru di latihan: ubah lon/lat ke meter Mercator, hitung posisi relatif terhadap tile, kalikan extent, bulatkan, lalu periksa apakah masuk rentang `-buffer` sampai `extent + buffer`.\n\nUntuk `ST_AsMVT`, kolom geometri harus hasil `ST_AsMVTGeom`; kolom lain otomatis menjadi atribut. Argumen kedua adalah nama layer (bawaan `default`), argumen ketiga `extent` bawaan 4096, dan argumen keempat nama kolom geometri (bawaan: kolom geometri pertama pada baris). Argumen kelima, `feature_id_name`, memilih kolom bilangan bulat sebagai `id` fitur MVT, yang berguna untuk `feature-state` di MapLibre.\n\n## Dari query ke fungsi\n\nServer tile tidak mau kamu menempelkan angka `12, 3272, 2126` secara manual. Bungkus query menjadi fungsi dengan argumen `z`, `x`, `y` bertipe integer yang mengembalikan `bytea`. Itulah kontrak fungsi sumber di Martin dan pg_tileserv.\n\n```sql\nCREATE OR REPLACE FUNCTION public.tile_desa(z integer, x integer, y integer)\nRETURNS bytea LANGUAGE sql STABLE PARALLEL SAFE AS $$\n  WITH batas AS (SELECT ST_TileEnvelope(z, x, y) AS g)\n  SELECT COALESCE(ST_AsMVT(t, 'desa', 4096, 'geom'), '')\n  FROM (\n    SELECT d.kode, d.nama,\n           ST_AsMVTGeom(ST_Transform(d.geom, 3857), batas.g, 4096, 64, true) AS geom\n    FROM desa d, batas\n    WHERE d.geom && ST_Transform(batas.g, 4326)\n      AND (z >= 8 OR d.penduduk > 20000)\n  ) AS t\n  WHERE t.geom IS NOT NULL\n$$;\n```\n\nHal yang perlu dicatat:\n\n- `COALESCE(..., '')` memastikan tile kosong menjadi `bytea` kosong, bukan `NULL`.\n- Filter `(z >= 8 OR d.penduduk > 20000)` adalah **generalisasi sederhana**: di zoom rendah hanya desa besar yang dikirim. Tanpa itu, tile zoom 5 berisi puluhan ribu poligon.\n- Fungsi dibuat `STABLE`, bukan `IMMUTABLE`, karena membaca tabel yang bisa berubah. Dokumentasi Martin memakai `IMMUTABLE` pada contohnya; bila kamu memakai `IMMUTABLE` untuk fungsi yang membaca tabel, hasilnya dapat tersimpan sebagai cache di rencana query dan basi. Pilih sesuai sifat datamu.\n- Nama kolom geometri dan nama layer harus konsisten agar `source-layer` di MapLibre cocok.\n\n## Kenapa on-demand bisa lambat\n\nSetiap permintaan tile menjalankan query dan memotong geometri **secara langsung**. Biayanya bergantung pada:\n\n1. **Jumlah fitur** yang beririsan dengan tile. Di zoom rendah hampir semua fitur beririsan.\n2. **Kompleksitas geometri.** Poligon provinsi dengan jutaan titik harus dipotong ulang untuk setiap tile di zoom rendah.\n3. **Indeks.** Tanpa indeks GiST pada `geom`, tiap tile memindai seluruh tabel.\n\nPengungkit yang paling berpengaruh:\n\n- **Tabel ter-generalisasi per zoom.** Simpan `desa_z0_6` (disederhanakan keras) dan `desa_z7_10` dan seterusnya, lalu fungsi memilih tabel berdasarkan `z`. Ini setara dengan simplifikasi Tippecanoe tetapi dihitung sekali, bukan di tiap permintaan.\n- **Simpan geometri dalam 3857 tambahan** (kolom `geom_3857`) agar tidak ada `ST_Transform` per baris di `ST_AsMVTGeom`.\n- **Cache hasil.** CDN atau cache Martin menyimpan tile yang sudah jadi, sehingga database hanya melihat permintaan pertama.\n- **Batas fitur.** Martin menyediakan `max_feature_count` per koneksi untuk membatasi latensi tile padat; konsekuensinya tile \"terpotong\", jadi pakai bersama generalisasi.\n\nAturan praktis: **on-demand untuk data yang berubah sering dan jumlah fiturnya terbatas; pre-generate untuk data besar yang stabil.** Banyak sistem nyata memakai keduanya: zoom rendah di-pre-generate, zoom tinggi on-demand.\n\n## Rangkuman\n\n- Pola tile PostGIS: `ST_TileEnvelope` memberi kotak 3857, `ST_AsMVTGeom` mengubah ke koordinat tile, `ST_AsMVT` mengemas ke `bytea`.\n- Pakai `&&` pada kolom asli dengan kotak yang ditransformasikan ke SRID tabel agar indeks GiST terpakai.\n- `ST_AsMVTGeom(geom, bounds, extent = 4096, buffer = 256, clip_geom = true)` membulatkan koordinat dan mengembalikan `NULL` untuk geometri di luar tile.\n- Fungsi `(z, x, y)` yang mengembalikan `bytea` adalah kontrak fungsi sumber Martin dan pg_tileserv.\n- Filter per zoom dan tabel ter-generalisasi menahan jumlah fitur di zoom rendah.\n- On-demand fleksibel namun bergantung query tiap permintaan; cache dan pre-generate menutup kelemahannya.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Agar indeks GiST terpakai, klausa WHERE pada query tile sebaiknya",
+     "code": "",
+     "options": [
+      "Membandingkan kolom geometri asli dengan kotak tile yang ditransformasikan",
+      "Mentransformasikan kolom geom ke 3857 pada tiap baris lalu membandingkannya dengan kotak tile",
+      "Memakai ST_Distance dengan batas kecil",
+      "Memanggil ST_AsMVT di dalam WHERE"
+     ],
+     "answer": 0,
+     "explanation": "Transformasi di sisi kolom menghalangi indeks; transformasikan kotak tile saja."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fungsi yang mengemas baris-baris menjadi layer MVT adalah",
+     "code": "",
+     "options": [
+      "ST_AsMVTGeom",
+      "ST_AsMVT",
+      "ST_TileEnvelope",
+      "ST_AsBinary"
+     ],
+     "answer": 1,
+     "explanation": "ST_AsMVT menghasilkan bytea berisi satu layer; ST_AsMVTGeom hanya menyiapkan geometri."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`ST_AsMVTGeom` dapat mengembalikan NULL untuk geometri yang jatuh di luar tile.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Baris seperti itu harus dibuang dengan WHERE geom IS NOT NULL."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kontrak fungsi sumber untuk Martin menuntut argumen",
+     "code": "",
+     "options": [
+      "lon, lat bertipe double dan hasil geometry",
+      "Nama layer bertipe text dan hasil json",
+      "z, x, y bertipe integer dan hasil bytea",
+      "Hanya satu argumen bounding box bertipe geometry"
+     ],
+     "answer": 2,
+     "explanation": "Fungsi menerima z, x, y integer dan mengembalikan bytea (opsional dengan teks hash untuk ETag)."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara paling efektif menurunkan beban query di zoom rendah adalah",
+     "code": "",
+     "options": [
+      "Memperbesar extent menjadi 65536",
+      "Mengganti geometri menjadi teks WKT",
+      "Menaikkan buffer menjadi 4096",
+      "Tabel ter-generalisasi per zoom dan filter fitur"
+     ],
+     "answer": 3,
+     "explanation": "Zoom rendah beririsan dengan hampir semua fitur; generalisasi mengurangi jumlah dan kerumitannya."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Padanan ST_AsMVTGeom",
+     "prompt": "Fungsi `lonLatKeMeter(lon, lat)` (EPSG:3857, satuan meter) dan konstanta `R` (setengah lebar dunia) sudah tersedia. Tiru inti `ST_TileEnvelope` + `ST_AsMVTGeom`:\n\n- `keTileLokal(lon, lat, z, x, y, extent = 4096)`: koordinat titik di ruang tile `[tx, ty]`, dibulatkan dengan `Math.round`. Asal di kiri atas tile, Y ke bawah, lebar tile sama dengan `extent`.\n- `dalamBuffer([tx, ty], extent, buffer)`: `true` bila titik berada di rentang `-buffer .. extent + buffer` pada kedua sumbu (batas ikut).\n- `titikUntukTile(daftar, z, x, y, extent = 4096, buffer = 64)`: dari daftar `[lon, lat]`, kembalikan koordinat tile hanya titik yang lolos `dalamBuffer`, urutan tetap.\n\nContoh: titik `(0, 0)` pada tile `0/0/0` jatuh di `[2048, 2048]`.",
+     "starter": {
+      "code": "function keTileLokal(lon, lat, z, x, y, extent = 4096) {\n  // tulis kode di sini\n  return [0, 0];\n}\n\nfunction dalamBuffer(p, extent, buffer) {\n  return true;\n}\n\nfunction titikUntukTile(daftar, z, x, y, extent = 4096, buffer = 64) {\n  return daftar.map(([lon, lat]) => keTileLokal(lon, lat, z, x, y, extent));\n}\n"
+     },
+     "solution": {
+      "code": "function keTileLokal(lon, lat, z, x, y, extent = 4096) {\n  const [mx, my] = lonLatKeMeter(lon, lat);\n  const lebar = (2 * R) / 2 ** z;\n  const xmin = -R + x * lebar;\n  const ymax = R - y * lebar;\n  return [Math.round(((mx - xmin) / lebar) * extent), Math.round(((ymax - my) / lebar) * extent)];\n}\n\nfunction dalamBuffer(p, extent, buffer) {\n  return p.every((v) => v >= -buffer && v <= extent + buffer);\n}\n\nfunction titikUntukTile(daftar, z, x, y, extent = 4096, buffer = 64) {\n  return daftar\n    .map(([lon, lat]) => keTileLokal(lon, lat, z, x, y, extent))\n    .filter((p) => dalamBuffer(p, extent, buffer));\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Pusat dunia di tengah tile 0/0/0",
+       "check": "keTileLokal(0, 0, 0, 0, 0).join() === '2048,2048'"
+      },
+      {
+       "name": "Extent lain menskalakan hasil",
+       "check": "keTileLokal(0, 0, 0, 0, 0, 512).join() === '256,256'"
+      },
+      {
+       "name": "Bandung di tile 12/3272/2126",
+       "check": "keTileLokal(107.6, -6.9, 12, 3272, 2126).join() === '1019,2855'"
+      },
+      {
+       "name": "Tile tetangga memberi koordinat di luar rentang",
+       "check": "keTileLokal(107.6, -6.9, 12, 3273, 2126).join() === '-3077,2855' && keTileLokal(107.6, -6.9, 12, 3272, 2127).join() === '1019,-1241'"
+      },
+      {
+       "name": "Batas buffer ikut",
+       "check": "dalamBuffer([-64, 4160], 4096, 64) === true && dalamBuffer([-65, 0], 4096, 64) === false && dalamBuffer([0, 4161], 4096, 64) === false"
+      },
+      {
+       "name": "Hanya titik di dalam buffer yang tersisa",
+       "check": "JSON.stringify(titikUntukTile([[107.6, -6.9], [107.9, -6.9], [107.6, -7.5]], 12, 3272, 2126)) === '[[1019,2855]]'"
+      }
+     ],
+     "setup": "const R = 20037508.342789244;\nfunction lonLatKeMeter(lon, lat) {\n  const x = (lon * R) / 180;\n  const y = (Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) / (Math.PI / 180)) * R / 180;\n  return [x, y];\n}"
+    }
+   ]
+  },
+  {
+   "slug": "mbtiles-pmtiles-penyimpanan",
+   "title": "Penyimpanan Tile: MBTiles, PMTiles, dan Format Cloud-Optimized",
+   "est_minutes": 60,
+   "slide_from": 21,
+   "slide_to": 25,
+   "body": "## Tujuan\n\n- Menjelaskan struktur MBTiles dan kenapa ia mengikat sebuah tileset ke satu mesin.\n- Menguraikan struktur PMTiles v3: header 127 byte, direktori, leaf, dan tile ID kurva Hilbert.\n- Menjelaskan bagaimana klien mengambil satu tile dengan range request.\n- Mengenali format cloud-optimized lain (COG, FlatGeobuf, GeoParquet) secara konsep.\n\n## MBTiles: tile di dalam SQLite\n\n**MBTiles** (spesifikasi 1.3) adalah satu berkas **SQLite**. Dua tabel wajib:\n\n```sql\nCREATE TABLE metadata (name text, value text);\nCREATE TABLE tiles (zoom_level integer, tile_column integer,\n                    tile_row integer, tile_data blob);\nCREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);\n```\n\nTabel `metadata` berisi pasangan kunci-nilai. Wajib: `name` dan `format`. Untuk tile vektor, `format` bernilai `pbf` yang menurut spesifikasi berarti **MVT terkompresi gzip**, dan `metadata` wajib memuat baris `json` yang mendaftar layer dan atributnya. Disarankan juga `bounds`, `center`, `minzoom`, `maxzoom`.\n\nDua hal yang harus kamu ingat:\n\n- `tile_row` memakai skema **TMS**, bukan XYZ (bab skema tile).\n- Berkas SQLite harus **berada di disk mesin yang melayani**, dibaca lewat pustaka SQLite. Tidak ada cara membaca satu tile dari penyimpanan objek jauh tanpa mengunduh semuanya.\n\nKelebihan MBTiles: ekosistemnya paling matang, mudah dibuka dengan `sqlite3`, dan dapat diperbarui sebagian dengan `UPDATE`. Kekurangannya: tidak cocok dihosting langsung di S3 atau CDN, harus ada server di depannya.\n\n## PMTiles: satu berkas, tanpa server tile\n\n**PMTiles** (Protomaps) adalah arsip tile tunggal yang dirancang untuk dibaca lewat **HTTP range request** (`Range: bytes=...`). Klien meminta potongan byte tertentu dari berkas statis; tidak ada server tile. Berkas bisa diletakkan di S3, Cloudflare R2, atau server web mana pun yang mendukung range request, dan dilayani lewat CDN.\n\nTata letak v3, berurutan di dalam berkas:\n\n1. **Header** tepat 127 byte.\n2. **Direktori root** (terkompresi).\n3. **Metadata** JSON (terkompresi).\n4. **Direktori leaf** (opsional, masing-masing terkompresi).\n5. **Data tile**.\n\nSemua bilangan di header berupa **little-endian**. Peta byte header (offset desimal, ukuran):\n\n| Offset | Ukuran | Isi |\n|---|---|---|\n| 0 | 7 | magic `PMTiles` |\n| 7 | 1 | versi (3) |\n| 8, 16 | 8 + 8 | offset dan panjang direktori root |\n| 24, 32 | 8 + 8 | offset dan panjang metadata |\n| 40, 48 | 8 + 8 | offset dan panjang direktori leaf |\n| 56, 64 | 8 + 8 | offset dan panjang data tile |\n| 72, 80, 88 | 8 x 3 | jumlah tile teralamati, entri, dan konten (0 = tidak diketahui) |\n| 96 | 1 | clustered (0 atau 1) |\n| 97 | 1 | kompresi internal |\n| 98 | 1 | kompresi tile |\n| 99 | 1 | tipe tile |\n| 100, 101 | 1 + 1 | zoom minimum dan maksimum |\n| 102 | 8 | posisi minimum (lon, lat) |\n| 110 | 8 | posisi maksimum (lon, lat) |\n| 118 | 1 | zoom pusat |\n| 119 | 8 | posisi pusat (lon, lat) |\n\nPosisi disimpan sebagai `int32` little-endian dikali **10.000.000** (bujur di 4 byte pertama, lintang di 4 byte berikutnya). Enum kompresi: 0 tidak diketahui, 1 tanpa kompresi, 2 gzip, 3 brotli, 4 zstd. Enum tipe tile: 0 tidak diketahui, 1 MVT, 2 PNG, 3 JPEG, 4 WebP, 5 AVIF, 6 MapLibre Tile (MLT). Perhatikan bahwa nilai dari spesifikasi ini yang kamu pakai di latihan parser header.\n\n![Struktur PMTiles v3](slide:23)\n\n## Direktori dan tile ID Hilbert\n\nIsi arsip dialamatkan dengan **tile ID**: bilangan tunggal, bukan `z/x/y`. ID adalah posisi kumulatif sepanjang rangkaian **kurva Hilbert**, dimulai dari zoom 0. Nilai acuan dari spesifikasi: `(z0, 0, 0)` adalah 0; zoom 1 menempati 1 sampai 4 dengan urutan `(0,0)=1`, `(0,1)=2`, `(1,1)=3`, `(1,0)=4`; zoom 2 mulai di 5; dan `(z12, 3423, 1763)` adalah 19078479. Keunggulan Hilbert: tile yang berdekatan di peta cenderung punya ID berdekatan, sehingga satu range request sering memuat banyak tile bertetangga.\n\nSebuah direktori adalah daftar entri `(TileID, Offset, Length, RunLength)` yang diurutkan menurut TileID. Entri dengan `RunLength` 0 menunjuk ke direktori leaf; `RunLength` lebih dari 0 berarti entri itu mencakup sekian tile berurutan yang isinya **identik** (menghemat tempat untuk samudra kosong). Pengodeannya ringkas: jumlah entri, lalu TileID sebagai selisih dari sebelumnya, lalu RunLength, Length, dan Offset (ditulis `0` bila persis menyambung entri sebelumnya, selain itu `offset + 1`), semuanya varint, dan seluruh direktori dikompres dengan kompresi internal.\n\nBatas penting dari spesifikasi: header plus direktori root terkompresi **tidak boleh melebihi 16.384 byte**. Alasannya praktis: klien bisa mengambil 16 KiB pertama sekaligus dan sudah memegang header serta root direktori dalam satu permintaan.\n\n## Alur mengambil satu tile\n\nUntuk `z/x/y`, klien PMTiles:\n\n1. Hitung tile ID Hilbert dari `z/x/y`.\n2. Ambil byte `0..16383` (header + root) dan simpan di memori.\n3. Cari entri yang memuat tile ID di root. Bila `RunLength > 0`, entri itu menunjuk data tile; bila `0`, ia menunjuk direktori leaf.\n4. Untuk leaf, ambil direktori leaf itu (range request ke offset `leafOffset + entry.offset`), cari lagi.\n5. Ambil `Length` byte di `dataOffset + entry.offset`: itulah tile, lalu dekompres sesuai kompresi tile.\n\nDengan cache di sisi klien, tile berikutnya biasanya hanya memerlukan **satu** range request data. Itu sebabnya hosting statis dengan CDN cukup.\n\n## MBTiles atau PMTiles?\n\n| Aspek | MBTiles | PMTiles |\n|---|---|---|\n| Akses | file lokal via SQLite | file lokal atau jarak jauh via range request |\n| Hosting statis | tidak | ya (S3, R2, CDN) |\n| Pembaruan sebagian | bisa | tidak, buat ulang arsip |\n| Alat | sangat matang | cepat berkembang |\n\nDokumentasi Martin menyebut MBTiles kira-kira 10 sampai 15 persen lebih besar dan sedikit lebih cepat tanpa cache; dengan cache selisih kecepatan diabaikan. Pilih PMTiles bila datamu stabil dan kamu ingin hosting tanpa server; pilih MBTiles bila perlu pembaruan sebagian atau sudah punya ekosistem SQLite.\n\nAlat go-pmtiles (`pmtiles`) menyediakan `show` (lihat header dan metadata), `tile` (ambil satu tile), `verify`, `extract` (potong berdasarkan bbox atau zoom, sering lewat range request dari arsip jauh), `merge`, `convert` (dari MBTiles), `serve`, dan `upload`.\n\n## Format cloud-optimized lain\n\nGagasan PMTiles, **membaca sebagian berkas lewat range request**, juga dipakai format data sumber. Ini konsep saja:\n\n- **COG (Cloud Optimized GeoTIFF)**: raster dengan ubin internal dan piramida ringkasan; klien meminta hanya jendela yang dibutuhkan.\n- **FlatGeobuf**: vektor biner dengan indeks spasial (R-tree) di header, sehingga klien hanya mengambil fitur di bounding box tertentu.\n- **GeoParquet**: Parquet kolom dengan metadata geospasial; efisien untuk analitik dan bisa dipindai sebagian. Martin bahkan memiliki sumber DuckDB (tertandai tidak stabil) yang mengubah GeoParquet menjadi tile.\n\nPerbedaannya: format-format itu menyimpan **data**, sedangkan PMTiles menyimpan **tile siap pakai**. Pipeline nasional yang baik sering menyimpan keduanya: GeoParquet sebagai sumber kebenaran, PMTiles sebagai artefak penyajian.\n\n## Rangkuman\n\n- MBTiles adalah SQLite dengan tabel `metadata` dan `tiles`; `tile_row` memakai TMS dan `pbf` berarti MVT gzip.\n- PMTiles v3 punya header 127 byte little-endian, direktori root dan leaf terkompresi, metadata, lalu data tile.\n- Tile ID adalah posisi sepanjang kurva Hilbert; `(z12, 3423, 1763)` adalah 19078479.\n- Direktori memakai delta TileID, RunLength, dan offset yang menyambung; header plus root maksimum 16.384 byte.\n- Klien mengambil tile dengan beberapa range request: header+root, leaf bila ada, lalu tile.\n- COG, FlatGeobuf, dan GeoParquet menerapkan ide baca-sebagian untuk data sumber, sementara PMTiles untuk tile.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Header PMTiles v3 berukuran",
+     "code": "",
+     "options": [
+      "64 byte",
+      "127 byte",
+      "256 byte",
+      "16.384 byte"
+     ],
+     "answer": 1,
+     "explanation": "Header selalu 127 byte; 16.384 adalah batas header plus direktori root."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada PMTiles v3, nilai tipe tile 1 berarti",
+     "code": "",
+     "options": [
+      "PNG",
+      "JPEG",
+      "MVT",
+      "WebP"
+     ],
+     "answer": 2,
+     "explanation": "Tipe tile: 1 MVT, 2 PNG, 3 JPEG, 4 WebP, 5 AVIF, 6 MLT."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Direktori entri PMTiles dengan RunLength 0 menunjuk ke direktori leaf.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "RunLength 0 menandai penunjuk leaf; nilai lebih dari 0 adalah entri tile."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa PMTiles bisa dihosting di penyimpanan objek tanpa server tile?",
+     "code": "",
+     "options": [
+      "Klien membaca potongan byte lewat HTTP range request",
+      "Berkas PMTiles menjalankan server kecil di dalamnya",
+      "Setiap tile disimpan sebagai berkas terpisah z/x/y di dalam bucket yang sama",
+      "CDN mengubah PMTiles menjadi MBTiles otomatis"
+     ],
+     "answer": 0,
+     "explanation": "Semua tile ada di satu berkas dan klien mengambil bagian yang dibutuhkan dengan header Range."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Bagian MBTiles yang menyimpan skema TMS adalah kolom",
+     "code": "",
+     "options": [
+      "tile_column",
+      "tile_row",
+      "zoom_level",
+      "tile_data"
+     ],
+     "answer": 1,
+     "explanation": "Spesifikasi MBTiles menyimpan tile_row dalam TMS, sehingga Y harus dibalik untuk klien XYZ."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Tile ID Hilbert PMTiles",
+     "prompt": "PMTiles v3 mengurutkan tile dengan ID kurva Hilbert. ID zoom `z` dimulai dari jumlah semua tile zoom di bawahnya, `(4**z - 1) / 3`, ditambah posisi sepanjang kurva Hilbert zoom itu. Tulis:\n\n- `tileId(z, x, y)`. Untuk `s` dari `2 ** (z - 1)` turun separuh-separuh sampai 1: `rx = tx & s`, `ry = ty & s`, tambahkan `((3 * rx) ^ ry) * s` ke ID, lalu putar: bila `ry === 0`, jika `rx !== 0` ubah `tx = s - 1 - tx` dan `ty = s - 1 - ty`, kemudian tukar `tx` dan `ty`.\n- `dariTileId(id)`: `[z, x, y]`. Cari `z` (offset terbesar yang masih `<= id`), `t = id - offset`; untuk `s = 1, 2, 4, ...` selama `s < 2 ** z`: `rx = s & floor(t / 2)`, `ry = s & (t ^ rx)`, putar `(x, y)` dengan aturan yang sama (memakai `s`), `t = floor(t / 2)`, lalu `x += rx`, `y += ry`.\n\nNilai acuan dari spesifikasi: `(1,0,0)` = 1, `(1,0,1)` = 2, `(1,1,1)` = 3, `(1,1,0)` = 4, `(12,3423,1763)` = 19078479.",
+     "starter": {
+      "code": "function tileId(z, x, y) {\n  // tulis kode di sini\n  return 0;\n}\n\nfunction dariTileId(id) {\n  return [0, 0, 0];\n}\n"
+     },
+     "solution": {
+      "code": "function putar(s, x, y, rx, ry) {\n  if (ry === 0) {\n    if (rx !== 0) { x = s - 1 - x; y = s - 1 - y; }\n    return [y, x];\n  }\n  return [x, y];\n}\n\nfunction tileId(z, x, y) {\n  let id = (4 ** z - 1) / 3;\n  let tx = x, ty = y;\n  for (let s = 2 ** (z - 1); s >= 1; s = Math.floor(s / 2)) {\n    const rx = tx & s, ry = ty & s;\n    id += ((3 * rx) ^ ry) * s;\n    [tx, ty] = putar(s, tx, ty, rx, ry);\n  }\n  return id;\n}\n\nfunction dariTileId(id) {\n  let z = 0;\n  while ((4 ** (z + 1) - 1) / 3 <= id) z++;\n  let t = id - (4 ** z - 1) / 3;\n  let x = 0, y = 0;\n  for (let s = 1; s < 2 ** z; s *= 2) {\n    const rx = s & Math.floor(t / 2);\n    const ry = s & (t ^ rx);\n    [x, y] = putar(s, x, y, rx, ry);\n    t = Math.floor(t / 2);\n    x += rx;\n    y += ry;\n  }\n  return [z, x, y];\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Zoom 0 adalah ID 0",
+       "check": "tileId(0, 0, 0) === 0"
+      },
+      {
+       "name": "Empat tile zoom 1 mengikuti kurva Hilbert",
+       "check": "[[0, 0], [0, 1], [1, 1], [1, 0]].map(([x, y]) => tileId(1, x, y)).join() === '1,2,3,4'"
+      },
+      {
+       "name": "Zoom 2 dimulai di ID 5",
+       "check": "tileId(2, 0, 0) === 5"
+      },
+      {
+       "name": "Nilai acuan spesifikasi",
+       "check": "tileId(12, 3423, 1763) === 19078479"
+      },
+      {
+       "name": "Semua ID zoom 3 unik dan berurutan 21..84",
+       "check": "(() => { const ids = []; for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) ids.push(tileId(3, x, y)); ids.sort((a, b) => a - b); return ids[0] === 21 && ids[63] === 84 && new Set(ids).size === 64; })()"
+      },
+      {
+       "name": "dariTileId membalik tileId dan pulang-pergi untuk semua tile sampai zoom 5",
+       "check": "(dariTileId(19078479).join() === '12,3423,1763' && dariTileId(0).join() === '0,0,0' && dariTileId(4).join() === '1,1,0') && ((() => { for (let z = 0; z <= 5; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) if (dariTileId(tileId(z, x, y)).join() !== [z, x, y].join()) return false; return true; })())"
+      }
+     ]
+    },
+    {
+     "kind": "js",
+     "title": "Parser header PMTiles",
+     "prompt": "Header PMTiles v3 selalu 127 byte di awal berkas, semua bilangan little-endian. Tulis `bacaHeader(buf)` (`buf` berupa `ArrayBuffer`) memakai `DataView`. Fungsi `buatHeader()` di setup membuat contoh berkas.\n\nHasilkan objek dengan kunci:\n\n- `version` (byte 7), `rootOffset` (8), `rootLength` (16), `metadataOffset` (24), `metadataLength` (32), `leafOffset` (40), `leafLength` (48), `dataOffset` (56), `dataLength` (64), `addressedTiles` (72), `tileEntries` (80), `tileContents` (88): semua uint64 little-endian, jadikan `Number`.\n- `clustered`: boolean dari byte 96 (`1` berarti `true`).\n- `internalCompression` (byte 97) dan `tileCompression` (98): nama dari `[\"unknown\", \"none\", \"gzip\", \"brotli\", \"zstd\"]`.\n- `tileType` (byte 99): nama dari `[\"unknown\", \"mvt\", \"png\", \"jpeg\", \"webp\", \"avif\", \"mlt\"]`.\n- `minZoom` (100), `maxZoom` (101).\n- `minLon`, `minLat` (offset 102 dan 106), `maxLon`, `maxLat` (110 dan 114), `centerZoom` (118), `centerLon`, `centerLat` (119 dan 123): koordinat disimpan sebagai int32 dikali 10.000.000.\n\nBila 7 byte pertama bukan `PMTiles` atau versi bukan 3, lempar `Error`.",
+     "starter": {
+      "code": "function bacaHeader(buf) {\n  // tulis kode di sini\n  return {};\n}\n"
+     },
+     "solution": {
+      "code": "function bacaHeader(buf) {\n  const dv = new DataView(buf);\n  const magic = String.fromCharCode(...new Uint8Array(buf, 0, 7));\n  if (magic !== \"PMTiles\" || dv.getUint8(7) !== 3) throw new Error(\"bukan PMTiles v3\");\n  const u64 = (o) => Number(dv.getBigUint64(o, true));\n  const pos = (o) => dv.getInt32(o, true) / 1e7;\n  const komp = [\"unknown\", \"none\", \"gzip\", \"brotli\", \"zstd\"];\n  const tipe = [\"unknown\", \"mvt\", \"png\", \"jpeg\", \"webp\", \"avif\", \"mlt\"];\n  return {\n    version: dv.getUint8(7),\n    rootOffset: u64(8), rootLength: u64(16),\n    metadataOffset: u64(24), metadataLength: u64(32),\n    leafOffset: u64(40), leafLength: u64(48),\n    dataOffset: u64(56), dataLength: u64(64),\n    addressedTiles: u64(72), tileEntries: u64(80), tileContents: u64(88),\n    clustered: dv.getUint8(96) === 1,\n    internalCompression: komp[dv.getUint8(97)],\n    tileCompression: komp[dv.getUint8(98)],\n    tileType: tipe[dv.getUint8(99)],\n    minZoom: dv.getUint8(100), maxZoom: dv.getUint8(101),\n    minLon: pos(102), minLat: pos(106), maxLon: pos(110), maxLat: pos(114),\n    centerZoom: dv.getUint8(118), centerLon: pos(119), centerLat: pos(123),\n  };\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Versi dan direktori root",
+       "check": "(() => { const h = bacaHeader(buatHeader()); return h.version === 3 && h.rootOffset === 127 && h.rootLength === 800; })()"
+      },
+      {
+       "name": "Metadata, leaf, dan data tile",
+       "check": "(() => { const h = bacaHeader(buatHeader()); return h.metadataOffset === 927 && h.metadataLength === 250 && h.leafOffset === 1177 && h.leafLength === 4096 && h.dataOffset === 5273 && h.dataLength === 123456789; })()"
+      },
+      {
+       "name": "Jumlah tile",
+       "check": "(() => { const h = bacaHeader(buatHeader()); return h.addressedTiles === 1650 && h.tileEntries === 1600 && h.tileContents === 1500; })()"
+      },
+      {
+       "name": "Clustered dan kompresi",
+       "check": "(() => { const h = bacaHeader(buatHeader()); return h.clustered === true && h.internalCompression === 'gzip' && h.tileCompression === 'gzip'; })()"
+      },
+      {
+       "name": "Tipe tile dan rentang zoom",
+       "check": "(() => { const h = bacaHeader(buatHeader()); return h.tileType === 'mvt' && h.minZoom === 0 && h.maxZoom === 14; })()"
+      },
+      {
+       "name": "Bounds dan pusat dan magic salah ditolak",
+       "check": "((() => { const h = bacaHeader(buatHeader()); return h.minLon === 95 && h.minLat === -11 && h.maxLon === 141 && h.maxLat === 6 && h.centerZoom === 5 && h.centerLon === 118 && h.centerLat === -2.5; })()) && ((() => { const b = buatHeader(); new Uint8Array(b)[0] = 0x58; try { bacaHeader(b); return false; } catch (e) { return true; } })())"
+      }
+     ],
+     "setup": "function buatHeader() {\n  const buf = new ArrayBuffer(127);\n  const dv = new DataView(buf);\n  [...\"PMTiles\"].forEach((c, i) => dv.setUint8(i, c.charCodeAt(0)));\n  dv.setUint8(7, 3);\n  const u64 = (off, v) => dv.setBigUint64(off, BigInt(v), true);\n  u64(0x08, 127); u64(0x10, 800);\n  u64(0x18, 927); u64(0x20, 250);\n  u64(0x28, 1177); u64(0x30, 4096);\n  u64(0x38, 5273); u64(0x40, 123456789);\n  u64(0x48, 1650); u64(0x50, 1600); u64(0x58, 1500);\n  dv.setUint8(0x60, 1); dv.setUint8(0x61, 2); dv.setUint8(0x62, 2); dv.setUint8(0x63, 1);\n  dv.setUint8(0x64, 0); dv.setUint8(0x65, 14);\n  const pos = (off, lon, lat) => { dv.setInt32(off, Math.round(lon * 1e7), true); dv.setInt32(off + 4, Math.round(lat * 1e7), true); };\n  pos(0x66, 95.0, -11.0); pos(0x6e, 141.0, 6.0);\n  dv.setUint8(0x76, 5); pos(0x77, 118.0, -2.5);\n  return buf;\n}"
+    }
+   ]
+  },
+  {
+   "slug": "tile-server-martin-dan-lainnya",
+   "title": "Tile Server: Martin, pg_tileserv, GeoServer, dan PMTiles + CDN",
+   "est_minutes": 55,
+   "slide_from": 26,
+   "slide_to": 28,
+   "body": "## Tujuan\n\n- Mengonfigurasi Martin untuk sumber tabel, fungsi PostGIS, dan arsip PMTiles.\n- Membandingkan Martin, pg_tileserv, GeoServer, dan penyajian PMTiles langsung dari object storage.\n- Memilih arsitektur penyajian berdasarkan frekuensi perubahan data dan kebutuhan operasional.\n- Menjelaskan risiko menyajikan PMTiles tanpa server.\n\n## Peta pilihan\n\nSetelah tile bisa dibuat (Tippecanoe) atau dibangkitkan (PostGIS), kamu butuh sesuatu yang menjawab permintaan `GET /{z}/{x}/{y}`. Ada empat keluarga solusi:\n\n| Solusi | Sumber data | Cocok untuk |\n|---|---|---|\n| **Martin** | tabel/fungsi PostGIS, MBTiles, PMTiles, GeoJSON | server tile serbaguna, satu biner |\n| **pg_tileserv** | tabel/fungsi PostGIS | PostGIS saja, konfigurasi minimal |\n| **GeoServer** | hampir semua sumber OGC | organisasi yang sudah memakai GeoServer |\n| **PMTiles + CDN** | satu berkas statis | data stabil, tanpa server |\n\n## Martin\n\n**Martin** (repo `maplibre/martin`, ditulis dengan Rust, rilis seri 1.x saat bab ini ditulis) adalah server tile milik proyek MapLibre. Ia dapat mengambil sumber dari PostgreSQL/PostGIS, MBTiles, PMTiles lokal atau jarak jauh, dan GeoJSON. Cukup jalankan dengan connection string:\n\n```bash\nmartin postgresql://user:sandi@localhost:5432/peta\n```\n\nTanpa konfigurasi, Martin menemukan semua tabel yang punya kolom geometri dan fungsi bertanda tangan tile, lalu memublikasikannya. Atribut non-geometri menjadi properti fitur. Endpoint penting dari dokumentasinya:\n\n| Path | Fungsi |\n|---|---|\n| `/catalog` | daftar semua sumber |\n| `/{sumber}` | TileJSON sumber itu |\n| `/{sumber}/{z}/{x}/{y}` | tile |\n| `/{sumber1},{sumber2}/{z}/{x}/{y}` | tile komposit dua sumber |\n| `/health` | cek kesehatan (200 OK) |\n| `/_/metrics` | metrik Prometheus |\n\nPort bawaan 3000. Untuk produksi, **jangan** biarkan penemuan otomatis memublikasikan semuanya; tulis berkas konfigurasi. Contoh:\n\n```yaml\nlisten_addresses: 0.0.0.0:3000\npreferred_encoding: brotli\ncache_control: public, max-age=3600\n\npostgres:\n  connection_string: ${DATABASE_URL}\n  default_srid: 4326\n  pool_size: 20\n  max_feature_count: 20000\n  auto_publish: false\n  tables:\n    desa:\n      schema: public\n      table: desa\n      srid: 4326\n      geometry_column: geom\n      extent: 4096\n      buffer: 64\n      clip_geom: true\n      minzoom: 6\n      maxzoom: 14\n      properties:\n        kode: text\n        nama: text\n  functions:\n    tile_desa:\n      schema: public\n      function: tile_desa\n\npmtiles:\n  sources:\n    dasar: https://cdn.contoh.id/dasar.pmtiles\n```\n\nPenjelasan kunci (nama kunci diverifikasi dari skema konfigurasi Martin): `tables.*.properties` membatasi kolom yang dipublikasikan (attribute pruning), `minzoom` dan `maxzoom` membatasi zoom yang dilayani, `buffer` dan `clip_geom` mengatur pemotongan seperti di `ST_AsMVTGeom`, dan `max_feature_count` menaruh batas atas jumlah fitur per tile (tile padat akan \"terpotong\"). Martin juga punya filter baris per tabel (`filter`) dan cache dalam memori yang diatur lewat `cache.size_mb`. Selalu cek halaman konfigurasi versi yang kamu pasang karena opsi berevolusi cepat; kamu dapat memakai `--save-config` untuk menghasilkan berkas dari kondisi sekarang.\n\nFungsi sumber memiliki kontrak seperti di bab PostGIS: argumen `z`, `x`, `y` integer (opsional argumen `query` bertipe json untuk parameter URL) dan hasil `bytea`. Jika fungsi mengembalikan juga teks hash, Martin menyajikannya sebagai **ETag**. Untuk tile pre-generate, `martin cp` menyalin hasil sumber apa pun ke arsip MBTiles; berguna bila kamu ingin fleksibilitas basis data tetapi tidak membayar biaya query di waktu nyata.\n\n## pg_tileserv\n\n**pg_tileserv** (CrunchyData, ditulis dengan Go) lebih sederhana: ia hanya bicara dengan PostGIS. Ia membaca `DATABASE_URL`, menemukan tabel dan fungsi yang boleh dibaca role itu, dan melayani tile pada path `/{skema.tabel}/{z}/{x}/{y}.pbf` di port bawaan 7800. Antarmuka web pada `/` menampilkan peta uji. Konfigurasi opsional lewat `pg_tileserv.toml`. Catatan keamanan dari README-nya penting: buat role database khusus, beri `SELECT` hanya pada tabel yang ingin dipublikasikan dan `EXECUTE` hanya pada fungsi yang ingin dibuka. Server mengekspos **apa pun** yang boleh diakses role itu.\n\nFungsi tile untuk pg_tileserv mengikuti pola `(z, x, y)` yang sama dan boleh menerima parameter tambahan dari query string, sehingga satu fungsi bisa melayani beberapa tampilan.\n\n## GeoServer dan t-rex\n\nBila organisasimu sudah menjalankan **GeoServer** (kelas sebelumnya), ia dapat menyajikan MVT lewat ekstensi Vector Tiles dan GeoWebCache: layer ditampilkan sebagai WMTS dengan format `application/vnd.mapbox-vector-tile`. Kelebihannya, kamu memakai manajemen layer, keamanan, dan penyimpanan cache yang sudah ada. Kekurangannya, ia berat untuk sekadar menyajikan tile dan konfigurasi tiap layer lewat antarmuka admin lebih lambat diotomatisasi daripada satu berkas YAML.\n\n**t-rex** adalah server tile Rust yang lebih lama. Aktivitas repositorinya jarang (komit terakhir pada 2024), sehingga untuk proyek baru Martin lebih aman; selalu periksa aktivitas repositori sebelum memilih alat.\n\n![Perbandingan tile server](slide:27)\n\n## PMTiles langsung dari object storage\n\nOpsi paling sederhana secara operasional: unggah satu berkas `.pmtiles` ke S3, R2, atau penyimpanan lain yang mendukung HTTP range request, taruh CDN di depannya, dan klien MapLibre membaca langsung lewat protokol `pmtiles://`. Tidak ada server untuk dipantau, di-patch, atau diskalakan.\n\nDokumentasi Martin sendiri jujur menyebut keterbatasannya:\n\n- **Akses tak terbatas.** Tanpa kontrol, klien bisa mengunduh sebagian besar (atau seluruh) arsip; tagihan egress menjadi risiko. Server tile membatasi akses ke permintaan tile, walau ekstraksi massal tetap mungkin lewat banyak permintaan, yang lebih mudah dideteksi dan diblokir.\n- **Over-fetching.** Klien PMTiles dapat mengambil lebih banyak byte per permintaan demi menekan jumlah request.\n- **Tidak ada komposisi sumber.** Tidak bisa menggabungkan PMTiles dengan sumber dinamis seperti PostGIS dalam satu layanan; itu butuh server seperti Martin.\n- **Cache kurang efisien** dibanding server yang mengoptimalkan pola permintaan.\n\nUntuk R2, dokumentasi Protomaps menyarankannya karena R2 tidak mengenakan biaya bandwidth, hanya biaya per permintaan; selalu periksa halaman harga terbaru. Konfigurasi CORS-nya akan kita bahas di bab keamanan. Martin bisa menjadi gerbang di depan PMTiles di object storage (`pmtiles: sources: ...: s3://...`) bila kamu ingin kontrol akses atau komposisi tanpa kehilangan hosting statis.\n\n## Memilih\n\n- Data berubah menit demi menit dan jumlah fitur terbatas: **Martin atau pg_tileserv + PostGIS**, dengan cache CDN.\n- Data diperbarui bulanan dan sangat besar: **PMTiles + CDN**, atau Martin di depan PMTiles bila perlu autentikasi.\n- Campuran (peta dasar statis + lapisan dinamis): **Martin** dengan sumber komposit.\n- Organisasi sudah memakai GeoServer dan butuh WMS/WFS sekaligus: GeoServer dengan MVT.\n\n## Rangkuman\n\n- Martin melayani tabel/fungsi PostGIS, MBTiles, PMTiles, dan GeoJSON; konfigurasi YAML memuat `properties`, `minzoom`, `maxzoom`, `buffer`, `clip_geom`, dan `max_feature_count`.\n- Fungsi sumber memakai tanda tangan `(z, x, y)` dan mengembalikan `bytea`; hash teks tambahan menjadi ETag.\n- pg_tileserv hanya untuk PostGIS; buat role khusus dengan hak minimal karena server membuka semua yang bisa dibaca role itu.\n- GeoServer menyajikan MVT lewat Vector Tiles dan GeoWebCache; praktis bila sudah dipakai.\n- PMTiles di object storage + CDN tanpa server paling murah dioperasikan, tetapi punya risiko egress, over-fetching, dan tanpa komposisi sumber dinamis.\n- Pilih berdasarkan seberapa sering data berubah dan seberapa besar kontrol akses yang diperlukan.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kontrak fungsi sumber PostGIS untuk Martin adalah",
+     "code": "",
+     "options": [
+      "Menerima bbox bertipe geometry dan mengembalikan dokumen GeoJSON utuh",
+      "Menerima z, x, y integer dan mengembalikan bytea",
+      "Menerima nama layer dan mengembalikan text",
+      "Menerima SRID dan mengembalikan integer"
+     ],
+     "answer": 1,
+     "explanation": "Argumen z, x, y integer, hasil bytea; teks hash tambahan dipakai sebagai ETag."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Endpoint Martin untuk melihat daftar semua sumber adalah",
+     "code": "",
+     "options": [
+      "/health",
+      "/_/metrics",
+      "/catalog",
+      "/index.json"
+     ],
+     "answer": 2,
+     "explanation": "Dokumentasi Martin: /catalog adalah daftar sumber, /health cek kesehatan."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "pg_tileserv membuka semua tabel dan fungsi yang boleh diakses role database yang dipakainya.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Karena itu role harus diberi hak minimal pada objek yang memang ingin dipublikasikan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Risiko utama menyajikan PMTiles langsung dari bucket publik tanpa kontrol adalah",
+     "code": "",
+     "options": [
+      "Klien dapat mengunduh sebagian besar arsip sehingga egress membengkak",
+      "Tile selalu dikirim tanpa kompresi sehingga ukurannya membengkak berkali lipat",
+      "Koordinat berubah ke EPSG:4326",
+      "Indeks GiST ikut rusak"
+     ],
+     "answer": 0,
+     "explanation": "Dokumentasi Martin menyebut akses tak terbatas dan biaya egress sebagai risiko."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kegunaan `martin cp` adalah",
+     "code": "",
+     "options": [
+      "Menyalin tabel PostGIS ke tabel lain",
+      "Membersihkan cache CDN",
+      "Mengompres berkas PMTiles ke zstd",
+      "Menyalin hasil sumber tile menjadi arsip MBTiles"
+     ],
+     "answer": 3,
+     "explanation": "martin cp me-render tile dari sumber apa pun ke arsip tile sehingga tidak perlu query waktu nyata."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "caching-kompresi-kinerja-tile",
+   "title": "Caching, Kompresi, dan Kinerja Tile",
+   "est_minutes": 55,
+   "slide_from": 29,
+   "slide_to": 32,
+   "body": "## Tujuan\n\n- Menetapkan header `Cache-Control` dan `ETag` yang tepat untuk tile.\n- Memilih strategi invalidasi: URL berversi, purge CDN, dan tile expiry.\n- Membandingkan gzip, brotli, dan zstd untuk tile MVT dan memahami Content-Encoding.\n- Menerapkan anggaran ukuran tile: jumlah fitur, generalisasi, dan pemangkasan atribut.\n\n## Dua hal yang membuat tile cepat\n\nTile adalah muatan yang hampir ideal untuk cache: URL-nya deterministik (`/z/x/y`), isinya sama untuk semua pengguna, dan ukurannya kecil. Dua pengungkit kinerja karenanya adalah **tidak menghitung ulang** (cache) dan **mengirim lebih sedikit byte** (kompresi dan tile ramping).\n\n## Cache-Control dan ETag\n\nTiga lapisan cache bertemu: browser pengguna, CDN, dan cache server tile. Header yang mengaturnya:\n\n- **`Cache-Control: public, max-age=N`**: tile boleh disimpan cache bersama (CDN) dan browser selama `N` detik. Untuk tile berbasis data hidup, `max-age` pendek (menit hingga jam) cukup; untuk data statis boleh sangat panjang.\n- **`s-maxage`**: hanya berlaku bagi cache bersama seperti CDN dan menggantikan `max-age` di sana. Dengan itu CDN bisa menyimpan lebih lama daripada browser.\n- **`ETag`** dan `If-None-Match`: server memberi sidik tile; klien menanyakan \"masih sama?\" dan server menjawab `304 Not Modified` tanpa badan. Hemat bandwidth, tetapi tetap satu perjalanan pulang-pergi.\n- **`immutable`** (`Cache-Control: public, max-age=31536000, immutable`): browser tidak akan memeriksa ulang sampai kedaluwarsa. Cocok untuk URL yang **berversi**.\n\nMartin punya kunci `cache_control` untuk header bawaan; menurut dokumentasi, bila tidak diatur, sumber PMTiles dan MBTiles memakai `max-age=0, stale-while-revalidate=86400`. Untuk fungsi PostGIS yang mengembalikan hash, Martin memakainya sebagai ETag.\n\n![Cache dan ETag](slide:29)\n\n## Invalidasi: bagian tersulit\n\nAda pepatah klasik: dua hal tersulit dalam ilmu komputer adalah penamaan dan invalidasi cache. Untuk tile, tiga strategi:\n\n1. **URL berversi (paling bersih).** Setiap rilis data punya nama baru: `desa-20261201.pmtiles` atau `/v20261201/{z}/{x}/{y}`. Karena URL baru berarti kunci cache baru, tidak ada yang perlu dihapus; URL lama dibiarkan kedaluwarsa. Dikombinasikan dengan `immutable`, ini memberi hit rate tertinggi. Style (atau TileJSON) yang menunjuk URL baru adalah satu-satunya hal yang berubah.\n2. **Purge CDN.** Menghapus objek dari cache edge. Hati-hati dengan cakupan: dokumentasi Protomaps mengingatkan bahwa pada Cloudflare, \"Purge Cache\" berlaku bagi seluruh sumber daya dalam satu zone, sehingga disarankan memakai zone khusus untuk tile.\n3. **Tile expiry.** Bila data berubah sebagian (misalnya pembaruan satu desa), hitung daftar tile `z/x/y` yang terdampak, lalu render ulang atau purge hanya itu. Alat impor seperti osm2pgsql dapat menghasilkan daftar tile kedaluwarsa. Menghitung tile terdampak dari bbox perubahan adalah persis latihan `tileDalamBbox` kamu.\n\nUntuk PMTiles, klien memakai ETag berkas sehingga dapat mendeteksi arsip yang diganti di tengah sesi (alasan header `if-match` muncul pada aturan CORS). Jadi **jangan menimpa PMTiles di tempat**; unggah berkas baru dengan nama baru lalu alihkan.\n\n## Kompresi\n\nMVT berisi bilangan bulat kecil berulang, sehingga mampat dengan baik. Tiga pilihan:\n\n| Algoritma | Ciri | Catatan |\n|---|---|---|\n| **gzip** | paling universal | MBTiles `pbf` menyimpan MVT gzip; setiap browser mengerti |\n| **brotli** | rasio lebih baik | lebih lambat dikompres; cocok untuk tile statis pre-generate |\n| **zstd** | cepat, rasio baik | dukungan browser dan alat belum seragam; periksa kompatibilitas |\n\nDokumentasi Martin menyebut `gzip` lebih cepat sedangkan `brotli` lebih kecil, dan menyediakan `preferred_encoding` untuk memilih ketika klien menerima beberapa format dan sumbernya belum terkompresi. Tile dari server selalu harus disertai header `Content-Encoding` yang benar, dan CDN harus menyimpan varian per encoding (`Vary: Accept-Encoding`).\n\nDi dalam PMTiles ada **dua** kompresi terpisah di header: kompresi internal (direktori dan metadata) dan kompresi tile. Pustaka JavaScript membaca gzip dengan dukungan bawaan browser; untuk brotli atau zstd kamu butuh fungsi dekompresi tambahan, jadi gzip tetap pilihan paling aman bila kamu tidak mengontrol klien.\n\nKesalahan umum: **menggandakan kompresi**. Server mengirim tile yang sudah gzip tanpa header `Content-Encoding: gzip`, sehingga klien menerima byte terkompresi dan decoder protobuf gagal. Tippecanoe punya `-pC` (`--no-tile-compression`) bila renderer tertentu mengharapkan tile tak terkompresi.\n\n## Anggaran ukuran tile\n\nAturan praktis yang dipakai Tippecanoe: **ukuran terkompresi per tile tidak lebih dari sekitar 500 KB** (opsi `-M` mengubahnya). Itu batas atas, bukan target. Tile tipikal yang sehat jauh lebih kecil; tile mendekati 500 KB berarti unduhan lambat di jaringan seluler dan waktu parse dan render yang terasa pada ponsel murah. Lima pengungkit, berurutan dari yang paling berdampak:\n\n1. **Kurangi jumlah fitur di zoom rendah.** Jatuhkan atau gabungkan fitur (`--drop-densest-as-needed`, filter zoom di fungsi PostGIS). Jumlah fitur per tile adalah penentu waktu render klien.\n2. **Pangkas atribut.** Setiap atribut menambah satu key, satu value, dan satu pasang tag untuk setiap fitur. Pakai `-y` atau `properties` Martin.\n3. **Sederhanakan geometri** sesuai resolusi piksel zoom itu.\n4. **Turunkan presisi.** Detail `-d` lebih kecil (misalnya 11 bukan 12) memangkas bit koordinat.\n5. **Gabungkan fitur beratribut sama** (`--coalesce`) dan hapus titik berlebih.\n\nSatu aturan untuk dibawa pulang: **ukur sebelum mengoptimalkan.** Ambil distribusi ukuran tile (persentil 50, 95, dan maksimum) per zoom dari arsipmu, bukan hanya rata-rata. Tile terburuk biasanya ada di pusat kota atau di zoom tengah, bukan di rata-rata.\n\n## Pemilih fitur: ide drop-densest\n\nIde di balik `--drop-densest-as-needed` mudah ditiru: urutkan fitur menurut kepentingan, lalu pertahankan fitur hanya bila jaraknya ke fitur terpilih lain cukup besar. Menaikkan jarak minimum sampai jumlah fitur muat anggaran. Di latihan kamu akan menulis versi sederhana ini dan mencari jarak terkecil yang memenuhi batas jumlah fitur.\n\n## Rangkuman\n\n- Tile mudah di-cache; kinerja datang dari tidak menghitung ulang dan mengirim lebih sedikit byte.\n- `Cache-Control` mengatur lama simpan; `s-maxage` khusus cache bersama; ETag memungkinkan jawaban 304; `immutable` cocok untuk URL berversi.\n- Cara invalidasi terbersih adalah nama atau URL berversi; purge dan tile expiry untuk kasus tertentu; jangan menimpa PMTiles di tempat.\n- gzip universal, brotli lebih kecil, zstd cepat namun dukungan belum seragam; `Content-Encoding` harus benar.\n- Batas praktis 500 KB terkompresi per tile adalah batas atas; target sehat jauh di bawahnya.\n- Pengungkit ukuran: kurangi fitur, pangkas atribut, sederhanakan, turunkan detail, gabungkan fitur; ukur persentil per zoom.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Header yang hanya berlaku bagi cache bersama seperti CDN adalah",
+     "code": "",
+     "options": [
+      "max-age",
+      "s-maxage",
+      "Vary",
+      "ETag"
+     ],
+     "answer": 1,
+     "explanation": "s-maxage berlaku untuk cache bersama dan mengesampingkan max-age di sana."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Strategi invalidasi yang paling bersih untuk tile statis adalah",
+     "code": "",
+     "options": [
+      "Menghapus seluruh cache CDN tiap jam",
+      "Menimpa berkas PMTiles lama di tempat",
+      "Memberi nama atau URL berversi pada setiap rilis data",
+      "Menurunkan max-age menjadi 0 secara permanen"
+     ],
+     "answer": 2,
+     "explanation": "URL baru berarti kunci cache baru, sehingga tidak ada yang perlu dihapus."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Tile MVT yang sudah gzip boleh dikirim tanpa header Content-Encoding karena browser pasti mendeteksinya.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Tanpa Content-Encoding klien menerima byte terkompresi dan decoder protobuf gagal."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Respons `304 Not Modified` terjadi ketika",
+     "code": "",
+     "options": [
+      "Tile tidak ditemukan di server",
+      "Server menolak koneksi karena rate limit",
+      "Tile terkompresi dengan algoritma tak dikenal",
+      "Klien mengirim If-None-Match dan ETag-nya masih cocok"
+     ],
+     "answer": 3,
+     "explanation": "ETag yang sama berarti isi tidak berubah, jadi server membalas tanpa badan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Langkah pemangkasan atribut pada Tippecanoe memakai opsi",
+     "code": "",
+     "options": [
+      "-y untuk menyimpan hanya atribut tertentu",
+      "-pf untuk menghapus semua atribut yang bertipe angka dari tile",
+      "-ps untuk memilih atribut",
+      "-B untuk menamai atribut"
+     ],
+     "answer": 0,
+     "explanation": "-y menyimpan hanya atribut yang disebut; -x membuang atribut tertentu."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Pemilih fitur drop-densest",
+     "prompt": "Tiru ide `--drop-densest-as-needed`: jarangkan titik dengan jarak minimum, yang paling penting dipertahankan lebih dulu. `FITUR` (100 titik grid, jarak antar titik 100 satuan tile, masing-masing punya `bobot`) sudah tersedia.\n\n- `jarangkan(fitur, jarak)`: urutkan salinan `fitur` dari `bobot` terbesar (seri: `id` terkecil dulu). Pertahankan sebuah titik hanya bila jarak Euclid ke **semua** titik yang sudah dipertahankan `>= jarak`. Kembalikan array titik yang dipertahankan (dalam urutan pemilihan).\n- `jarakUntukBatas(fitur, maks)`: jarak minimum terkecil dari `0, 50, 100, ..., 5000` yang membuat `jarangkan` menghasilkan paling banyak `maks` titik. Bila tidak ada, kembalikan `-1`.\n\nJangan mengubah array `fitur` asli.",
+     "starter": {
+      "code": "function jarangkan(fitur, jarak) {\n  // tulis kode di sini\n  return fitur;\n}\n\nfunction jarakUntukBatas(fitur, maks) {\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "function jarangkan(fitur, jarak) {\n  const urut = [...fitur].sort((a, b) => b.bobot - a.bobot || a.id - b.id);\n  const simpan = [];\n  for (const p of urut) {\n    if (simpan.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= jarak)) simpan.push(p);\n  }\n  return simpan;\n}\n\nfunction jarakUntukBatas(fitur, maks) {\n  for (let d = 0; d <= 5000; d += 50) {\n    if (jarangkan(fitur, d).length <= maks) return d;\n  }\n  return -1;\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Jarak 0 dan jarak sama dengan spasi grid mempertahankan semua",
+       "check": "jarangkan(FITUR, 0).length === 100 && jarangkan(FITUR, 100).length === 100"
+      },
+      {
+       "name": "Jarak 101 menyisakan 34 titik",
+       "check": "jarangkan(FITUR, 101).length === 34"
+      },
+      {
+       "name": "Jarak 250 menyisakan 13 titik",
+       "check": "jarangkan(FITUR, 250).length === 13"
+      },
+      {
+       "name": "Titik berbobot terbesar selalu lolos",
+       "check": "(() => { const maks = FITUR.reduce((a, b) => (b.bobot > a.bobot ? b : a)); return jarangkan(FITUR, 500)[0].id === maks.id; })()"
+      },
+      {
+       "name": "Semua titik hasil saling berjarak minimal jarak",
+       "check": "(() => { const r = jarangkan(FITUR, 250); return r.every((p, i) => r.every((q, j) => i === j || Math.hypot(p.x - q.x, p.y - q.y) >= 250)); })()"
+      },
+      {
+       "name": "Array asli tidak berubah urutan dan jarak minimum untuk batas fitur",
+       "check": "((() => { jarangkan(FITUR, 300); return FITUR[0].id === 0 && FITUR[99].id === 99; })()) && (jarakUntukBatas(FITUR, 100) === 0 && jarakUntukBatas(FITUR, 50) === 150 && jarakUntukBatas(FITUR, 10) === 350 && jarakUntukBatas(FITUR, 1) === 1100)"
+      }
+     ],
+     "setup": "const FITUR = [];\nfor (let j = 0; j < 10; j++) {\n  for (let i = 0; i < 10; i++) {\n    const id = j * 10 + i;\n    FITUR.push({ id, x: i * 100, y: j * 100, bobot: (id * 37) % 101 });\n  }\n}"
+    }
+   ]
+  },
+  {
+   "slug": "styling-dan-debugging-maplibre",
+   "title": "Styling dan Debugging Tile di MapLibre",
+   "est_minutes": 45,
+   "slide_from": 33,
+   "slide_to": 35,
+   "body": "## Tujuan\n\n- Menghubungkan sumber vector ke MapLibre dengan opsi `url`, `tiles`, `minzoom`, `maxzoom`, dan `promoteId`.\n- Mencocokkan `source-layer` dengan nama layer di dalam tile.\n- Memakai `showTileBoundaries` dan fitur debug lain untuk mendiagnosis masalah.\n- Memeriksa isi tile mentah dengan `@mapbox/vector-tile` dan `vt-pbf`.\n\n## Menghubungkan sumber vector\n\nDi kelas MapLibre kamu sudah menambahkan sumber vector. Sekarang kita bahas opsi yang berhubungan langsung dengan hal-hal di bab ini. Ada dua cara menunjuk tile:\n\n```js\n// 1) lewat TileJSON (Martin, pg_tileserv, atau berkas)\nmap.addSource(\"desa\", { type: \"vector\", url: \"https://tiles.contoh.id/desa\" });\n\n// 2) lewat template URL\nmap.addSource(\"desa\", {\n  type: \"vector\",\n  tiles: [\"https://tiles.contoh.id/desa/{z}/{x}/{y}\"],\n  minzoom: 4,\n  maxzoom: 14,\n  promoteId: \"kode\",\n  attribution: \"Sumber: BPS\",\n});\n```\n\nOpsi yang paling sering menentukan keberhasilan:\n\n- **`minzoom` / `maxzoom`**: rentang zoom di mana **tile tersedia**. Di atas `maxzoom`, MapLibre memakai data tile `maxzoom` yang diperbesar (overzoom). Nilainya harus sama dengan isi arsip; jika kamu menulis `maxzoom: 14` padahal tile hanya sampai 10, klien akan meminta tile yang tidak ada.\n- **`scheme`**: `xyz` (bawaan) atau `tms`; gunakan `tms` bila server menyajikan Y TMS.\n- **`promoteId`**: memakai salah satu atribut sebagai id fitur. Itu syarat `feature-state` (hover, seleksi) bila tile tidak membawa `id` fitur.\n- **`bounds`**: batasi permintaan tile ke area data.\n\nUntuk PMTiles, daftarkan protokolnya sekali (`maplibregl.addProtocol(\"pmtiles\", protocol.tile)`) lalu pakai `url: \"pmtiles://https://cdn.contoh.id/desa.pmtiles\"`; detailnya ada di kelas MapLibre. Header arsip memuat minzoom dan maxzoom sehingga klien bisa membacanya.\n\n## Layer dan source-layer\n\nSatu sumber vector bisa berisi banyak layer di dalam tile (`provinsi`, `kabupaten`, `desa`). Layer gaya MapLibre harus menyebut **layer mana** dengan `source-layer`:\n\n```js\nmap.addLayer({\n  id: \"desa-isi\",\n  type: \"fill\",\n  source: \"desa\",\n  \"source-layer\": \"desa\",\n  minzoom: 7,\n  paint: {\n    \"fill-color\": [\"interpolate\", [\"linear\"], [\"get\", \"penduduk\"],\n      0, \"#eaf5df\", 5000, \"#a8d26b\", 20000, \"#4b7f1d\"],\n    \"fill-opacity\": 0.85,\n  },\n});\n```\n\nKesalahan paling sering di dunia nyata: **peta kosong tanpa pesan galat**. Penyebab berurutan dari yang paling mungkin:\n\n1. `source-layer` salah ketik atau berbeda dengan nama layer di tile (misalnya `-l desa` di Tippecanoe tetapi gaya memakai `desa_nasional`). MapLibre tidak melaporkan galat.\n2. Rentang zoom: gaya memakai `minzoom: 7` padahal arsip dibangun mulai zoom 8.\n3. Tipe atribut: filter `[\"==\", [\"get\", \"kode\"], 3201]` tidak akan cocok bila `kode` berupa string `\"3201\"`.\n4. Tile ada, tetapi isinya kosong untuk area itu (cek di tahap inspeksi tile).\n5. CORS atau 404 pada tile (tab Network di DevTools).\n\n![Mencocokkan source-layer](slide:33)\n\n## Alat debug bawaan MapLibre\n\nProperti pada objek peta, tidak perlu pustaka tambahan:\n\n```js\nmap.showTileBoundaries = true;   // garis batas tile plus nomor z/x/y\nmap.showCollisionBoxes = true;   // kotak tabrakan label dan ikon\nmap.showOverdrawInspector = true; // area yang digambar berlapis-lapis\n```\n\n`showTileBoundaries` adalah yang paling bermanfaat untuk bab ini. Ia menggambar batas tiap tile beserta nomor `z/x/y`-nya, sehingga kamu dapat:\n\n- Menentukan **tile mana yang bermasalah** lalu meminta tile itu langsung dengan `curl`.\n- Melihat apakah garis terpotong di batas tile (buffer terlalu kecil).\n- Memastikan zoom tile yang dimuat sama dengan yang kamu harapkan (misalnya overzoom aktif di atas `maxzoom`).\n- Melihat tile yang berbeda ukuran di tepi karena `maxzoom` sumber lebih rendah dari zoom peta.\n\nFitur API lain: `map.querySourceFeatures(\"desa\", { sourceLayer: \"desa\" })` mengembalikan fitur yang sedang dimuat di tile (hasil bisa terpotong di batas tile dan terduplikasi, jadi perlakukan sebagai pemeriksaan, bukan sumber data). `map.queryRenderedFeatures(titik)` mengembalikan fitur yang tampil di bawah titik layar.\n\n## Memeriksa isi tile mentah\n\nKetika peta salah, lihat tile itu sendiri. Dua jalur:\n\n**Baris perintah.** `curl --compressed -o t.mvt https://tiles.contoh.id/desa/12/3272/2126` menyimpan tile yang sudah didekompres. `tippecanoe-decode` (bagian Tippecanoe) mengubah tile di MBTiles menjadi GeoJSON, dan `pmtiles tile arsip.pmtiles 12 3272 2126` mengambil satu tile dari arsip PMTiles.\n\n**JavaScript.** Pustaka `@mapbox/vector-tile` (repo `vector-tile-js`) membaca tile, bersama `pbf`:\n\n```js\nimport Pbf from \"pbf\";\nimport { VectorTile } from \"@mapbox/vector-tile\";\n\nconst buf = await (await fetch(url)).arrayBuffer(); // browser membuka gzip\nconst tile = new VectorTile(new Pbf(buf));\nfor (const [nama, layer] of Object.entries(tile.layers)) {\n  console.log(nama, layer.length, \"fitur, extent\", layer.extent);\n  const f = layer.feature(0);\n  console.log(f.type, f.properties, f.toGeoJSON(3272, 2126, 12));\n}\n```\n\n`feature.toGeoJSON(x, y, z)` mengubah koordinat lokal kembali ke bujur-lintang sehingga hasilnya dapat dibandingkan dengan data sumbermu. Untuk arah sebaliknya, `vt-pbf` membuat tile MVT dari GeoJSON (lewat `geojson-vt`) atau dari objek `VectorTile`, berguna untuk membangun tile uji kecil dalam tes otomatis. Kamu juga dapat mencetak jumlah fitur dan ukuran byte per layer sebagai bagian dari pipeline pemeriksaan kualitas.\n\n## Membaca tab Network\n\nBanyak masalah tile terlihat jelas di tab Network DevTools sebelum kamu menyentuh kode gaya. Filter permintaan dengan nama sumber atau ekstensi `.pbf`, lalu periksa tiga hal. Pertama, **status**: 200 berarti ada isi, 204 atau 404 biasanya tile kosong atau di luar cakupan arsip, dan 4xx atau 5xx berarti masalah server atau izin. Kedua, **ukuran** transfer dibandingkan ukuran sesudah dekompresi: bila hampir sama, kompresi tidak aktif atau tile memang sudah padat. Ketiga, **header** respons: `Content-Encoding`, `Cache-Control`, dan untuk PMTiles `Content-Range` pada range request. Jika zoom peta 16 tetapi hanya tile zoom 14 yang diminta, itu normal: overzoom bekerja karena `maxzoom` sumber 14.\n\n## Daftar periksa debugging\n\n1. Nyalakan `showTileBoundaries` dan catat `z/x/y` tile yang salah.\n2. Ambil tile itu dengan `curl --compressed` dan periksa status, ukuran, dan header (`Content-Encoding`, `Cache-Control`).\n3. Decode tile dan periksa nama layer, jumlah fitur, tipe geometri, dan atribut.\n4. Cocokkan `source-layer`, rentang zoom, dan tipe atribut dengan gaya.\n5. Bila tile benar dan gaya benar, periksa urutan layer dan opasitas.\n\n## Rangkuman\n\n- Sumber vector dapat ditunjuk lewat `url` (TileJSON) atau `tiles`; `minzoom` dan `maxzoom` harus sesuai isi arsip.\n- `source-layer` harus sama persis dengan nama layer di tile; salah ketik menghasilkan peta kosong tanpa galat.\n- `showTileBoundaries`, `showCollisionBoxes`, dan `showOverdrawInspector` adalah properti debug pada objek peta.\n- `querySourceFeatures` dan `queryRenderedFeatures` memeriksa fitur yang dimuat dan yang tampil.\n- `@mapbox/vector-tile` dengan `pbf` membaca tile; `vt-pbf` membuat tile dari GeoJSON atau objek VectorTile.\n- Debugging berurutan: tile mana, tile itu berisi apa, lalu cocokkan dengan gaya.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Peta vector tampil kosong tanpa galat. Penyebab yang paling mungkin adalah",
+     "code": "",
+     "options": [
+      "source-layer di gaya tidak sama dengan nama layer di tile",
+      "MapLibre tidak mendukung layer bertipe fill untuk sumber vector tile",
+      "Extent tile terlalu besar",
+      "Tile terlalu kecil untuk dikompresi"
+     ],
+     "answer": 0,
+     "explanation": "MapLibre diam saja bila source-layer tidak cocok, jadi cek nama layer di tile."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Fungsi `map.showTileBoundaries = true` berguna untuk",
+     "code": "",
+     "options": [
+      "Memaksa peta selalu memuat tile pada zoom tertinggi yang tersedia di server",
+      "Menampilkan batas dan nomor z/x/y setiap tile yang dimuat",
+      "Menghapus cache tile di browser",
+      "Mengompres tile saat dirender"
+     ],
+     "answer": 1,
+     "explanation": "Batas tile dan nomor z/x/y membantu menentukan tile mana yang bermasalah."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`querySourceFeatures` selalu mengembalikan fitur utuh tanpa duplikasi di batas tile.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Hasilnya dapat terpotong di batas tile dan terduplikasi, jadi dipakai sebagai pemeriksaan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "`promoteId` pada sumber vector diperlukan untuk",
+     "code": "",
+     "options": [
+      "Mengubah skema TMS menjadi XYZ untuk semua tile yang dimuat oleh sumber itu",
+      "Mengubah ekstensi berkas tile menjadi pbf",
+      "Memakai atribut sebagai id fitur agar feature-state berfungsi",
+      "Mengatur maxzoom otomatis dari header"
+     ],
+     "answer": 2,
+     "explanation": "Tanpa id fitur, feature-state untuk hover dan seleksi tidak bisa dipakai."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pustaka JavaScript yang dipakai membaca isi tile MVT adalah",
+     "code": "",
+     "options": [
+      "geojson-vt bersama turf",
+      "pmtiles bersama brotli",
+      "maplibre-style-spec",
+      "@mapbox/vector-tile bersama pbf"
+     ],
+     "answer": 3,
+     "explanation": "VectorTile(new Pbf(buffer)) mengurai tile; layer.feature(i).toGeoJSON(x, y, z) memberi GeoJSON."
+    }
+   ],
+   "exercises": []
+  },
+  {
+   "slug": "skala-besar-keamanan-dan-proyek",
+   "title": "Skala Besar, Biaya, Keamanan, dan Rancangan Pipeline Nasional",
+   "est_minutes": 60,
+   "slide_from": 36,
+   "slide_to": 38,
+   "body": "## Tujuan\n\n- Memilih antara pre-generate dan on-demand menggunakan perhitungan jumlah tile dan penyimpanan.\n- Mengamankan layanan tile: CORS, proxy kunci API, rate limit, dan hak akses basis data.\n- Merancang pipeline tile nasional dari sumber data hingga rilis dan rollback.\n- Memakai alat hitung jumlah tile dan penyimpanan untuk menjustifikasi keputusan.\n\n## Pre-generate atau on-demand\n\nKeputusan paling mahal dalam arsitektur tile: kapan tile dibuat. Dua kutubnya:\n\n| | Pre-generate | On-demand |\n|---|---|---|\n| Kapan dibuat | semua di muka (batch) | saat diminta, lalu di-cache |\n| Biaya | CPU dan penyimpanan di muka | CPU database di setiap cache miss |\n| Segar | selesai batch berikutnya | detik hingga menit |\n| Penyajian | berkas statis, murah | butuh server dan database aktif |\n| Cocok untuk | data besar dan stabil | data kecil dan sering berubah |\n\nSistem yang matang sering memadukan: **zoom rendah pre-generate** (jumlah tile kecil, tetapi berat dihitung karena menyentuh semua fitur) dan **zoom tinggi on-demand** (jumlah tile besar, tetapi tiap tile ringan). Pola ini menyelesaikan masalah di bab PostGIS: query paling mahal justru di zoom rendah.\n\n## Menghitung ukuran piramida\n\nHitunglah **sebelum** membangun. Dari bab skema tile: dunia punya `4^z` tile pada zoom `z`; Indonesia dengan bbox `[95, -11, 141, 6]` punya 442 tile di zoom 8, 6.600 di zoom 10, 102.375 di zoom 12, dan 1.629.910 di zoom 14, kumulatif 2.174.614 sampai zoom 14. Itu angka persegi panjang; lautan membuat banyak tile kosong (dan PMTiles menyimpan tile kosong atau identik sekali saja lewat RunLength).\n\nContoh estimasi kasar dengan asumsi rata-rata 12.000 byte per tile dan 60 persen tile kosong atau identik:\n\n- Sampai zoom 14: `2.174.614 * 12.000 * 0,4` kira-kira 10,4 miliar byte, sekitar 9,7 GB.\n- Sampai zoom 12: `137.032 * 12.000 * 0,4` kira-kira 0,66 miliar byte, sekitar 0,6 GB.\n\nPerhatikan: berhenti di zoom 12 memotong penyimpanan dan waktu build sekitar 16 kali lipat. Kedua angka bergantung asumsi ukuran per tile, yang harus kamu ukur dari sampel nyata per zoom; ukuran tile tidak sama di semua zoom. Pengambilan sampel sebelum build penuh (bangun satu provinsi lalu ekstrapolasi) adalah praktik standar.\n\nPengungkit biaya selain jumlah tile:\n\n- **Penyimpanan objek**: biaya per GB per bulan, kecil untuk satu arsip.\n- **Permintaan**: tiap tile (atau range request PMTiles) adalah satu GET yang ditagih oleh sebagian penyedia. Dokumentasi Protomaps mencatat ini penting karena tiap request Range dihitung satu GET.\n- **Egress (bandwidth keluar)**: sering komponen terbesar bila tidak ada CDN. R2 tidak mengenakan biaya bandwidth, hanya biaya per permintaan menurut dokumentasi Protomaps; cek halaman harga terkini sebelum memutuskan.\n- **Server dan basis data** untuk on-demand: biaya tetap tiap bulan, apa pun lalu lintasnya.\n\nStrategi umum menekan biaya: **hit rate CDN tinggi** (URL berversi, `immutable`), `maxzoom` serendah mungkin dengan overzoom, kompresi, dan atribut ramping.\n\n## Keamanan layanan tile\n\nTile adalah data, jadi semua prinsip keamanan data berlaku.\n\n**Data di dalam tile adalah publik.** Setiap atribut yang ada dalam tile dapat dibaca siapa pun yang memintanya, walau gaya peta tidak menampilkannya. Jangan menaruh data pribadi (NIK, alamat rumah, nomor telepon) di tile publik. Pangkas dengan `-y` atau `properties`.\n\n**CORS.** Batasi `Access-Control-Allow-Origin` ke domain aplikasimu, bukan `*`, bila datamu tidak sepenuhnya publik. Untuk PMTiles di R2, dokumentasi Protomaps memberi contoh aturan: metode `GET` dan `HEAD`, header diizinkan `range` dan `if-match`, header yang diekspos `etag`, dan `maxAgeSeconds`. Tanpa `range` pada daftar header yang diizinkan, permintaan lintas asal gagal. Martin punya blok `cors` (`origin`, `max_age`) pada konfigurasi.\n\n**Proxy kunci API.** Bila tile berasal dari pihak ketiga yang menuntut kunci, jangan menaruh kunci itu di JavaScript klien: siapa pun dapat melihatnya. Pasang proxy di server atau edge yang menambahkan kunci, memeriksa asal permintaan, dan meneruskan. Konfigurasi sumber `passthrough` Martin mendukung header khusus untuk kasus seperti ini. Ingat: pemeriksaan `Origin` atau `Referer` menghalangi penyalinan santai, bukan penyerang yang memalsukan header. Untuk data yang benar-benar privat gunakan autentikasi sungguhan (token berumur pendek atau URL bertanda tangan).\n\n**Rate limit.** Layanan tile publik mudah dipindai habis-habisan. Terapkan batas permintaan per IP di reverse proxy atau CDN, batasi rentang zoom yang dilayani (`minzoom`, `maxzoom`), dan batasi fitur per tile (`max_feature_count` di Martin). Dokumentasi Martin mengakui bahwa pengunduhan massal tetap mungkin lewat banyak permintaan; yang bisa kamu lakukan adalah membuatnya mudah dideteksi dan diblokir.\n\n**Hak akses basis data.** Server tile terhubung ke database dengan role khusus: `SELECT` hanya pada tabel yang dipublikasikan dan `EXECUTE` hanya pada fungsi tile. Tidak pernah memakai superuser, dan koneksi memakai `sslmode` yang sesuai. Tabel yang tidak boleh publik tidak boleh terbaca role itu, bahkan bila \"tidak ada yang tahu URL-nya\".\n\n## Rancangan pipeline nasional\n\nProyek akhirmu: pipeline untuk peta tematik nasional (misalnya persebaran puskesmas dan kepadatan penduduk per desa). Tahapnya:\n\n1. **Sumber kebenaran**: PostGIS (sumber data hidup) atau GeoParquet. Validasi geometri (`ST_IsValid`) dan hanya kolom yang dibutuhkan peta.\n2. **Ekspor**: keluarkan GeoJSON baris-per-baris per layer.\n3. **Bangun tile** dengan Tippecanoe per layer (`-l`), strategi `--drop-densest-as-needed` untuk titik dan `--coalesce-densest-as-needed` untuk poligon, lalu gabungkan dengan `tile-join` bila perlu.\n4. **Verifikasi otomatis**: `pmtiles verify`, cek distribusi ukuran tile (maksimum di bawah anggaran), cek nama layer dan atribut yang diharapkan, ambil beberapa tile contoh dan decode.\n5. **Publikasi**: unggah sebagai berkas berversi (`peta-20261201.pmtiles`) ke penyimpanan objek, dengan `Cache-Control: public, max-age=31536000, immutable`.\n6. **Alihkan**: ubah URL pada style atau TileJSON ke versi baru; versi lama dipertahankan beberapa rilis untuk **rollback** instan.\n7. **Pantau**: hit rate CDN, kode 4xx/5xx, ukuran egress, dan galat klien.\n\n![Pipeline tile nasional](slide:38)\n\nPilihan format dan server ditentukan kendala (fungsi `pilihPenyajian` di proyek): bila data sering berubah dan kamu punya database, on-demand dengan Martin di depan PostGIS dan CDN; bila tidak, PMTiles di object storage; bila tidak punya object storage, MBTiles di server aplikasi.\n\n## Rangkuman\n\n- Pre-generate cocok untuk data besar dan stabil; on-demand untuk data kecil yang sering berubah; hibrida (rendah pre-generate, tinggi on-demand) umum.\n- Hitung jumlah tile (`4^z`, bbox) dan estimasi penyimpanan sebelum membangun; zoom terdalam mendominasi biaya.\n- Komponen biaya: penyimpanan, permintaan, egress, dan server; CDN dengan URL berversi menekan semuanya.\n- Data dalam tile bersifat publik; pangkas atribut sensitif.\n- Batasi CORS, jangan menaruh kunci API di klien, terapkan rate limit, dan beri server tile role database berhak minimal.\n- Pipeline nasional: validasi, ekspor, bangun, verifikasi, publikasi berversi, alihkan, rollback, pantau.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pola hibrida yang umum untuk peta skala besar adalah",
+     "code": "",
+     "options": [
+      "Semua zoom on-demand tanpa cache",
+      "Zoom rendah pre-generate dan zoom tinggi on-demand",
+      "Semua zoom pre-generate sampai zoom 22",
+      "Zoom tinggi pre-generate lalu zoom rendah dijalankan on-demand tanpa cache"
+     ],
+     "answer": 1,
+     "explanation": "Zoom rendah jumlah tilenya kecil tetapi mahal dihitung; zoom tinggi banyak tetapi ringan per tile."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara yang benar menangani kunci API pihak ketiga untuk peta publik adalah",
+     "code": "",
+     "options": [
+      "Menaruhnya di JavaScript klien yang diobfuskasi dan dipecah menjadi beberapa bagian",
+      "Menaruhnya di atribut tiap fitur di tile",
+      "Menaruhnya di proxy server atau edge yang menambahkannya ke permintaan",
+      "Mengirimkannya lewat parameter URL di style publik"
+     ],
+     "answer": 2,
+     "explanation": "Kunci di klien dapat dibaca siapa pun; proxy menyimpan kunci di sisi server."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Atribut yang tidak ditampilkan oleh gaya peta tidak dapat dibaca pengguna karena tidak digambar.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Semua atribut dalam tile dapat dibaca siapa pun yang memintanya, walau tidak digambar."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Pada R2, aturan CORS untuk PMTiles perlu mengizinkan header",
+     "code": "",
+     "options": [
+      "range dan if-match",
+      "accept-language dan cookie",
+      "x-api-key dan origin",
+      "content-length dan host"
+     ],
+     "answer": 0,
+     "explanation": "Contoh dokumentasi Protomaps mengizinkan range dan if-match serta mengekspos etag."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Mengapa berhenti di zoom 12 alih-alih 14 sangat menghemat penyimpanan?",
+     "code": "",
+     "options": [
+      "Zoom 13 dan 14 tidak mungkin dikompres",
+      "Tile zoom tinggi selalu lebih besar dari 500 KB sehingga ditolak oleh server tile mana pun",
+      "PMTiles tidak mendukung zoom di atas 12",
+      "Tiap zoom menambah sekitar empat kali lipat tile sehingga zoom terdalam mendominasi total"
+     ],
+     "answer": 3,
+     "explanation": "Untuk bbox Indonesia, zoom 14 saja sekitar tiga perempat dari semua tile sampai zoom 14."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Hitung piramida tile",
+     "prompt": "Tulis alat hitung ukuran piramida tile:\n\n- `jumlahTile(z)`: jumlah tile dunia pada zoom `z` (`4 ** z`).\n- `totalPiramida(zMin, zMaks)`: jumlah semua tile dunia dari zoom `zMin` sampai `zMaks` (batas ikut).\n- `satuan(byte)`: teks ukuran basis 1024 dengan satuan `B`, `KB`, `MB`, `GB`, `TB`. `B` ditulis bulat (`\"500 B\"`), satuan lain dengan satu desimal (`\"1.5 KB\"`). Naikkan satuan selama nilai `>= 1024`.\n- `ukuranDunia(zMaks, byteRata, rasioKosong)`: perkiraan byte seluruh piramida dunia dari zoom 0 sampai `zMaks`: `totalPiramida(0, zMaks) * byteRata * (1 - rasioKosong)`, dibulatkan dengan `Math.round`.\n\nContoh: `totalPiramida(0, 2)` = 21 (1 + 4 + 16).",
+     "starter": {
+      "code": "function jumlahTile(z) {\n  // tulis kode di sini\n  return 0;\n}\n\nfunction totalPiramida(zMin, zMaks) {\n  return 0;\n}\n\nfunction satuan(byte) {\n  return \"\";\n}\n\nfunction ukuranDunia(zMaks, byteRata, rasioKosong) {\n  return 0;\n}\n"
+     },
+     "solution": {
+      "code": "function jumlahTile(z) {\n  return 4 ** z;\n}\n\nfunction totalPiramida(zMin, zMaks) {\n  let s = 0;\n  for (let z = zMin; z <= zMaks; z++) s += jumlahTile(z);\n  return s;\n}\n\nfunction satuan(byte) {\n  const u = [\"B\", \"KB\", \"MB\", \"GB\", \"TB\"];\n  let i = 0, v = byte;\n  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }\n  return i === 0 ? `${Math.round(v)} B` : `${v.toFixed(1)} ${u[i]}`;\n}\n\nfunction ukuranDunia(zMaks, byteRata, rasioKosong) {\n  return Math.round(totalPiramida(0, zMaks) * byteRata * (1 - rasioKosong));\n}\n"
+     },
+     "tests": [
+      {
+       "name": "Jumlah tile per zoom",
+       "check": "jumlahTile(0) === 1 && jumlahTile(1) === 4 && jumlahTile(12) === 16777216"
+      },
+      {
+       "name": "Total piramida",
+       "check": "totalPiramida(0, 0) === 1 && totalPiramida(0, 1) === 5 && totalPiramida(0, 2) === 21"
+      },
+      {
+       "name": "Total sampai zoom 14 dan bagian atas dibuang",
+       "check": "totalPiramida(0, 14) === 357913941 && totalPiramida(11, 14) === 356515840"
+      },
+      {
+       "name": "Satuan kecil dan menengah",
+       "check": "satuan(500) === '500 B' && satuan(1536) === '1.5 KB' && satuan(1048576) === '1.0 MB'"
+      },
+      {
+       "name": "Satuan besar",
+       "check": "satuan(5 * 1024 ** 3) === '5.0 GB' && satuan(3 * 1024 ** 4) === '3.0 TB'"
+      },
+      {
+       "name": "Ukuran dunia dengan separuh tile kosong",
+       "check": "ukuranDunia(2, 1000, 0.5) === 10500 && ukuranDunia(0, 800, 0) === 800"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

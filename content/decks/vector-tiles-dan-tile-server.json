@@ -1,0 +1,412 @@
+{
+ "theme": "tiles",
+ "deck": "Vector Tiles & Tile Server Skala Besar",
+ "kicker": "KELAS",
+ "subtitle": "Anatomi MVT, Tippecanoe, PostGIS, PMTiles, Martin, caching, dan pipeline tile nasional",
+ "slides": [
+  {
+   "title": "Vector Tiles & Tile Server Skala Besar"
+  },
+  {
+   "title": "Peta jutaan fitur di satu halaman",
+   "kicker": "ANATOMI MVT",
+   "bullets": [
+    "GeoJSON utuh: ratusan MB, harus diunduh dulu sebelum peta tampil",
+    "Vector tile: potong per wilayah dan per zoom, klien minta yang terlihat saja",
+    "Mapbox Vector Tile (MVT) 2.1: format biner berbasis protobuf",
+    "MIME type: application/vnd.mapbox-vector-tile, ekstensi .mvt (sering juga .pbf)"
+   ]
+  },
+  {
+   "title": "Anatomi sebuah tile MVT",
+   "kicker": "ANATOMI MVT",
+   "bullets": [
+    "Tile berisi daftar layer, layer berisi daftar fitur",
+    "Layer: name, extent, features, keys, values (dipakai bersama semua fitur)",
+    "Fitur: type (titik, garis, poligon), geometry, tags, id opsional",
+    "Tidak ada geometry collection; satu fitur satu jenis geometri"
+   ],
+   "code": "message Layer {\n  required uint32 version = 15;\n  required string name = 1;\n  repeated Feature features = 2;\n  repeated string keys = 3;\n  repeated Value values = 4;\n  optional uint32 extent = 5 [default = 4096];\n}"
+  },
+  {
+   "title": "Atribut sebagai pasangan indeks",
+   "kicker": "ANATOMI MVT",
+   "bullets": [
+    "keys dan values disimpan sekali per layer",
+    "Fitur hanya menyimpan tags: pasangan indeks kunci dan indeks nilai",
+    "tags [0, 0, 1, 1] artinya key0 = value0 dan key1 = value1",
+    "Nilai berulang hemat, nilai unik per fitur tidak",
+    "Atribut yang tidak dipakai peta adalah pemborosan murni"
+   ]
+  },
+  {
+   "title": "Extent, koordinat lokal, dan buffer",
+   "kicker": "ANATOMI MVT",
+   "bullets": [
+    "Koordinat bilangan bulat di ruang extent x extent, umumnya 4096",
+    "(0,0) di kiri atas, sumbu Y ke bawah",
+    "Dengan tile 512 px, satu piksel sama dengan 8 satuan tile",
+    "Buffer: geometri melewati tepi agar garis dan simbol tidak terpotong"
+   ],
+   "note": "Buffer bawaan: Tippecanoe 5 px (dari 256), Martin 64, ST_AsMVTGeom 256."
+  },
+  {
+   "title": "Geometri adalah program untuk sebuah pena",
+   "kicker": "GEOMETRI MVT",
+   "bullets": [
+    "Array geometry berisi perintah dan parameter, bukan daftar koordinat",
+    "Cursor mulai di (0,0) untuk perintah pertama sebuah fitur",
+    "Setiap koordinat adalah selisih dari cursor, lalu cursor berpindah",
+    "Selisih kecil muat dalam sedikit byte (varint)"
+   ]
+  },
+  {
+   "title": "Command integer",
+   "kicker": "GEOMETRI MVT",
+   "bullets": [
+    "MoveTo = 1 (2 parameter), LineTo = 2 (2 parameter), ClosePath = 7",
+    "CommandInteger = (id & 7) | (count << 3)",
+    "ClosePath selalu count 1 tanpa parameter, nilainya 15",
+    "ClosePath tidak menggerakkan cursor"
+   ],
+   "code": "MoveTo x1      -> (1 & 7) | (1 << 3) = 9\nLineTo x3      -> (2 & 7) | (3 << 3) = 26\nMoveTo x2      -> 1 | (2 << 3) = 17\nClosePath      -> 7 | (1 << 3) = 15"
+  },
+  {
+   "title": "Zigzag untuk bilangan negatif",
+   "kicker": "GEOMETRI MVT",
+   "bullets": [
+    "encode: (value << 1) ^ (value >> 31)",
+    "decode: (z >> 1) ^ -(z & 1)",
+    "Urutan 0, -1, 1, -2, 2 menjadi 0, 1, 2, 3, 4",
+    "Nilai di luar rentang plus minus (2^31 - 1) tidak didukung"
+   ],
+   "code": "zigzag(5)  = 10\nzigzag(-5) = 9\nzigzag(3)  = 6\nzigzag(6)  = 12",
+   "note": "Di JavaScript, operator bit memakai integer 32-bit bertanda; pakai >>> 0 bila perlu."
+  },
+  {
+   "title": "Poligon: eksterior dan interior",
+   "kicker": "GEOMETRI MVT",
+   "bullets": [
+    "Ring tidak mengulang titik awal; ClosePath menutupnya",
+    "Luas bertanda (shoelace) positif: ring eksterior",
+    "Luas negatif: ring interior (lubang)",
+    "Contoh [3,6] [8,12] [20,34] menjadi [9,6,12,18,10,12,24,44,15]",
+    "Arah ring terbalik membuat poligon hilang atau berlubang palsu"
+   ]
+  },
+  {
+   "title": "Skema tile XYZ",
+   "kicker": "SKEMA TILE",
+   "bullets": [
+    "Zoom z membagi dunia menjadi 2^z kolom dan 2^z baris, yaitu 4^z tile",
+    "Tile diidentifikasi z/x/y; x dari barat, y dari utara",
+    "Zoom 10: 1.048.576 tile; zoom 14: 268.435.456 tile",
+    "Lintang dipotong di plus minus 85,0511287798"
+   ]
+  },
+  {
+   "title": "XYZ, TMS, dan flip Y",
+   "kicker": "SKEMA TILE",
+   "bullets": [
+    "XYZ: y = 0 di utara (OSM, MapLibre, Leaflet)",
+    "TMS: y = 0 di selatan",
+    "Konversi dua arah: y' = 2^z - 1 - y",
+    "MBTiles menyimpan tile_row dalam TMS",
+    "MapLibre punya opsi scheme: tms untuk server TMS"
+   ],
+   "note": "Galat tile di tempat salah hampir selalu lupa membalik Y."
+  },
+  {
+   "title": "Quadkey",
+   "kicker": "SKEMA TILE",
+   "bullets": [
+    "Satu digit 0 sampai 3 per zoom; panjang string sama dengan zoom",
+    "Digit = 1 bila bit X menyala + 2 bila bit Y menyala",
+    "Quadkey induk adalah prefiks quadkey anak",
+    "Contoh: x=3, y=5, z=3 menjadi 213"
+   ]
+  },
+  {
+   "title": "Koordinat ke tile dan cakupan bbox",
+   "kicker": "SKEMA TILE",
+   "bullets": [
+    "Hitung tile sudut barat laut dan tenggara bbox",
+    "Jumlah tile = (x1 - x0 + 1) x (y1 - y0 + 1)",
+    "Indonesia z8: 442 tile; z10: 6.600; z12: 102.375",
+    "Sampai z14 kumulatif 2.174.614; z14 saja sekitar 75 persen"
+   ],
+   "code": "const n = 2 ** z;\nconst x = Math.floor((lon + 180) / 360 * n);\nconst r = lat * Math.PI / 180;\nconst y = Math.floor(\n  (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n\n);"
+  },
+  {
+   "title": "Tippecanoe: titik awal",
+   "kicker": "MEMBUAT TILE",
+   "bullets": [
+    "Dari GeoJSON, FlatGeobuf, atau CSV ke MBTiles atau PMTiles",
+    "-zg menebak zoom maksimum; -z N dan -Z N menentukan sendiri",
+    "--drop-densest-as-needed menjatuhkan fitur bila tile terlalu besar",
+    "Tiap berkas input menjadi satu layer; -l memberi nama"
+   ],
+   "code": "tippecanoe -zg -o desa.pmtiles \\\n  --drop-densest-as-needed desa.geojson"
+  },
+  {
+   "title": "Opsi inti Tippecanoe",
+   "kicker": "MEMBUAT TILE",
+   "bullets": [
+    "-x / -y: buang atau simpan hanya atribut tertentu",
+    "--coalesce-densest-as-needed: gabung fitur terpadat (poligon)",
+    "--coalesce (-ac): gabung fitur berurutan beratribut sama",
+    "-pf dan -pk mematikan batas 200.000 fitur dan 500 KB",
+    "--extend-zooms-if-still-dropping: tambah zoom bila masih ada fitur dibuang"
+   ]
+  },
+  {
+   "title": "Simplifikasi per zoom",
+   "kicker": "MEMBUAT TILE",
+   "bullets": [
+    "Toleransi sebanding dengan ukuran satu piksel pada zoom itu",
+    "Douglas-Peucker: pertahankan titik terjauh bila melebihi toleransi",
+    "z0: 78.271 m/piksel; z10: 76,4 m; z14: 4,78 m (tile 512 px)",
+    "-S skala mengubah toleransi; -pn menjaga simpul bersama antar poligon"
+   ],
+   "code": "resolusi(z) = 40075016.686 / (512 * 2^z)"
+  },
+  {
+   "title": "Planetiler dan OpenMapTiles",
+   "kicker": "MEMBUAT TILE",
+   "bullets": [
+    "Planetiler: dari data OSM ke MBTiles atau PMTiles, hemat memori",
+    "Profil OpenMapTiles: skema layer terbuka (water, transportation, building, place)",
+    "Banyak style publik memakai skema ini",
+    "Data tematik sendiri: Tippecanoe atau PostGIS"
+   ],
+   "code": "planetiler --area=monaco \\\n  --output=monaco.pmtiles"
+  },
+  {
+   "title": "ST_AsMVT di PostGIS",
+   "kicker": "POSTGIS",
+   "bullets": [
+    "ST_TileEnvelope(z,x,y): kotak tile dalam EPSG:3857",
+    "ST_AsMVTGeom: ke koordinat tile, potong, bulatkan",
+    "ST_AsMVT: kemas baris menjadi bytea satu layer",
+    "WHERE pakai && pada kolom asli agar indeks GiST terpakai"
+   ],
+   "code": "SELECT ST_AsMVT(t, 'desa', 4096, 'geom')\nFROM (\n  SELECT nama, ST_AsMVTGeom(\n    ST_Transform(geom, 3857),\n    ST_TileEnvelope(12, 3272, 2126),\n    4096, 64, true) AS geom\n  FROM desa WHERE geom && ST_Transform(\n    ST_TileEnvelope(12, 3272, 2126), 4326)\n) t WHERE t.geom IS NOT NULL;"
+  },
+  {
+   "title": "Fungsi tile untuk server",
+   "kicker": "POSTGIS",
+   "bullets": [
+    "Tanda tangan (z integer, x integer, y integer) mengembalikan bytea",
+    "Argumen opsional query bertipe json untuk parameter URL",
+    "COALESCE agar tile kosong menjadi bytea kosong, bukan NULL",
+    "Filter per zoom: desa besar saja di zoom rendah",
+    "Hash teks tambahan dipakai Martin sebagai ETag"
+   ]
+  },
+  {
+   "title": "Kapan on-demand cukup?",
+   "kicker": "POSTGIS",
+   "bullets": [
+    "Biaya ada di jumlah fitur, kompleksitas geometri, dan indeks",
+    "Tabel ter-generalisasi per zoom menggantikan simplifikasi tiap permintaan",
+    "Kolom geom_3857 menghindari ST_Transform per baris",
+    "Cache CDN: database hanya melihat permintaan pertama"
+   ],
+   "note": "On-demand untuk data sering berubah; pre-generate untuk data besar yang stabil."
+  },
+  {
+   "title": "MBTiles: tile di dalam SQLite",
+   "kicker": "PENYIMPANAN",
+   "bullets": [
+    "Tabel metadata (name, format, bounds, json) dan tabel tiles",
+    "tiles: zoom_level, tile_column, tile_row (TMS), tile_data",
+    "format pbf berarti MVT terkompresi gzip",
+    "Berkas harus ada di mesin yang membacanya; tidak cocok untuk S3 langsung"
+   ],
+   "code": "CREATE TABLE tiles (\n  zoom_level integer, tile_column integer,\n  tile_row integer, tile_data blob);"
+  },
+  {
+   "title": "PMTiles: satu berkas, tanpa server tile",
+   "kicker": "PENYIMPANAN",
+   "bullets": [
+    "Satu arsip dibaca lewat HTTP range request",
+    "Taruh di S3, R2, atau server web; CDN di depannya",
+    "Tata letak: header, direktori root, metadata, leaf, data tile",
+    "Hanya baca: pembaruan berarti membuat arsip baru"
+   ]
+  },
+  {
+   "title": "Header dan tile ID PMTiles v3",
+   "kicker": "PENYIMPANAN",
+   "bullets": [
+    "Header 127 byte, semua bilangan little-endian",
+    "Byte 0-6 magic PMTiles, byte 7 versi 3, lalu offset dan panjang bagian",
+    "Tile ID = posisi sepanjang kurva Hilbert, mulai zoom 0",
+    "(z12, 3423, 1763) adalah 19078479; zoom 2 mulai di 5"
+   ],
+   "code": "0  magic  7B   56  data  16B\n7  versi  1B   96  clustered\n8  root   16B  97  komp internal\n24 meta   16B  98  komp tile\n40 leaf   16B  99  tipe tile"
+  },
+  {
+   "title": "Mencari satu tile",
+   "kicker": "PENYIMPANAN",
+   "bullets": [
+    "1. Hitung tile ID Hilbert dari z/x/y",
+    "2. Ambil byte 0 sampai 16383: header dan root (batas 16.384 byte)",
+    "3. Cari entri di root; RunLength 0 menunjuk direktori leaf",
+    "4. Ambil leaf bila ada, lalu Length byte di dataOffset + offset",
+    "5. Dekompres sesuai kompresi tile"
+   ]
+  },
+  {
+   "title": "Format cloud-optimized lain",
+   "kicker": "PENYIMPANAN",
+   "bullets": [
+    "COG: raster berubin, baca jendela lewat range request",
+    "FlatGeobuf: vektor dengan indeks spasial di header",
+    "GeoParquet: kolom dengan metadata geospasial, cocok analitik",
+    "PMTiles menyimpan tile siap pakai, tiga lainnya menyimpan data",
+    "Pipeline nasional: GeoParquet sebagai sumber, PMTiles sebagai artefak"
+   ]
+  },
+  {
+   "title": "Martin",
+   "kicker": "TILE SERVER",
+   "bullets": [
+    "Server tile MapLibre dalam Rust: PostGIS, MBTiles, PMTiles, GeoJSON",
+    "Endpoint: /catalog, /{sumber}, /{sumber}/{z}/{x}/{y}, /health",
+    "Konfigurasi YAML: properties, minzoom, maxzoom, buffer, max_feature_count",
+    "martin cp membuat arsip MBTiles dari sumber apa pun"
+   ],
+   "code": "martin postgresql://user:sandi@localhost/peta\nmartin --config config.yaml"
+  },
+  {
+   "title": "pg_tileserv, GeoServer, dan t-rex",
+   "kicker": "TILE SERVER",
+   "bullets": [
+    "pg_tileserv: hanya PostGIS, path /skema.tabel/z/x/y.pbf, port 7800",
+    "Beri role database hak minimal; server membuka semua yang terbaca",
+    "GeoServer: MVT lewat ekstensi Vector Tiles dan GeoWebCache",
+    "t-rex: aktivitas jarang, Martin lebih aman untuk proyek baru"
+   ]
+  },
+  {
+   "title": "PMTiles dari object storage + CDN",
+   "kicker": "TILE SERVER",
+   "bullets": [
+    "Tanpa server: operasional paling murah dan sederhana",
+    "Risiko: unduhan arsip massal, egress membengkak, over-fetching",
+    "Tidak bisa digabung dengan sumber dinamis tanpa server",
+    "Martin dapat menjadi gerbang di depan PMTiles untuk kontrol akses"
+   ]
+  },
+  {
+   "title": "Cache-Control dan ETag",
+   "kicker": "KINERJA",
+   "bullets": [
+    "public, max-age=N: boleh disimpan CDN dan browser",
+    "s-maxage: khusus cache bersama seperti CDN",
+    "ETag + If-None-Match: jawaban 304 tanpa badan",
+    "immutable untuk URL berversi"
+   ],
+   "code": "Cache-Control: public, max-age=31536000, immutable\nETag: \"a1b2c3\"\nContent-Encoding: gzip\nVary: Accept-Encoding"
+  },
+  {
+   "title": "Invalidasi cache tile",
+   "kicker": "KINERJA",
+   "bullets": [
+    "URL berversi: desa-20261201.pmtiles, tidak ada yang perlu dihapus",
+    "Purge CDN: hati-hati cakupan (Cloudflare per zone)",
+    "Tile expiry: render ulang atau purge hanya tile terdampak",
+    "Jangan menimpa PMTiles di tempat; klien memakai ETag berkas"
+   ]
+  },
+  {
+   "title": "Kompresi tile",
+   "kicker": "KINERJA",
+   "bullets": [
+    "gzip: universal; MBTiles pbf menyimpan MVT gzip",
+    "brotli: lebih kecil, cocok untuk tile statis",
+    "zstd: cepat, dukungan klien belum seragam",
+    "Content-Encoding harus benar; Vary: Accept-Encoding di CDN",
+    "PMTiles punya kompresi internal dan kompresi tile terpisah"
+   ]
+  },
+  {
+   "title": "Anggaran ukuran tile",
+   "kicker": "KINERJA",
+   "bullets": [
+    "Batas praktis Tippecanoe: sekitar 500 KB terkompresi per tile",
+    "Target sehat jauh di bawahnya",
+    "Kurangi fitur di zoom rendah, pangkas atribut, sederhanakan geometri",
+    "Turunkan detail (-d) dan gabungkan fitur beratribut sama",
+    "Ukur persentil per zoom, bukan hanya rata-rata"
+   ],
+   "note": "Tile terburuk biasanya di pusat kota atau zoom tengah."
+  },
+  {
+   "title": "Sumber vector di MapLibre",
+   "kicker": "STYLING & DEBUG",
+   "bullets": [
+    "url (TileJSON) atau tiles (template z/x/y)",
+    "minzoom dan maxzoom harus sesuai isi arsip",
+    "promoteId: atribut jadi id fitur untuk feature-state",
+    "source-layer harus sama persis dengan nama layer di tile"
+   ],
+   "code": "map.addSource(\"desa\", {\n  type: \"vector\",\n  tiles: [\"https://tiles.contoh.id/desa/{z}/{x}/{y}\"],\n  minzoom: 4, maxzoom: 14,\n  promoteId: \"kode\",\n});"
+  },
+  {
+   "title": "Debug di peta",
+   "kicker": "STYLING & DEBUG",
+   "bullets": [
+    "map.showTileBoundaries = true: batas dan nomor z/x/y tile",
+    "map.showCollisionBoxes dan showOverdrawInspector",
+    "Peta kosong tanpa galat: cek source-layer, zoom, tipe atribut",
+    "Cek tab Network: status, ukuran, CORS, Content-Encoding"
+   ]
+  },
+  {
+   "title": "Memeriksa isi tile",
+   "kicker": "STYLING & DEBUG",
+   "bullets": [
+    "curl --compressed menyimpan tile terdekompresi",
+    "@mapbox/vector-tile + pbf: baca layer dan fitur, toGeoJSON(x, y, z)",
+    "vt-pbf: buat tile MVT dari GeoJSON untuk tes",
+    "tippecanoe-decode dan pmtiles tile untuk baris perintah"
+   ],
+   "code": "const tile = new VectorTile(new Pbf(buf));\nfor (const [nama, l] of Object.entries(tile.layers)) {\n  console.log(nama, l.length, l.extent);\n}"
+  },
+  {
+   "title": "Pre-generate atau on-demand",
+   "kicker": "SKALA BESAR",
+   "bullets": [
+    "Pre-generate: biaya di muka, penyajian statis murah, data stabil",
+    "On-demand: segar, tetapi butuh server dan CPU tiap cache miss",
+    "Hibrida: zoom rendah pre-generate, zoom tinggi on-demand",
+    "Hitung tile (4^z, bbox) dan penyimpanan sebelum membangun",
+    "Biaya: penyimpanan, permintaan, egress, server"
+   ],
+   "note": "Indonesia sampai z14: 2.174.614 tile persegi panjang; z12 saja 137.032."
+  },
+  {
+   "title": "Keamanan layanan tile",
+   "kicker": "SKALA BESAR",
+   "bullets": [
+    "Data dalam tile publik; pangkas atribut sensitif",
+    "CORS: batasi origin; PMTiles perlu izin header range dan if-match",
+    "Kunci API di proxy server atau edge, bukan di JavaScript klien",
+    "Rate limit, batas zoom, max_feature_count",
+    "Role database: SELECT dan EXECUTE hanya pada yang dipublikasikan"
+   ]
+  },
+  {
+   "title": "Proyek: pipeline tile nasional",
+   "kicker": "SKALA BESAR",
+   "bullets": [
+    "Sumber kebenaran, ekspor, bangun (Tippecanoe), verifikasi",
+    "Publikasi berversi dengan immutable, alihkan style, simpan versi lama",
+    "Rollback: kembalikan URL ke versi sebelumnya",
+    "Perencana: tile per zoom, penyimpanan, zoom dalam budget, pilihan penyajian"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,2053 @@
+{
+  "title": "Analisis Geospasial dengan Python",
+  "description": "Kelas tingkat lanjut untuk mengolah data spasial dengan Python: Shapely 2, pyproj, dan GeoPandas 1.2 dari geometri dan CRS sampai join, overlay, pembersihan data, kinerja, visualisasi, dan ekspor ke PostGIS.",
+  "summary": "Kelas ini mengajak kamu yang sudah menguasai Python, analisis data, dan dasar SIG naik ke tingkat berikutnya: mengolah data spasial secara terprogram dan bisa diulang. Kamu mengenal ekosistem (GDAL/OGR, GEOS, PROJ di bawah; Shapely 2, pyproj, pyogrio, GeoPandas di atas) dan versi terbarunya, GeoPandas 1.2, Shapely 2.2, dan pyproj 3.8, lengkap dengan perubahan penting seperti `union_all()`, `predicate=`, dan `quad_segs`.\n\nMateri dibangun berlapis. Lapisan geometri (Shapely): jenis geometri, predikat DE-9IM, operasi, vektorisasi, validitas, dan STRtree. Lapisan koordinat (pyproj): CRS, `Transformer` dengan `always_xy`, perhitungan geodesik `Geod`, dan datum Indonesia seperti ID74, DGN95, serta SRGI2013. Lapisan tabel (GeoPandas): `GeoDataFrame`, GeoPackage, GeoJSON, GeoParquet, `to_crs`, buffer dan ukuran di CRS metrik, `sjoin`, `sjoin_nearest`, `overlay`, `dissolve`, dan `clip`.\n\nKamu juga belajar kerja nyata: membersihkan data wilayah yang kotor, mempercepat analisis dengan indeks spasial dan GeoParquet, membuat peta koroplet dengan `mapclassify` dan `explore()`, mengekspor GeoJSON untuk Leaflet atau MapLibre, serta mengirim hasil ke PostGIS dengan `to_postgis`. Latihan memakai Python murni yang meniru algoritma di balik pustaka agar kamu memahami apa yang terjadi di dalamnya; proyek akhir menganalisis aksesibilitas puskesmas per kecamatan.",
+  "tips": [
+    "Selalu cek empat hal setelah memuat data: `crs`, `geometry.name`, `total_bounds`, dan `geom_type`.",
+    "Ukur jarak, luas, dan buffer hanya di CRS metrik; bila muncul peringatan \"geographic CRS\", berhenti dan proyeksikan dulu.",
+    "Pakai `always_xy=True` pada setiap `Transformer` agar urutan selalu bujur lalu lintang.",
+    "Pilih `make_valid`, bukan `buffer(0)`, lalu bandingkan luas sebelum dan sesudah perbaikan.",
+    "Sebelum join, pastikan `kiri.crs == kanan.crs`; cek jumlah baris sesudah join untuk menangkap duplikasi.",
+    "Hindari perulangan baris demi baris; cari padanan vektor, `sjoin`, atau `sindex.query` dahulu."
+  ],
+  "flashcards": [
+    {
+      "front": "GeoDataFrame",
+      "back": "DataFrame pandas dengan kolom geometri Shapely aktif dan atribut `crs`."
+    },
+    {
+      "front": "GEOS",
+      "back": "Mesin C++ operasi geometri di balik Shapely, PostGIS, dan QGIS."
+    },
+    {
+      "front": "PROJ",
+      "back": "Pustaka C/C++ definisi CRS dan transformasi koordinat; di balik pyproj."
+    },
+    {
+      "front": "GDAL/OGR",
+      "back": "Pustaka pembaca dan penulis ratusan format raster (GDAL) dan vektor (OGR)."
+    },
+    {
+      "front": "pyogrio",
+      "back": "Pembungkus GDAL/OGR cepat berbasis array; mesin baca/tulis bawaan GeoPandas 1.x."
+    },
+    {
+      "front": "Immutable (Shapely 2)",
+      "back": "Geometri tidak dapat diubah setelah dibuat; operasi menghasilkan objek baru."
+    },
+    {
+      "front": "contains vs covers",
+      "back": "`contains` mengabaikan titik di batas; `covers` menerimanya."
+    },
+    {
+      "front": "DE-9IM",
+      "back": "Matriks sembilan karakter hubungan interior, batas, dan eksterior dua geometri."
+    },
+    {
+      "front": "representative_point()",
+      "back": "Titik yang dijamin berada di dalam poligon, tidak seperti centroid."
+    },
+    {
+      "front": "Vektorisasi Shapely 2",
+      "back": "Fungsi `shapely.*` yang memproses array geometri sekaligus di tingkat C."
+    },
+    {
+      "front": "shapely.contains_xy",
+      "back": "Menguji banyak koordinat terhadap satu poligon tanpa membuat objek Point."
+    },
+    {
+      "front": "is_valid_reason",
+      "back": "Teks alasan geometri tak valid, mis. `Self-intersection[x y]`."
+    },
+    {
+      "front": "make_valid",
+      "back": "Memperbaiki geometri tak valid dengan menjaga luas; hasil bisa Multi atau koleksi."
+    },
+    {
+      "front": "Jebakan buffer(0)",
+      "back": "Bisa membuang sebagian geometri tanpa peringatan, mis. separuh bentuk pita."
+    },
+    {
+      "front": "STRtree",
+      "back": "Pohon R Sort-Tile-Recursive untuk pencarian spasial; `query` mengembalikan indeks."
+    },
+    {
+      "front": "Filter and refine",
+      "back": "Indeks menyaring kandidat lewat bbox, lalu predikat eksak memastikan."
+    },
+    {
+      "front": "always_xy=True",
+      "back": "Memaksa Transformer memakai urutan bujur-lintang atau easting-northing."
+    },
+    {
+      "front": "EPSG:32748",
+      "back": "WGS 84 / UTM zona 48S, metrik, cocok untuk Jawa Barat."
+    },
+    {
+      "front": "Zona UTM",
+      "back": "Nomor = floor((bujur + 180) / 6) + 1; EPSG 326zz utara dan 327zz selatan."
+    },
+    {
+      "front": "Geod",
+      "back": "Kelas pyproj untuk jarak dan luas pada elipsoid, mis. `inv` dan `geometry_area_perimeter`."
+    },
+    {
+      "front": "set_crs vs to_crs",
+      "back": "`set_crs` memberi label tanpa mengubah angka; `to_crs` menghitung ulang."
+    },
+    {
+      "front": "estimate_utm_crs()",
+      "back": "Menebak CRS UTM lokal dari posisi data untuk ukuran metrik."
+    },
+    {
+      "front": "sjoin predicate",
+      "back": "Memilih hubungan spasial (intersects, within, contains, dwithin, dst.); menggantikan `op`."
+    },
+    {
+      "front": "sjoin_nearest",
+      "back": "Menggabungkan tiap baris dengan tetangga terdekat; `distance_col` dan `max_distance`."
+    },
+    {
+      "front": "overlay how",
+      "back": "intersection, union, identity, difference, symmetric_difference."
+    },
+    {
+      "front": "dissolve",
+      "back": "groupby + gabung geometri; tentukan `aggfunc` eksplisit karena bawaannya `first`."
+    },
+    {
+      "front": "clip vs cx",
+      "back": "`clip` memotong geometri ke mask; `cx` hanya menyaring fitur."
+    },
+    {
+      "front": "union_all()",
+      "back": "Pengganti `unary_union`; menggabungkan semua geometri menjadi satu."
+    },
+    {
+      "front": "GeoParquet",
+      "back": "Format kolom terkompresi untuk data besar; `bbox` butuh `write_covering_bbox=True`."
+    }
+  ],
+  "practice_questions": [
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Mengapa Shapely tidak bisa langsung menghitung luas dalam kilometer persegi untuk koordinat lintang-bujur?",
+      "code": "",
+      "options": [
+        "Karena Shapely planar dan memakai satuan koordinat apa adanya tanpa mengenal CRS",
+        "Karena kilometer persegi tidak dikenal oleh Python maupun pustaka GEOS yang dipakai Shapely",
+        "Karena Shapely hanya mendukung titik dan tidak mendukung poligon sama sekali dalam operasi apa pun",
+        "Karena luas hanya bisa dihitung PostGIS"
+      ],
+      "answer": 0,
+      "explanation": "Shapely tidak tahu CRS; luas dalam derajat persegi bila datanya derajat."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Pustaka yang bertugas mengonversi koordinat antar-CRS adalah",
+      "code": "",
+      "options": [
+        "mapclassify",
+        "folium",
+        "pyproj",
+        "rasterio"
+      ],
+      "answer": 2,
+      "explanation": "pyproj membungkus PROJ untuk transformasi koordinat."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Dalam Shapely 2, `p.x = 5` mengubah koordinat titik `p`.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Geometri immutable; atribut x hanya baca."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Titik tepat di batas poligon. Predikat yang bernilai True adalah",
+      "code": "",
+      "options": [
+        "`contains`",
+        "`disjoint`",
+        "`crosses`",
+        "`covers` (titik di batas dianggap tertutup)"
+      ],
+      "answer": 3,
+      "explanation": "`covers` menerima titik di batas, `contains` tidak."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Hasil `make_valid` pada bentuk pita biasanya bertipe",
+      "code": "",
+      "options": [
+        "Point tunggal di titik potong sisi",
+        "MultiPolygon",
+        "LineString",
+        "LinearRing"
+      ],
+      "answer": 1,
+      "explanation": "Pita terpecah menjadi dua poligon."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "`STRtree.query(geom)` pada Shapely 2 mengembalikan",
+      "code": "",
+      "options": [
+        "daftar geometri hasil",
+        "satu poligon gabungan hasil union semua geometri pohon",
+        "array indeks ke `tree.geometries`",
+        "kamus atribut"
+      ],
+      "answer": 2,
+      "explanation": "Hasil berupa indeks."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "`Transformer.from_crs(4326, 32748)` tanpa `always_xy` menerima urutan lintang lalu bujur.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Urutan resmi EPSG:4326 adalah lintang, bujur."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Kode EPSG untuk WGS 84 / UTM zona 48S adalah",
+      "code": "",
+      "options": [
+        "32748",
+        "32648",
+        "4326 (WGS 84 geografis)",
+        "3857"
+      ],
+      "answer": 0,
+      "explanation": "327zz untuk belahan selatan; zona 48 menjadi 32748."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Peringatan `Geometry is in a geographic CRS` pada `area` berarti",
+      "code": "",
+      "options": [
+        "luas sudah dalam meter sehingga tidak perlu proyeksi lagi sama sekali",
+        "ukuran akan dalam derajat sehingga harus diproyeksikan dulu",
+        "indeks spasial belum dibuat sehingga hasil perlu dihitung ulang manual",
+        "indeks spasial belum dibuat"
+      ],
+      "answer": 1,
+      "explanation": "Proyeksikan ke CRS metrik sebelum mengukur."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Hasil kode berikut (jumlah baris)",
+      "code": "batas = Point(107.6, -6.85)  # tepat di batas Utara dan Tengah\nlen(gpd.sjoin(batas_gdf, kec, predicate=\"intersects\"))",
+      "options": [
+        "Nol baris",
+        "Satu baris",
+        "Dua baris",
+        "Tiga baris"
+      ],
+      "answer": 2,
+      "explanation": "Titik di batas `intersects` kedua poligon sehingga muncul dua baris."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Parameter `aggfunc` bawaan `dissolve` adalah",
+      "code": "",
+      "options": [
+        "`\"sum\"`",
+        "`\"mean\"`",
+        "`\"max\"`",
+        "`\"first\"` (mengambil nilai pertama tiap grup)"
+      ],
+      "answer": 3,
+      "explanation": "Bawaan `first`, jadi jumlah harus ditentukan eksplisit."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Cara tercepat memangkas data saat membaca GeoPackage besar adalah",
+      "code": "",
+      "options": [
+        "`read_file(..., bbox=..., columns=[...])`",
+        "`read_file` penuh lalu `iterrows` untuk menyaring baris yang dibutuhkan",
+        "`to_crs` dua kali",
+        "`explode` dahulu"
+      ],
+      "answer": 0,
+      "explanation": "Pangkas baris dan kolom saat membaca."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "`to_postgis(..., if_exists=\"fail\")` adalah bawaan dan berhenti dengan error bila tabel sudah ada.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Bawaan `fail`; `replace` dan `append` perlu disebut."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Untuk menghindari penghitungan ganda atribut setelah `explode`, kamu sebaiknya",
+      "code": "",
+      "options": [
+        "menjumlahkan atribut per baris hasil explode agar tiap bagian terhitung penuh",
+        "menghapus kolom kode",
+        "memakai `buffer(0)` pada seluruh geometri sebelum menjumlahkan semua atribut",
+        "memakai `buffer(0)`"
+      ],
+      "answer": 2,
+      "explanation": "Atribut disalin ke tiap bagian sehingga dijumlah dua kali bila tidak hati-hati."
+    }
+  ],
+  "exam_questions": [
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Tugas utama GDAL/OGR dalam ekosistem Python geospasial adalah",
+      "code": "",
+      "options": [
+        "membaca dan menulis banyak format data raster dan vektor",
+        "menghitung buffer, union, dan semua predikat geometri di tingkat C",
+        "menggambar peta interaktif",
+        "menyimpan definisi datum"
+      ],
+      "answer": 0,
+      "explanation": "GDAL/OGR adalah lapisan format."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Pada GeoPandas 1.x, pengganti `gdf.unary_union` adalah",
+      "code": "",
+      "options": [
+        "`gdf.merge_all()`",
+        "`gdf.dissolve_all`",
+        "`gdf.union_all()`",
+        "`gdf.collect()`"
+      ],
+      "answer": 2,
+      "explanation": "`unary_union` deprecated; pakai `union_all()`."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "PyGEOS masih diperlukan sebagai mesin cadangan di GeoPandas 1.x.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Shapely 2 wajib dan PyGEOS sudah dihapus."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Kolom geometri aktif di GeoDataFrame diganti dengan",
+      "code": "",
+      "options": [
+        "`to_crs`",
+        "`explode`",
+        "`sjoin`",
+        "`set_geometry`"
+      ],
+      "answer": 3,
+      "explanation": "`set_geometry` memilih kolom aktif."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Poligon dengan beberapa bagian terpisah disimpan sebagai",
+      "code": "",
+      "options": [
+        "LinearRing",
+        "MultiPolygon",
+        "MultiPoint",
+        "Polygon dengan dua cincin luar"
+      ],
+      "answer": 1,
+      "explanation": "Bagiannya diakses lewat `.geoms`."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Nilai `print(kec.contains(di_batas), kec.covers(di_batas))` untuk titik tepat di batas adalah",
+      "code": "kec = box(107.55, -6.95, 107.65, -6.85)\ndi_batas = Point(107.55, -6.90)\nprint(kec.contains(di_batas), kec.covers(di_batas))",
+      "options": [
+        "True True",
+        "False True",
+        "True False",
+        "False False"
+      ],
+      "answer": 1,
+      "explanation": "`contains` mengabaikan batas; `covers` menerimanya."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Mengapa `centroid` bisa memberi label buruk pada poligon berbentuk huruf C?",
+      "code": "",
+      "options": [
+        "karena centroid selalu berada di tepi poligon dan tidak pernah di tengah",
+        "karena centroid dapat jatuh di luar poligon",
+        "karena centroid tidak punya koordinat",
+        "karena centroid hanya untuk garis"
+      ],
+      "answer": 1,
+      "explanation": "`representative_point()` dijamin di dalam."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Fungsi cepat menguji banyak koordinat terhadap satu poligon adalah",
+      "code": "",
+      "options": [
+        "`Polygon.simplify`",
+        "`shapely.get_parts`",
+        "`STRtree.geometries`",
+        "`shapely.contains_xy`"
+      ],
+      "answer": 3,
+      "explanation": "Bekerja pada array x dan y."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Sebab utama Shapely 2 lebih cepat daripada 1.x pada data besar adalah",
+      "code": "",
+      "options": [
+        "fungsi vektor pada array geometri di tingkat C",
+        "penggunaan GPU otomatis untuk semua operasi geometri bawaan",
+        "geometri disimpan sebagai teks",
+        "semua operasi dipindah ke database"
+      ],
+      "answer": 0,
+      "explanation": "Vektorisasi mengurangi overhead perulangan Python."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Hasil `explain_validity` pada poligon pita adalah",
+      "code": "pita = Polygon([(0,0),(2,2),(2,0),(0,2)])\nexplain_validity(pita)",
+      "options": [
+        "Valid Geometry",
+        "Ring Self-intersection saja",
+        "Self-intersection[x y]",
+        "Too few points"
+      ],
+      "answer": 2,
+      "explanation": "Pesan memuat jenis masalah dan koordinatnya."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Perbaikan geometri tak valid yang menjaga luas adalah",
+      "code": "",
+      "options": [
+        "`buffer(0)` karena selalu menjaga luas geometri asli",
+        "`make_valid`",
+        "`simplify(0)`",
+        "`centroid`"
+      ],
+      "answer": 1,
+      "explanation": "`buffer(0)` bisa membuang bagian."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Parameter `method=\"structure\"` pada `make_valid` mempertahankan struktur cincin dan lubang asli.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Linework adalah bawaan; structure menjaga struktur."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Pada `tree.query(poligon, predicate=\"contains\")`, geometri yang dikembalikan adalah",
+      "code": "",
+      "options": [
+        "poligon yang memuat geometri pohon",
+        "geometri pohon yang saling lepas",
+        "geometri pohon yang berada di dalam `poligon`",
+        "semua geometri pohon"
+      ],
+      "answer": 2,
+      "explanation": "Predikat dibaca predicate(kueri, pohon)."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Objek pyproj yang menyimpan definisi sistem koordinat adalah",
+      "code": "",
+      "options": [
+        "`Geod`",
+        "`CRS`",
+        "`Proj4`",
+        "`Datum`"
+      ],
+      "answer": 1,
+      "explanation": "`CRS` berisi definisi, sumbu, dan area of use."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Urutan sumbu resmi EPSG:4326 adalah",
+      "code": "",
+      "options": [
+        "bujur lalu lintang",
+        "easting lalu northing",
+        "tinggi lalu bujur",
+        "lintang lalu bujur"
+      ],
+      "answer": 3,
+      "explanation": "Karena itu dipakai `always_xy=True`."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Hasil `zona_utm` untuk bujur 107,6 adalah",
+      "code": "int((107.6 + 180) // 6) + 1",
+      "options": [
+        "46",
+        "47",
+        "48",
+        "49"
+      ],
+      "answer": 2,
+      "explanation": "floor(287,6/6) + 1 = 48."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Dibanding luas geodesik, luas di EPSG:3857 untuk poligon di Jawa Barat",
+      "code": "",
+      "options": [
+        "hampir sama persis",
+        "menyusut separuh",
+        "membengkak sekitar 2%",
+        "bernilai negatif"
+      ],
+      "answer": 2,
+      "explanation": "Web Mercator tidak cocok untuk ukuran."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "DGN95 ke WGS 84 digeser sekitar 27 m di Jawa.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Pergeseran itu milik ID74; DGN95 praktis berimpit dengan WGS 84."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "CRS Indonesia berbasis datum dinamis epoch 2012.0 adalah",
+      "code": "",
+      "options": [
+        "ID74",
+        "DGN95",
+        "WGS 72",
+        "SRGI2013"
+      ],
+      "answer": 3,
+      "explanation": "SRGI2013 adalah datum dinamis; EPSG:9470 untuk geografis 2D."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Format berkas yang membatasi nama kolom sepuluh karakter adalah",
+      "code": "",
+      "options": [
+        "Shapefile",
+        "GeoPackage",
+        "GeoParquet",
+        "GeoJSON"
+      ],
+      "answer": 0,
+      "explanation": "Atribut disimpan di .dbf."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Mode tulis untuk menambah layer ke GeoPackage yang ada adalah",
+      "code": "",
+      "options": [
+        "`mode=\"w\"` pada berkas sama",
+        "`mode=\"a\"`",
+        "`overwrite=False` saja",
+        "`driver=\"add\"`"
+      ],
+      "answer": 1,
+      "explanation": "Mode a menambahkan layer."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "`gpd.read_file_info` baru ada di GeoPandas",
+      "code": "",
+      "options": [
+        "0.8",
+        "1.0",
+        "1.2",
+        "0.12"
+      ],
+      "answer": 2,
+      "explanation": "Alias `pyogrio.read_info`."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Hasil kode berikut",
+      "code": "sw = gpd.GeoDataFrame(geometry=[Point(-6.9, 107.6)], crs=4326)\nprint(sw.to_crs(32748).geometry.iloc[0])",
+      "options": [
+        "None",
+        "Infinity pada koordinat",
+        "Titik valid di UTM",
+        "Poligon kosong"
+      ],
+      "answer": 1,
+      "explanation": "Menukar lintang-bujur lalu mengubah ke UTM menghasilkan koordinat tak hingga."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Perintah yang memberi label CRS pada data tanpa mengubah angka adalah",
+      "code": "",
+      "options": [
+        "`set_crs`",
+        "`to_crs`",
+        "`estimate_utm_crs`",
+        "`explode`"
+      ],
+      "answer": 0,
+      "explanation": "`set_crs` menempel label."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Bila `set_crs(32748)` dipanggil pada data yang sudah berCRS 4326, hasilnya",
+      "code": "",
+      "options": [
+        "koordinat dihitung ulang otomatis",
+        "CRS diabaikan",
+        "ValueError kecuali `allow_override=True`",
+        "peringatan lalu lanjut"
+      ],
+      "answer": 2,
+      "explanation": "GeoPandas mencegah relabel tanpa sengaja."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Predikat `sjoin` yang membaca \"titik di dalam poligon\" bila titik berada di tabel kiri adalah",
+      "code": "",
+      "options": [
+        "`within`",
+        "`contains`",
+        "`touches`",
+        "`crosses`"
+      ],
+      "answer": 0,
+      "explanation": "Dibaca dari sisi kiri."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Parameter `sjoin` yang menghilang di GeoPandas 1.0 adalah",
+      "code": "",
+      "options": [
+        "`how`",
+        "`op`",
+        "`predicate`",
+        "`rsuffix`"
+      ],
+      "answer": 1,
+      "explanation": "`op` menjadi TypeError."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Predikat `sjoin` untuk \"dalam radius X\" dengan indeks spasial adalah",
+      "code": "",
+      "options": [
+        "`within` saja",
+        "`overlaps`",
+        "`dwithin` dengan `distance=`",
+        "`intersects` lalu buffer manual di derajat"
+      ],
+      "answer": 2,
+      "explanation": "Mirip `ST_DWithin`."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "`how=\"left\"` pada `sjoin` mempertahankan semua baris tabel kiri.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 0,
+      "explanation": "Baris tanpa pasangan berisi NaN."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Operasi overlay yang menyisakan bagian yang hanya ada di salah satu layer adalah",
+      "code": "",
+      "options": [
+        "`intersection`",
+        "`symmetric_difference`",
+        "`union`",
+        "`identity`"
+      ],
+      "answer": 1,
+      "explanation": "Lawan dari intersection di antara dua layer."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Untuk menggabungkan kecamatan menjadi kabupaten sambil menjumlah penduduk, gunakan",
+      "code": "",
+      "options": [
+        "`clip(kab)` karena otomatis menjumlahkan atribut penduduk per kabupaten",
+        "`sjoin(kab)`",
+        "`explode()`",
+        "`dissolve(by=\"kab\", aggfunc={\"penduduk\": \"sum\"})`"
+      ],
+      "answer": 3,
+      "explanation": "Dissolve menyatukan geometri per kunci."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "`clip(gdf, mask)` berbeda dari `gdf.cx[...]` karena `clip`",
+      "code": "",
+      "options": [
+        "benar-benar memotong geometri",
+        "hanya menyaring baris",
+        "mengubah CRS",
+        "menambah atribut mask"
+      ],
+      "answer": 0,
+      "explanation": "`cx` hanya memilih fitur."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Langkah yang benar untuk data berlabel 4326 tetapi bernilai UTM adalah",
+      "code": "",
+      "options": [
+        "`to_crs(4326)` lagi karena angkanya otomatis berubah menjadi derajat",
+        "`set_crs(kode_benar, allow_override=True)`",
+        "`buffer(0)`",
+        "menghapus kolom geometri"
+      ],
+      "answer": 1,
+      "explanation": "Label salah, bukan angkanya."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Mengapa `sindex.query` mempercepat join?",
+      "code": "",
+      "options": [
+        "karena memindahkan seluruh data ke GPU sebelum perbandingan dimulai",
+        "karena menghilangkan CRS",
+        "karena mengurutkan atribut",
+        "karena menyaring kandidat lewat kotak pembatas sebelum predikat eksak"
+      ],
+      "answer": 3,
+      "explanation": "Filter and refine."
+    },
+    {
+      "type": "baca_kode",
+      "prompt": "Isi `idx` dari kode berikut adalah",
+      "code": "si = gpd.GeoSeries([Point(i, i) for i in range(3)]).sindex\nidx = si.query(box(0.5, 0.5, 2.5, 2.5), predicate=\"contains\")",
+      "options": [
+        "[0 1 2]",
+        "[1 2]",
+        "[0]",
+        "[]"
+      ],
+      "answer": 1,
+      "explanation": "Tiga titik pada (0,0),(1,1),(2,2) dengan kotak (0.5,0.5)-(2.5,2.5): hanya titik 1 dan 2 di dalam."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Format yang paling cepat untuk pembacaan penuh data besar di perbandingan kelas ini adalah",
+      "code": "",
+      "options": [
+        "GeoParquet",
+        "GeoJSON",
+        "Shapefile",
+        "CSV teks WKT"
+      ],
+      "answer": 0,
+      "explanation": "Kolom dan terkompresi."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Agar `read_parquet(..., bbox=...)` bekerja, berkas harus ditulis dengan",
+      "code": "",
+      "options": [
+        "`write_covering_bbox=True`",
+        "`index=False`",
+        "`compression=None`",
+        "`driver=\"GPKG\"`"
+      ],
+      "answer": 0,
+      "explanation": "Tanpa itu terjadi ValueError."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Klasifikasi yang membuat tiap kelas berisi jumlah wilayah yang sama adalah",
+      "code": "",
+      "options": [
+        "equal_interval",
+        "quantiles",
+        "natural_breaks",
+        "user_defined"
+      ],
+      "answer": 1,
+      "explanation": "Berdasarkan persentil."
+    },
+    {
+      "type": "pilihan_ganda",
+      "prompt": "Library yang diperlukan `explore()` untuk peta interaktif adalah",
+      "code": "",
+      "options": [
+        "folium",
+        "rasterio",
+        "pyarrow",
+        "psycopg"
+      ],
+      "answer": 0,
+      "explanation": "Folium membungkus Leaflet."
+    },
+    {
+      "type": "benar_salah",
+      "prompt": "Nama tabel untuk `to_postgis` boleh disusun langsung dari masukan pengguna karena sudah diamankan.",
+      "code": "",
+      "options": [
+        "Benar",
+        "Salah"
+      ],
+      "answer": 1,
+      "explanation": "Jangan susun nama tabel dari masukan pengguna."
+    }
+  ],
+  "prerequisites": [
+    "python",
+    "analisis-data-dengan-python",
+    "dasar-sig-dan-data-spasial"
+  ],
+  "project": {
+    "kind": "python",
+    "title": "Aksesibilitas Puskesmas per Kecamatan",
+    "brief": "Dinas kesehatan kecamatan di timur Kota Bandung ingin tahu: **kecamatan mana yang jauh dari puskesmas?** Kamu menyusun modul **Aksesibilitas Puskesmas per Kecamatan** dengan Python murni. Di dunia nyata setiap fungsi punya padanan GeoPandas (`sjoin`, `sjoin_nearest`, `centroid`/`representative_point`, `groupby`), tetapi sandbox tidak punya GeoPandas sehingga kamu menulis algoritmanya sendiri, persis seperti yang dikerjakan pustaka itu.\n\nData sudah tersedia di setup: `RADIUS_M` (batas layanan 3000 m), `KECAMATAN` (dict nama -> `{\"penduduk\", \"cincin\"}`, cincin berupa list `(lon, lat)`), dan `PUSKESMAS` (list `(nama, lon, lat)`).\n\n## Fungsi wajib\n\n| Nama | Tugas |\n| --- | --- |\n| `kecamatan_dari(titik)` | Nama kecamatan yang memuat `(lon, lat)` (titik di batas ikut dihitung, pakai kecamatan pertama dalam urutan `KECAMATAN`), atau `None`. Padanan `sjoin` dengan `covered_by`. |\n| `haversine(a, b)` | Jarak meter antara dua `(lon, lat)` dengan `R = 6371008.8`. |\n| `terdekat(titik)` | Tuple `(nama puskesmas, meter)` dengan `meter` dibulatkan `round`. Padanan `sjoin_nearest`. |\n| `pusat(cincin)` | Centroid poligon `(lon, lat)` dengan rumus shoelace (area dan centroid berbobot). |\n| `aksesibilitas()` | List dict per kecamatan, terurut dari `jarak_pusat_m` terbesar. Kunci: `kecamatan`, `jumlah_puskesmas` (puskesmas yang berada di dalam kecamatan itu), `penduduk_per_puskesmas` (`round`, atau `None` bila nol puskesmas), `jarak_pusat_m` (jarak `terdekat` dari `pusat` kecamatan), `terlayani` (`jarak_pusat_m <= RADIUS_M`). |\n| `ringkasan()` | Dict `terlayani` (jumlah kecamatan), `belum` (jumlah kecamatan), `persen_penduduk` (persen penduduk di kecamatan terlayani, `round` satu desimal), dan `terjauh` (nama kecamatan terjauh). |\n\n## Contoh hasil\n\n```python\nkecamatan_dari((107.722, -6.902))   # \"Cibiru\"\nterdekat((107.73, -6.87))           # (\"Puskesmas Ujung Berung\", 1757)\nringkasan()[\"terjauh\"]              # \"Cilengkrang\"\n```\n\n## Petunjuk\n\n- Urutan koordinat selalu `(lon, lat)`.\n- Gunakan `pusat` dan `terdekat` bersama: jarak ke pusat kecamatan adalah ukuran aksesibilitas sederhana.\n- Kecamatan tanpa puskesmas di dalamnya tetap bisa terlayani bila puskesmas tetangga cukup dekat; sebaliknya sebuah kecamatan dapat punya puskesmas tetapi pusatnya jauh.",
+    "prompt": "Lengkapi kecamatan_dari, haversine, terdekat, pusat, aksesibilitas, dan ringkasan agar laporan aksesibilitas puskesmas benar.",
+    "starter": {
+      "code": "import math\n\n\ndef kecamatan_dari(titik):\n    # nama kecamatan yang memuat titik (batas ikut), atau None\n    return None\n\n\ndef haversine(a, b):\n    # a dan b berupa (lon, lat); hasil meter, R = 6371008.8\n    return 0.0\n\n\ndef terdekat(titik):\n    # (nama puskesmas, meter dibulatkan) yang terdekat dari titik\n    return None\n\n\ndef pusat(cincin):\n    # centroid poligon (lon, lat) dengan rumus shoelace\n    return (0.0, 0.0)\n\n\ndef aksesibilitas():\n    # list dict per kecamatan, terurut dari jarak_pusat_m terbesar\n    return []\n\n\ndef ringkasan():\n    # dict ringkasan seluruh wilayah\n    return {}\n"
+    },
+    "solution": {
+      "code": "import math\n\n\ndef _dalam(p, cincin):\n    x, y = p\n    dalam = False\n    n = len(cincin)\n    for i in range(n):\n        x1, y1 = cincin[i]\n        x2, y2 = cincin[(i + 1) % n]\n        if (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1) == 0 and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):\n            return True\n        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):\n            dalam = not dalam\n    return dalam\n\n\ndef kecamatan_dari(titik):\n    for nama, k in KECAMATAN.items():\n        if _dalam(titik, k[\"cincin\"]):\n            return nama\n    return None\n\n\ndef haversine(a, b):\n    p1, p2 = math.radians(a[1]), math.radians(b[1])\n    dl = math.radians(b[0] - a[0])\n    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2\n    return 2 * 6371008.8 * math.asin(math.sqrt(h))\n\n\ndef terdekat(titik):\n    nama, lon, lat = min(PUSKESMAS, key=lambda f: haversine(titik, (f[1], f[2])))\n    return (nama, round(haversine(titik, (lon, lat))))\n\n\ndef pusat(cincin):\n    a = cx = cy = 0.0\n    n = len(cincin)\n    for i in range(n):\n        x1, y1 = cincin[i]\n        x2, y2 = cincin[(i + 1) % n]\n        c = x1 * y2 - x2 * y1\n        a += c\n        cx += (x1 + x2) * c\n        cy += (y1 + y2) * c\n    a /= 2\n    return (cx / (6 * a), cy / (6 * a))\n\n\ndef aksesibilitas():\n    hasil = []\n    for nama, k in KECAMATAN.items():\n        jumlah = sum(1 for _, lon, lat in PUSKESMAS if kecamatan_dari((lon, lat)) == nama)\n        jarak = terdekat(pusat(k[\"cincin\"]))[1]\n        hasil.append({\n            \"kecamatan\": nama,\n            \"jumlah_puskesmas\": jumlah,\n            \"penduduk_per_puskesmas\": round(k[\"penduduk\"] / jumlah) if jumlah else None,\n            \"jarak_pusat_m\": jarak,\n            \"terlayani\": jarak <= RADIUS_M,\n        })\n    return sorted(hasil, key=lambda r: -r[\"jarak_pusat_m\"])\n\n\ndef ringkasan():\n    data = aksesibilitas()\n    total = sum(k[\"penduduk\"] for k in KECAMATAN.values())\n    terlayani = sum(KECAMATAN[r[\"kecamatan\"]][\"penduduk\"] for r in data if r[\"terlayani\"])\n    return {\n        \"terlayani\": sum(1 for r in data if r[\"terlayani\"]),\n        \"belum\": sum(1 for r in data if not r[\"terlayani\"]),\n        \"persen_penduduk\": round(100 * terlayani / total, 1),\n        \"terjauh\": data[0][\"kecamatan\"],\n    }\n"
+    },
+    "setup": "RADIUS_M = 3000\n\nKECAMATAN = {\n    \"Cibiru\": {\"penduduk\": 52000, \"cincin\": [(107.70, -6.92), (107.76, -6.92), (107.76, -6.88), (107.70, -6.88)]},\n    \"Ujung Berung\": {\"penduduk\": 64000, \"cincin\": [(107.70, -6.88), (107.76, -6.88), (107.76, -6.83), (107.70, -6.83)]},\n    \"Cilengkrang\": {\"penduduk\": 31000, \"cincin\": [(107.76, -6.92), (107.84, -6.92), (107.84, -6.83), (107.76, -6.83)]},\n    \"Panyileukan\": {\"penduduk\": 45000, \"cincin\": [(107.64, -6.96), (107.70, -6.96), (107.70, -6.88), (107.64, -6.88)]},\n}\n\nPUSKESMAS = [\n    (\"Puskesmas Cibiru\", 107.722, -6.902),\n    (\"Puskesmas Palasari\", 107.745, -6.905),\n    (\"Puskesmas Ujung Berung\", 107.735, -6.855),\n    (\"Puskesmas Panyileukan\", 107.665, -6.915),\n]\n",
+    "tests": [
+      {
+        "name": "kecamatan_dari() menemukan kecamatan yang memuat titik atau None",
+        "check": "kecamatan_dari((107.722, -6.902)) == 'Cibiru' and kecamatan_dari((107.665, -6.915)) == 'Panyileukan' and kecamatan_dari((107.80, -6.50)) is None"
+      },
+      {
+        "name": "kecamatan_dari() menghitung titik di batas",
+        "check": "kecamatan_dari((107.76, -6.90)) in ('Cibiru', 'Cilengkrang') and kecamatan_dari((107.70, -6.90)) in ('Cibiru', 'Panyileukan')"
+      },
+      {
+        "name": "haversine() menghitung meter",
+        "check": "abs(haversine((107.6, -6.9), (106.8, -6.2)) - 117765.2) < 1 and haversine((107.7, -6.9), (107.7, -6.9)) == 0"
+      },
+      {
+        "name": "terdekat() memilih puskesmas dan membulatkan meter",
+        "check": "terdekat((107.73, -6.87)) == ('Puskesmas Ujung Berung', 1757) and terdekat((107.80, -6.875)) == ('Puskesmas Palasari', 6928)"
+      },
+      {
+        "name": "pusat() menghitung centroid shoelace",
+        "check": "abs(pusat([(0, 0), (4, 0), (4, 2), (0, 2)])[0] - 2.0) < 1e-9 and abs(pusat([(0, 0), (4, 0), (4, 2), (0, 2)])[1] - 1.0) < 1e-9 and abs(pusat(KECAMATAN['Cibiru']['cincin'])[0] - 107.73) < 1e-9"
+      },
+      {
+        "name": "aksesibilitas() terurut dari jarak pusat terjauh",
+        "check": "[r['kecamatan'] for r in aksesibilitas()] == ['Cilengkrang', 'Cibiru', 'Panyileukan', 'Ujung Berung']"
+      },
+      {
+        "name": "aksesibilitas() menghitung puskesmas per kecamatan",
+        "check": "{r['kecamatan']: r['jumlah_puskesmas'] for r in aksesibilitas()} == {'Cilengkrang': 0, 'Cibiru': 2, 'Panyileukan': 1, 'Ujung Berung': 1}"
+      },
+      {
+        "name": "aksesibilitas() mengisi penduduk per puskesmas (None bila nol)",
+        "check": "{r['kecamatan']: r['penduduk_per_puskesmas'] for r in aksesibilitas()} == {'Cilengkrang': None, 'Cibiru': 26000, 'Panyileukan': 45000, 'Ujung Berung': 64000}"
+      },
+      {
+        "name": "aksesibilitas() memberi jarak dan status layanan",
+        "check": "{r['kecamatan']: (r['jarak_pusat_m'], r['terlayani']) for r in aksesibilitas()} == {'Cilengkrang': (6928, False), 'Cibiru': (911, True), 'Panyileukan': (783, True), 'Ujung Berung': (552, True)}"
+      },
+      {
+        "name": "ringkasan() merangkum seluruh wilayah",
+        "check": "ringkasan() == {'terlayani': 3, 'belum': 1, 'persen_penduduk': 83.9, 'terjauh': 'Cilengkrang'}"
+      }
+    ]
+  },
+  "chapters": [
+    {
+      "slug": "ekosistem-python-geospasial",
+      "title": "Ekosistem Python untuk Data Geospasial",
+      "est_minutes": 35,
+      "slide_from": 2,
+      "slide_to": 4,
+      "body": "## Tujuan\n\n- Menyebut pustaka inti Python geospasial dan tugas masing-masing.\n- Membedakan mesin C/C++ di bawah (GDAL, GEOS, PROJ) dari pembungkus Python di atasnya.\n- Memasang lingkungan kerja dan mengecek versi yang terpasang.\n- Mengenali perubahan besar GeoPandas 1.x dan Shapely 2 agar tidak salah mengikuti tutorial lama.\n\n## Mengapa Python, kalau sudah ada QGIS dan PostGIS?\n\nKamu sudah mengenal QGIS untuk melihat dan menyunting peta, dan PostGIS untuk menyimpan serta menanyai data spasial. Python mengisi celah di antara keduanya: **alur kerja yang bisa diulang**. Klik di QGIS sulit diulang persis sama untuk 514 kabupaten/kota, sedangkan skrip Python tinggal dijalankan lagi saat data baru datang. Python juga unggul saat analisis spasial perlu digabung dengan pustaka lain, misalnya pandas untuk tabel, scikit-learn untuk pemodelan, atau FastAPI untuk membuat layanan.\n\nKelas ini memakai tiga lapis kerja. Lapis pertama adalah **geometri** (bentuk titik, garis, poligon dan operasinya). Lapis kedua adalah **koordinat** (sistem acuan dan konversinya). Lapis ketiga adalah **tabel bergeometri** (atribut dan bentuk berjalan bersama). Setiap lapis punya pustaka sendiri, dan GeoPandas menyatukannya.\n\n## Tumpukan pustaka\n\nHampir semua pekerjaan berat dilakukan pustaka C/C++ yang sama dengan yang dipakai QGIS dan PostGIS. Python hanya pembungkus yang nyaman.\n\n| Pustaka | Lapis | Tugas utama |\n| --- | --- | --- |\n| GDAL/OGR | mesin C++ | Membaca dan menulis ratusan format vektor (OGR) dan raster (GDAL) |\n| GEOS | mesin C++ | Operasi geometri: buffer, union, predikat, validitas |\n| PROJ | mesin C++ | Definisi CRS dan transformasi koordinat |\n| Shapely 2 | Python | Objek geometri; membungkus GEOS |\n| pyproj | Python | `CRS`, `Transformer`, dan `Geod`; membungkus PROJ |\n| pyogrio | Python | Membaca/menulis berkas vektor lewat GDAL, cepat dan berbasis array |\n| Fiona | Python | Pembungkus GDAL yang lebih lama; kini opsional |\n| GeoPandas | Python | `GeoDataFrame`: pandas + Shapely + pyproj + pyogrio |\n| rasterio | Python | Membaca dan memproses raster (citra, DEM) lewat GDAL |\n| mapclassify | Python | Klasifikasi nilai (quantiles, natural breaks) untuk peta koroplet |\n| folium, leafmap | Python | Peta interaktif berbasis Leaflet |\n\nPola yang perlu diingat: **GEOS di balik Shapely, PostGIS, dan QGIS**; **PROJ di balik pyproj, PostGIS, dan QGIS**. Karena mesinnya sama, hasil `buffer` di Shapely dan `ST_Buffer` di PostGIS pada dasarnya sama. Pengetahuanmu dari kelas PostGIS langsung terpakai: `ST_Contains` menjadi `contains`, `ST_Transform` menjadi `to_crs`, `ST_Union` menjadi `union_all`.\n\nKelas ini tidak membahas rasterio secara mendalam. Raster (citra satelit, DEM) punya model sendiri; di sini kamu cukup tahu bahwa rasterio adalah padanan GeoPandas untuk raster dan sama-sama bersandar pada GDAL.\n\n## Versi yang dipakai kelas ini\n\nPer akhir 2026, versi stabil terbaru di PyPI adalah:\n\n| Pustaka | Versi | Catatan |\n| --- | --- | --- |\n| GeoPandas | 1.2.0 (28 September 2026) | Butuh Python 3.11 atau lebih baru |\n| Shapely | 2.2.0 (7 Oktober 2026) | Wheel membawa GEOS 3.14 |\n| pyproj | 3.8.0 | Butuh Python 3.12 atau lebih baru; wheel membawa PROJ 9.8.1 |\n| pyogrio | 0.13.0 | Wheel membawa GDAL sendiri |\n\nKarena pyproj 3.8 menuntut Python 3.12, pakailah Python 3.12 atau lebih baru. Seluruh contoh di kelas ini dijalankan dan diperiksa pada versi di atas. Versi bisa berubah; cek yang terbaru dengan `pip index versions geopandas` dan baca *changelog* sebelum memperbarui proyek lama.\n\n## Memasang\n\nWheel biner dari PyPI sudah membawa GDAL, GEOS, dan PROJ, jadi pemasangan tidak butuh GDAL sistem:\n\n```text\npython -m venv .venv\nsource .venv/bin/activate        # Windows: .venv\\Scripts\\activate\npip install geopandas pyogrio pyarrow mapclassify matplotlib folium\n```\n\n`pyarrow` dipakai untuk GeoParquet, `mapclassify` untuk peta koroplet berklasifikasi, `matplotlib` untuk `plot()`, dan `folium` untuk `explore()`. Untuk mengecek hasilnya:\n\n```python\nimport geopandas as gpd\nimport shapely, pyproj, pyogrio\n\nprint(gpd.__version__, shapely.__version__, pyproj.__version__, pyogrio.__version__)\nprint(shapely.geos_version, pyproj.proj_version_str)\ngpd.show_versions()   # laporan lengkap, berguna saat melapor bug\n```\n\nSelalu gunakan lingkungan virtual per proyek. Konflik versi antara GDAL milik sistem dan GDAL di dalam wheel adalah sumber masalah klasik saat memakai Python global.\n\n## Perubahan penting yang sering menjebak\n\nBanyak tutorial di internet ditulis untuk GeoPandas 0.x dan Shapely 1.x. Kode lama sering gagal atau memberi peringatan. Berikut perubahan yang paling sering kamu temui:\n\n| Dulu | Sekarang | Sejak |\n| --- | --- | --- |\n| `gdf.unary_union` | `gdf.union_all()` | GeoPandas 1.0; atribut lama masih ada tetapi memberi `DeprecationWarning` |\n| `sjoin(..., op=\"within\")` | `sjoin(..., predicate=\"within\")` | `op` dihapus di 1.0 dan kini `TypeError` |\n| `read_file` memakai Fiona | `read_file` memakai pyogrio bila terpasang | pyogrio menjadi mesin bawaan di 1.0 |\n| `buffer(d, resolution=16)` | `buffer(d, quad_segs=16)` | `resolution` ditandai deprecated di 1.2 |\n| PyGEOS opsional | Shapely 2 wajib; PyGEOS sudah dihapus | 1.0 |\n| `explode()` memberi indeks bertingkat | `explode(index_parts=False)` secara bawaan | 1.0 |\n\nDi sisi Shapely 2, geometri bersifat **immutable** (tidak bisa diubah setelah dibuat), dan fungsi-fungsi *top-level* bekerja pada array secara vektor. Kita bahas keduanya di bab tentang Shapely.\n\nKebiasaan sehat: jalankan skripmu dengan `python -W error::DeprecationWarning` sesekali. Peringatan deprecation adalah pesan dari pengembang bahwa fungsi itu akan hilang di rilis mendatang.\n\n## Model mental: GeoDataFrame\n\n`GeoDataFrame` adalah `DataFrame` pandas yang punya satu kolom istimewa berisi geometri Shapely (kolom *aktif*, biasanya bernama `geometry`) dan satu atribut `crs` yang mencatat sistem koordinatnya. Semua yang kamu ketahui dari pandas (filter boolean, `groupby`, `merge`) tetap berlaku.\n\n```python\nimport pandas as pd\nimport geopandas as gpd\n\ndf = pd.DataFrame({\n    \"nama\": [\"Melati\", \"Kenanga\"],\n    \"lon\": [107.60, 107.62],\n    \"lat\": [-6.895, -6.91],\n})\npus = gpd.GeoDataFrame(\n    df,\n    geometry=gpd.points_from_xy(df.lon, df.lat),   # x = bujur dulu, baru y = lintang\n    crs=\"EPSG:4326\",\n)\nprint(pus.crs.to_epsg(), pus.total_bounds)\n```\n\n```text\n4326 [107.6    -6.91  107.62   -6.895]\n```\n\nTiga hal sudah terlihat di sini: urutan `x, y` adalah bujur lalu lintang; CRS dicatat di objek, bukan ditebak; dan `total_bounds` memberi kotak pembatas `[minx, miny, maxx, maxy]`.\n\n## Alur kerja yang akan kita ikuti\n\nSeluruh kelas ini mengikuti satu alur yang berulang di hampir semua proyek:\n\n1. **Baca** data dari berkas atau database.\n2. **Periksa** CRS, validitas, nilai kosong, dan urutan koordinat.\n3. **Bersihkan** sampai aman untuk dianalisis.\n4. **Proyeksikan** ke CRS yang sesuai pertanyaan (metrik untuk jarak dan luas).\n5. **Analisis** dengan join, overlay, buffer, dissolve, dan sejenisnya.\n6. **Sajikan**: peta statis, peta interaktif, GeoJSON, atau tabel PostGIS.\n\nProyek akhir, *aksesibilitas puskesmas per kecamatan*, melewati keenam langkah itu. Jika sebuah hasil terasa aneh, hampir selalu penyebabnya ada di langkah 2 atau 4: CRS salah atau data kotor.\n\n## Rangkuman\n\n- GDAL/OGR, GEOS, dan PROJ adalah mesin C/C++ yang sama di balik Python, PostGIS, dan QGIS.\n- Shapely mengurus geometri, pyproj mengurus CRS, pyogrio membaca berkas, dan GeoPandas menyatukan semuanya.\n- Versi acuan kelas ini: GeoPandas 1.2.0, Shapely 2.2.0, pyproj 3.8.0 (Python 3.12 atau lebih baru).\n- Waspadai kode lama: `unary_union`, `op=`, `resolution=`, dan PyGEOS sudah usang atau dihapus.\n- `GeoDataFrame` = DataFrame + kolom geometri aktif + `crs`; urutan koordinat selalu bujur lalu lintang.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pustaka C++ yang menjadi mesin operasi geometri di balik Shapely adalah",
+          "code": "",
+          "options": [
+            "GDAL",
+            "PROJ",
+            "GEOS",
+            "NumPy"
+          ],
+          "answer": 2,
+          "explanation": "GEOS menjalankan buffer, union, dan predikat; PROJ untuk koordinat, GDAL untuk format berkas."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Tugas utama pyproj di ekosistem ini adalah",
+          "code": "",
+          "options": [
+            "Menggambar peta statis dan peta interaktif untuk data",
+            "Mengelola CRS dan mengonversi koordinat",
+            "Membaca berkas GeoPackage",
+            "Membuat indeks spasial"
+          ],
+          "answer": 1,
+          "explanation": "pyproj membungkus PROJ: objek CRS, Transformer, dan perhitungan geodesik Geod."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Pada GeoPandas 1.x, cara yang dianjurkan menggabungkan semua geometri menjadi satu adalah `union_all()`, bukan `unary_union`.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "`unary_union` ditandai deprecated sejak 1.0 dan memberi DeprecationWarning."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Kode ini menghasilkan",
+          "code": "gpd.sjoin(a, b, op=\"within\")",
+          "options": [
+            "Peringatan deprecation saja lalu join tetap berhasil",
+            "TypeError karena `op` tidak dikenal lagi",
+            "Join yang berhasil seperti biasa",
+            "Hasil kosong tanpa error"
+          ],
+          "answer": 1,
+          "explanation": "Parameter `op` dihapus di GeoPandas 1.0; gunakan `predicate`."
+        }
+      ],
+      "exercises": []
+    },
+    {
+      "slug": "shapely-geometri-predikat-operasi",
+      "title": "Shapely: Geometri, Predikat, dan Operasi",
+      "est_minutes": 40,
+      "slide_from": 5,
+      "slide_to": 7,
+      "body": "## Tujuan\n\n- Membuat dan memeriksa geometri Shapely (titik, garis, poligon, dan kumpulannya).\n- Memakai predikat spasial dan membaca matriks DE-9IM.\n- Menjalankan operasi geometri: buffer, intersection, union, difference, simplify.\n- Memahami bahwa semua ukuran Shapely bersifat bidang datar (planar) dan geometrinya immutable.\n\n## Jenis geometri\n\nShapely memiliki tujuh jenis geometri, sama seperti Simple Features di PostGIS:\n\n| Kelas | Isi |\n| --- | --- |\n| `Point` | satu posisi `(x, y)`, opsional `z` |\n| `LineString` | urutan titik yang terhubung |\n| `LinearRing` | garis tertutup; dasar cincin poligon |\n| `Polygon` | satu cincin luar (*shell*) dan nol atau lebih lubang (*holes*) |\n| `MultiPoint`, `MultiLineString`, `MultiPolygon` | kumpulan sejenis |\n| `GeometryCollection` | campuran jenis |\n\n```python\nfrom shapely import Point, LineString, Polygon, MultiPolygon, box\n\ntitik = Point(107.6, -6.9)                      # x = bujur, y = lintang\njalan = LineString([(107.55, -6.90), (107.65, -6.90)])\nkec = Polygon([(107.55, -6.95), (107.65, -6.95), (107.65, -6.85), (107.55, -6.85)])\nkotak = box(107.55, -6.95, 107.65, -6.85)       # jalan pintas untuk kotak\ncincin_berlubang = Polygon(shell=[(0, 0), (4, 0), (4, 4), (0, 4)],\n                           holes=[[(1, 1), (2, 1), (2, 2), (1, 2)]])\n```\n\nPoligon tidak perlu mengulang titik awal di akhir; Shapely menutup cincin sendiri. Poligon dengan beberapa bagian terpisah (pulau, kecamatan terbelah sungai) disimpan sebagai `MultiPolygon`; bagian-bagiannya diakses lewat `.geoms`, bukan dengan mengiterasi objeknya langsung:\n\n```python\npulau = MultiPolygon([box(0, 0, 1, 1), box(2, 2, 3, 3)])\nprint(len(pulau.geoms), pulau.geoms[1].bounds)   # 2 (2.0, 2.0, 3.0, 3.0)\n```\n\nKonversi ke format lain sangat sering dipakai:\n\n```python\nimport shapely\nfrom shapely.geometry import shape, mapping\n\nprint(titik.wkt)                                  # POINT (107.6 -6.9)\nprint(shapely.from_wkt(\"POINT (1 2)\"))            # POINT (1 2)\nprint(shapely.to_geojson(titik))                  # {\"type\":\"Point\",\"coordinates\":[107.6,-6.9]}\nprint(shape({\"type\": \"Point\", \"coordinates\": [1, 2]}))   # dari dict GeoJSON\nprint(mapping(titik))                             # ke dict mirip GeoJSON\n```\n\n## Atribut dasar dan sifat immutable\n\n```python\nprint(kec.area, kec.length)    # sekitar 0.01 dan 0.4 (derajat persegi dan derajat!)\nprint(kec.bounds)              # (107.55, -6.95, 107.65, -6.85)\nprint(kec.centroid)            # sekitar POINT (107.6 -6.9)\nprint(titik.x, titik.y, kec.geom_type, kec.is_empty)\n```\n\nPada Shapely 2, geometri **immutable**: tidak bisa diubah setelah dibuat. `titik.x = 1` memunculkan `AttributeError`. Operasi selalu menghasilkan objek baru. Konsekuensinya menguntungkan: geometri aman dibagi antar-thread dan bisa dipakai sebagai kunci `dict` (hashable). Bila perlu \"mengubah\" koordinat, buat geometri baru, misalnya lewat `shapely.transform` atau dengan membangun ulang dari daftar koordinat.\n\n## Satuan itu planar\n\nInilah jebakan terbesar. `area`, `length`, `distance`, dan `buffer` di Shapely menghitung di bidang datar dalam **satuan koordinat apa pun yang kamu berikan**. Poligon di atas berukuran 0,1 derajat kali 0,1 derajat sehingga `area` bernilai 0,01 \"derajat persegi\", bukan kilometer persegi. Sebenarnya luasnya sekitar 122,2 km² (dihitung geodesik; kita lakukan di bab pyproj). Shapely tidak tahu apa-apa tentang CRS; urusan itu milik pyproj dan GeoPandas. Untuk hasil dalam meter, ubah koordinat ke CRS metrik lebih dulu.\n\n## Predikat spasial\n\nPredikat menjawab ya/tidak tentang hubungan dua geometri. Namanya sama dengan fungsi `ST_*` di PostGIS:\n\n| Predikat | Benar bila |\n| --- | --- |\n| `a.intersects(b)` | keduanya punya setidaknya satu titik bersama |\n| `a.disjoint(b)` | tidak berbagi titik sama sekali |\n| `a.contains(b)` | `b` seluruhnya di dalam `a` dan bersinggungan interior |\n| `a.within(b)` | kebalikan `contains` |\n| `a.covers(b)` | tidak ada titik `b` di luar `a` |\n| `a.covered_by(b)` | kebalikan `covers` |\n| `a.touches(b)` | hanya bertemu di batas, interiornya tidak beririsan |\n| `a.crosses(b)` | saling memotong dengan dimensi irisan lebih rendah |\n| `a.overlaps(b)` | beririsan sebagian, sama dimensi, tak saling memuat |\n| `a.equals(b)` | sama secara topologi |\n\nPerbedaan `contains` dan `covers` menyentuh titik di batas:\n\n```python\ndi_batas = Point(107.55, -6.90)       # tepat di tepi kiri kecamatan\nprint(kec.contains(di_batas))   # False: titik di batas bukan interior\nprint(kec.covers(di_batas))     # True\nprint(kec.touches(di_batas))    # True\nprint(kec.relate(di_batas))     # FF20F1FF2\n```\n\n`relate` mengembalikan matriks **DE-9IM**: sembilan karakter hasil memotongkan interior (I), batas (B), dan eksterior (E) geometri pertama dengan ketiganya milik geometri kedua. Karakter `F` berarti kosong, angka 0/1/2 adalah dimensi irisan. Untuk `FF20F1FF2`: interior kecamatan tidak bertemu titik (`F`), batas kecamatan bertemu titik di dimensi 0 (`0`), dan seterusnya. Semua predikat di atas sebetulnya pola tertentu atas sembilan karakter itu, dan `a.relate_pattern(b, \"T*F**F***\")` memeriksa pola buatanmu sendiri.\n\nDalam praktik: bila bertanya \"titik ini ada di kecamatan mana\", predikat `intersects` atau `covers` lebih aman daripada `contains`, karena `contains` mengabaikan titik yang tepat di garis batas.\n\n## Operasi geometri\n\nOperasi menghasilkan geometri baru:\n\n```python\na = box(0, 0, 2, 2)\nb = box(1, 1, 3, 3)\nprint(a.intersection(b).area)         # 1.0\nprint(a.union(b).area)                # 7.0\nprint(a.difference(b).area)           # 3.0\nprint(a.symmetric_difference(b).area) # 6.0\nprint((a & b).equals(a.intersection(b)))   # True; operator & | - ^ juga tersedia\n```\n\nOperasi yang paling sering dipakai pada data wilayah:\n\n- `buffer(jarak, quad_segs=16)` membuat zona di sekeliling geometri. Argumen `quad_segs` adalah jumlah segmen per seperempat lingkaran (bawaan 16, jadi satu lingkaran dihampiri 64 sisi). Jarak memakai satuan koordinat, sehingga `Point(107.6, -6.9).buffer(1000)` pada koordinat derajat menghasilkan lingkaran berjari-jari 1000 derajat, bukan meter.\n- `convex_hull` membuat lambung cembung; `envelope` membuat kotak pembatas.\n- `centroid` memberi pusat massa, yang **bisa jatuh di luar** poligon berbentuk cekung (huruf C atau U). Bila kamu butuh titik yang pasti di dalam, pakai `representative_point()`:\n\n```python\nu = Polygon([(0, 0), (3, 0), (3, 1), (1, 1), (1, 2), (3, 2), (3, 3), (0, 3)])  # huruf C\nprint(u.centroid, u.contains(u.centroid))        # POINT (1.3571428571428572 1.5) False\nrp = u.representative_point()\nprint(rp, u.contains(rp))                         # POINT (0.5 1.5) True\n```\n\n- `simplify(toleransi, preserve_topology=True)` mengurangi jumlah titik dengan algoritma Douglas-Peucker; toleransi juga dalam satuan koordinat. `preserve_topology=True` menjaga hasil tetap valid, sedangkan `False` lebih cepat tetapi bisa merusak topologi.\n- `distance(lain)` memberi jarak terdekat antara dua geometri, planar.\n\nOperasi bersifat deterministik namun tidak selalu eksak secara desimal: `kec.centroid` mungkin tercetak `POINT (107.60000000000001 -6.899999999999999)`. Itu galat pembulatan bilangan pecahan biasa, bukan bug. Bandingkan dengan toleransi, bukan dengan `==`, dan gunakan `equals` atau `equals_exact(lain, tolerance)` untuk geometri.\n\n## Rangkuman\n\n- Geometri Shapely: titik, garis, poligon, jenis Multi, dan koleksi; urutan koordinat `(x, y)` = bujur, lintang.\n- Geometri immutable dan hashable; operasi menghasilkan objek baru.\n- Semua ukuran Shapely planar dalam satuan koordinat; untuk meter, gunakan CRS metrik.\n- Predikat mengikuti DE-9IM; `contains` mengabaikan titik di batas, `covers` tidak.\n- `buffer`, `intersection`, `union`, `difference`, `simplify` adalah operasi inti; `representative_point` menjamin titik di dalam poligon.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Poligon berbentuk huruf C paling aman diberi label titik dengan",
+          "code": "",
+          "options": [
+            "`centroid`",
+            "`envelope.centroid`",
+            "`representative_point()`",
+            "`convex_hull.centroid`"
+          ],
+          "answer": 2,
+          "explanation": "`representative_point()` dijamin di dalam geometri; centroid bisa jatuh di luar poligon cekung."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Titik tepat di garis batas poligon. Predikat yang bernilai True adalah",
+          "code": "",
+          "options": [
+            "`poligon.contains(titik)`",
+            "`poligon.covers(titik)`",
+            "`poligon.within(titik)`",
+            "`poligon.disjoint(titik)`"
+          ],
+          "answer": 1,
+          "explanation": "`covers` menerima titik di batas; `contains` mensyaratkan irisan interior."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`Point(107.6, -6.9).buffer(1000)` menghasilkan lingkaran berjari-jari 1000 meter.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Shapely tidak mengenal CRS; 1000 adalah satuan koordinat, yaitu derajat bila datanya lintang-bujur."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Hasil kode ini",
+          "code": "p = Point(107.6, -6.9)\np.x = 1",
+          "options": [
+            "Mengubah x titik menjadi 1",
+            "AttributeError karena geometri immutable",
+            "Membuat titik baru bernama `p` dengan x berubah menjadi 1",
+            "ValueError karena nilai di luar rentang"
+          ],
+          "answer": 1,
+          "explanation": "Pada Shapely 2 atribut `x` hanya baca; geometri tidak bisa diubah."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Arti karakter `F` pada matriks DE-9IM adalah",
+          "code": "",
+          "options": [
+            "Irisan berdimensi 2",
+            "Irisan kosong",
+            "Irisan berdimensi 1",
+            "Geometri tidak valid"
+          ],
+          "answer": 1,
+          "explanation": "F (false) berarti kedua bagian tidak bersinggungan sama sekali."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Luas shoelace dan titik dalam cincin",
+          "prompt": "Tiru dua operasi Shapely dengan Python murni, untuk cincin berupa list `(x, y)` (boleh tidak mengulang titik awal).\n\n- `luas(cincin)`: luas poligon dengan rumus *shoelace*, selalu bernilai positif (padanan `.area`).\n- `titik_dalam(titik, cincin)`: `True` bila titik ada di dalam **atau tepat di batas** cincin (semantik `covers`), `False` bila di luar. Pakai *ray casting* untuk interior dan periksa kolinearitas dengan sisi untuk batas.\n\nContoh: `luas([(0,0),(4,0),(4,3),(0,3)])` menghasilkan `12.0`, dan `titik_dalam((4, 1), kotak)` menghasilkan `True` karena di tepi.",
+          "starter": {
+            "code": "def luas(cincin):\n    # TODO: rumus shoelace, hasil positif\n    return 0.0\n\n\ndef titik_dalam(titik, cincin):\n    # TODO: True bila di dalam atau tepat di batas\n    return False\n"
+          },
+          "solution": {
+            "code": "def luas(cincin):\n    n = len(cincin)\n    s = 0.0\n    for i in range(n):\n        x1, y1 = cincin[i]\n        x2, y2 = cincin[(i + 1) % n]\n        s += x1 * y2 - x2 * y1\n    return abs(s) / 2\n\n\ndef titik_dalam(titik, cincin):\n    x, y = titik\n    n = len(cincin)\n    dalam = False\n    for i in range(n):\n        x1, y1 = cincin[i]\n        x2, y2 = cincin[(i + 1) % n]\n        sejajar = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)\n        if sejajar == 0 and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):\n            return True\n        if (y1 > y) != (y2 > y):\n            xp = x1 + (y - y1) * (x2 - x1) / (y2 - y1)\n            if x < xp:\n                dalam = not dalam\n    return dalam\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Luas persegi panjang",
+              "check": "luas([(0,0),(4,0),(4,3),(0,3)]) == 12.0"
+            },
+            {
+              "name": "Luas tidak bergantung arah cincin",
+              "check": "luas([(0,0),(0,3),(4,3),(4,0)]) == 12.0"
+            },
+            {
+              "name": "Luas segitiga",
+              "check": "luas([(0,0),(6,0),(0,4)]) == 12.0"
+            },
+            {
+              "name": "Titik di dalam",
+              "check": "titik_dalam((1,1),[(0,0),(4,0),(4,3),(0,3)]) is True"
+            },
+            {
+              "name": "Titik di tepi dihitung masuk",
+              "check": "titik_dalam((4,1),[(0,0),(4,0),(4,3),(0,3)]) is True and titik_dalam((0,0),[(0,0),(4,0),(4,3),(0,3)]) is True"
+            },
+            {
+              "name": "Titik di luar dan di lekukan huruf C",
+              "check": "titik_dalam((5,1),[(0,0),(4,0),(4,3),(0,3)]) is False and titik_dalam((2,1.5),[(0,0),(3,0),(3,1),(1,1),(1,2),(3,2),(3,3),(0,3)]) is False"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "shapely-2-vektor-validitas-strtree",
+      "title": "Shapely 2: Vektorisasi, Validitas, dan STRtree",
+      "est_minutes": 45,
+      "slide_from": 8,
+      "slide_to": 11,
+      "body": "## Tujuan\n\n- Menjelaskan apa yang berubah di Shapely 2 dan memakai fungsi vektor pada array geometri.\n- Memeriksa validitas geometri, membaca alasannya, dan memperbaikinya dengan `make_valid`.\n- Mengetahui jebakan trik `buffer(0)`.\n- Memakai `STRtree` untuk pencarian spasial cepat dan memahami urutan argumen predikatnya.\n\n## Dari loop ke vektor\n\nDi Shapely 1.x kamu mengulang objek satu per satu. Di Shapely 2, fungsi *top-level* di modul `shapely` menerima **array NumPy berisi geometri** dan memprosesnya sekaligus di tingkat C. Hasilnya sering beberapa kali sampai puluhan kali lebih cepat, dan kodenya lebih pendek.\n\n```python\nimport numpy as np\nimport shapely\nfrom shapely import box\n\nkec = box(107.55, -6.95, 107.65, -6.85)\n\nkoordinat = np.array([[107.60, -6.90], [108.00, -6.90], [107.56, -6.94]])\ntitik = shapely.points(koordinat)        # array tiga objek Point\nprint(shapely.within(titik, kec))        # [ True False  True]\nprint(shapely.distance(titik, kec))      # jarak planar tiap titik ke kecamatan\n```\n\nUntuk kasus \"banyak titik terhadap satu poligon\" ada jalan pintas yang tidak perlu membuat objek `Point` sama sekali:\n\n```python\nlon = np.array([107.60, 108.00, 107.56])\nlat = np.array([-6.90, -6.90, -6.94])\nprint(shapely.contains_xy(kec, lon, lat))   # [ True False  True]\n```\n\n`contains_xy` memakai geometri yang sudah *dipersiapkan* secara otomatis sehingga sangat cepat untuk jutaan titik. Bila kamu menguji satu geometri berkali-kali dengan predikat biasa, panggil `shapely.prepare(kec)` sekali di awal.\n\nBeberapa fungsi vektor yang sering dipakai: `shapely.area`, `shapely.length`, `shapely.centroid`, `shapely.buffer(arr, jarak)`, `shapely.intersection(arr1, arr2)`, `shapely.get_coordinates(geom)` (ambil semua titik sebagai array), `shapely.get_parts(multi)` (pecah geometri jamak), dan `shapely.union_all(arr)` (menggabungkan semua geometri; pengganti `unary_union`).\n\nPerubahan lain yang perlu kamu waspadai:\n\n- Geometri Multi tidak lagi bisa di-*iterate* atau di-`len()`; pakai `.geoms`.\n- Geometri immutable dan hashable (dibahas di bab sebelumnya).\n- Kesalahan topologi dilaporkan sebagai `GEOSException` (misalnya `TopologyException`), terutama pada geometri tak valid.\n\n## Validitas geometri\n\nBanyak operasi GEOS mengandaikan geometri **valid** menurut aturan Simple Features. Poligon valid bila: cincinnya tertutup dan punya setidaknya empat titik (tiga berbeda ditambah penutup); cincin tidak memotong dirinya sendiri; lubang berada di dalam cincin luar; dan bagian-bagian `MultiPolygon` tidak saling menumpuk di interior.\n\nContoh klasik adalah bentuk \"pita kupu-kupu\" (*bowtie*), cincin yang memotong dirinya sendiri:\n\n```python\nfrom shapely import Polygon\nfrom shapely.validation import explain_validity, make_valid\n\npita = Polygon([(107.55, -6.95), (107.65, -6.85), (107.65, -6.95), (107.55, -6.85)])\nprint(pita.is_valid)               # False\nprint(explain_validity(pita))      # Self-intersection[107.6 -6.9]\nprint(shapely.is_valid_reason(pita))   # sama, versi top-level (bisa pada array)\n```\n\nPesan alasan menyebut jenis masalah dan koordinat titiknya, sangat membantu untuk mencari lokasinya di QGIS. `shapely.is_valid(array)` memeriksa banyak geometri sekaligus.\n\n### Memperbaiki: make_valid\n\n`make_valid` membangun ulang geometri yang valid tanpa membuang area:\n\n```python\nbaik = make_valid(pita)\nprint(baik.geom_type, round(baik.area, 5))   # MultiPolygon 0.005\nprint(baik.is_valid)                          # True\n```\n\nBentuk kupu-kupu terpecah menjadi dua segitiga di dalam sebuah `MultiPolygon`. Parameter `method` memilih algoritma: `\"linework\"` (bawaan) membangun dari semua garis, sedangkan `\"structure\"` mempertahankan struktur cincin dan lubang asli. Perhatikan juga bahwa hasil `make_valid` bisa bertipe berbeda dari masukan, misalnya `GeometryCollection` bila ada bagian yang menyusut menjadi garis atau titik. Selalu periksa `geom_type` hasilnya.\n\n### Jebakan buffer(0)\n\nTrik lama `geom.buffer(0)` juga sering menghasilkan geometri valid, dan masih banyak muncul di tutorial. Tetapi ia bisa **membuang sebagian area** secara diam-diam:\n\n```python\nprint(round(pita.buffer(0).area, 5))        # 0.0025  (hanya satu segitiga tersisa)\nprint(round(make_valid(pita).area, 5))      # 0.005   (kedua segitiga terjaga)\n```\n\nPada pita di atas, `buffer(0)` kehilangan separuh luas. Untuk data wilayah (batas administrasi, luas lahan) ini bencana yang tidak berbunyi. Gunakan `make_valid`, dan bila ingin tahu perubahannya, bandingkan `area` sebelum dan sesudah.\n\n## STRtree: pencarian spasial cepat\n\nMencari \"geometri mana yang bersinggungan dengan ini\" dengan membandingkan satu per satu butuh waktu sebanding perkalian jumlah kedua sisi. `STRtree` adalah pohon R yang dibangun dengan algoritma *Sort-Tile-Recursive*: ia mengelompokkan kotak pembatas geometri secara hierarkis sehingga sebagian besar kandidat bisa dilewati. Ini sama dengan indeks GiST di PostGIS.\n\n```python\nfrom shapely import STRtree, box\n\nwilayah = [box(0, 0, 1, 1), box(1, 0, 2, 1), box(5, 5, 6, 6)]\npohon = STRtree(wilayah)\n\nkueri = box(0.5, 0.5, 1.5, 0.8)\nprint(pohon.query(kueri))                                  # [0 1]  (indeks, bukan geometri)\nprint(pohon.query(kueri, predicate=\"intersects\"))          # [0 1]\nprint(pohon.geometries.take(pohon.query(kueri)))           # geometri hasilnya\n```\n\nHal penting yang membedakan Shapely 2 dari 1.8: `query` mengembalikan **indeks** array, bukan objek geometri. Indeks itu merujuk ke `pohon.geometries`.\n\nArgumen `predicate` dibaca sebagai `predicate(geometri_kueri, geometri_pohon)`. Jadi `pohon.query(poligon, predicate=\"contains\")` mengembalikan geometri pohon yang **berada di dalam** `poligon` (karena `poligon.contains(g_pohon)`). Banyak orang terbalik di sini:\n\n```python\ntitik = shapely.points([[0.5, 0.5], [9, 9]])\nt2 = STRtree(titik)\nprint(t2.query(box(0, 0, 1, 1), predicate=\"contains\"))   # [0]: titik pertama ada di dalam kotak\n```\n\nTanpa `predicate`, `query` hanya membandingkan **kotak pembatas**, jadi hasilnya bisa mengandung kandidat yang sebenarnya tidak bersinggungan. Pola ini disebut *filter and refine*: indeks menyaring murah, predikat memastikan secara eksak. Memberi `predicate` melakukan kedua tahap sekaligus. Bila kueri berupa array geometri, hasilnya array 2 baris: baris pertama indeks kueri, baris kedua indeks pohon.\n\nUntuk tetangga terdekat ada `query_nearest(geometri, max_distance=None, return_distance=False, exclusive=False, all_matches=True)`:\n\n```python\nidx, jarak = t2.query_nearest(shapely.Point(1, 1), return_distance=True)\nprint(idx, jarak.round(3))     # [0] [0.707]\n```\n\nDengan `all_matches=True` (bawaan), semua geometri yang berjarak sama terdekat dikembalikan; `all_matches=False` hanya mengambil satu. Jarak di sini masih planar, jadi gunakan koordinat metrik bila ingin meter.\n\n`STRtree` bersifat **sekali bangun**: kamu tidak bisa menambah geometri sesudahnya. Bila data berubah, bangun ulang. Kabar baiknya, GeoPandas membangun dan menyimpan pohon ini untuk kamu lewat `gdf.sindex`, yang kita pakai di bab kinerja.\n\n## Rangkuman\n\n- Shapely 2 punya fungsi vektor: `shapely.points`, `contains_xy`, `area`, `union_all`, dan seterusnya, bekerja pada array.\n- Geometri valid wajib untuk operasi andal; `is_valid` memeriksa dan `is_valid_reason` menjelaskan.\n- `make_valid` menjaga luas; `buffer(0)` bisa membuang bagian geometri tanpa peringatan.\n- `STRtree.query` mengembalikan indeks; `predicate` dibaca sebagai `predicate(kueri, pohon)`.\n- Tanpa predikat, `query` hanya membandingkan kotak pembatas (tahap filter).\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pada Shapely 2, `STRtree.query(geom)` mengembalikan",
+          "code": "",
+          "options": [
+            "Daftar objek geometri yang cocok dengan kueri tersebut",
+            "Array indeks ke `tree.geometries`",
+            "Satu geometri hasil gabungan",
+            "Array jarak"
+          ],
+          "answer": 1,
+          "explanation": "Berbeda dari 1.8, hasilnya adalah indeks."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Predikat pada `tree.query(poligon, predicate=\"contains\")` dibaca sebagai",
+          "code": "",
+          "options": [
+            "`g_pohon.contains(poligon)`",
+            "`poligon.within(g_pohon)`",
+            "`poligon.contains(g_pohon)`",
+            "`poligon.touches(g_pohon)`"
+          ],
+          "answer": 2,
+          "explanation": "Urutannya predicate(kueri, pohon): geometri pohon harus berada di dalam kueri."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`buffer(0)` selalu aman dipakai untuk memperbaiki poligon tak valid karena tidak mengubah luas.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Pada bentuk pita `buffer(0)` bisa membuang salah satu bagian; `make_valid` menjaga luas."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Hasil kode berikut",
+          "code": "from shapely import Polygon\np = Polygon([(0,0),(2,2),(2,0),(0,2)])\nprint(p.is_valid)",
+          "options": [
+            "True karena cincinnya tertutup rapat",
+            "False",
+            "None",
+            "Error"
+          ],
+          "answer": 1,
+          "explanation": "Cincin memotong dirinya sendiri sehingga tidak valid."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Fungsi yang cepat untuk menguji jutaan titik terhadap satu poligon tanpa membuat objek Point adalah",
+          "code": "",
+          "options": [
+            "`shapely.contains_xy`",
+            "`Polygon.buffer`",
+            "`STRtree.query_nearest`",
+            "`shapely.get_parts`"
+          ],
+          "answer": 0,
+          "explanation": "`contains_xy(poligon, x, y)` bekerja pada array koordinat langsung."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Buffer titik sebagai poligon",
+          "prompt": "Tiru `Point.buffer(r, quad_segs)` dengan Python murni. Tulis `buffer_titik(cx, cy, r, quad_segs=16)` yang mengembalikan list koordinat cincin lingkaran hampiran:\n\n- Jumlah titik berbeda `n = 4 * quad_segs`.\n- Titik ke-`i` berada pada sudut `-2*pi*i/n` (mulai dari timur, searah jarum jam, seperti Shapely).\n- Cincin ditutup: titik pertama diulang di akhir, jadi panjang list `n + 1`.\n\nTulis juga `luas(cincin)` (rumus shoelace, positif). Dengan `quad_segs=16` luasnya sekitar 0,9984 kali luas lingkaran sejati.",
+          "starter": {
+            "code": "import math\n\n\ndef buffer_titik(cx, cy, r, quad_segs=16):\n    # TODO\n    return []\n\n\ndef luas(cincin):\n    # TODO: shoelace, positif\n    return 0.0\n"
+          },
+          "solution": {
+            "code": "import math\n\n\ndef buffer_titik(cx, cy, r, quad_segs=16):\n    n = 4 * quad_segs\n    cincin = []\n    for i in range(n):\n        a = -2 * math.pi * i / n\n        cincin.append((cx + r * math.cos(a), cy + r * math.sin(a)))\n    cincin.append(cincin[0])\n    return cincin\n\n\ndef luas(cincin):\n    s = 0.0\n    for (x1, y1), (x2, y2) in zip(cincin, cincin[1:]):\n        s += x1 * y2 - x2 * y1\n    return abs(s) / 2\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Jumlah titik quad_segs=16 adalah 65",
+              "check": "len(buffer_titik(0,0,1)) == 65"
+            },
+            {
+              "name": "quad_segs=1 menghasilkan empat sudut sumbu",
+              "check": "[tuple(round(v, 6) + 0.0 for v in p) for p in buffer_titik(107.6, -6.9, 1, 1)] == [(108.6, -6.9), (107.6, -7.9), (106.6, -6.9), (107.6, -5.9), (108.6, -6.9)]"
+            },
+            {
+              "name": "Cincin tertutup",
+              "check": "(lambda c: c[0] == c[-1])(buffer_titik(3, 4, 2, 8))"
+            },
+            {
+              "name": "Luas hampiran 64 sisi",
+              "check": "abs(luas(buffer_titik(0,0,1000)) / (math.pi * 1000**2) - 0.998394) < 1e-5"
+            },
+            {
+              "name": "Luas persegi dari quad_segs=1",
+              "check": "abs(luas(buffer_titik(0,0,1,1)) - 2.0) < 1e-9"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "pyproj-crs-transformer-dan-geodesik",
+      "title": "pyproj: CRS, Transformer, dan Perhitungan Geodesik",
+      "est_minutes": 45,
+      "slide_from": 12,
+      "slide_to": 15,
+      "body": "## Tujuan\n\n- Membuat dan memeriksa objek `CRS`, termasuk urutan sumbunya.\n- Mengonversi koordinat dengan `Transformer` dan `always_xy=True`.\n- Mengukur jarak dan luas pada elipsoid dengan `Geod`.\n- Mengenali datum dan CRS yang relevan untuk Indonesia (ID74, DGN95, SRGI2013, UTM).\n\n## Objek CRS\n\npyproj membungkus PROJ, pustaka yang menyimpan definisi ribuan sistem koordinat dari basis data EPSG. Kamu merujuk CRS dengan kode, nama, atau teks WKT:\n\n```python\nfrom pyproj import CRS\n\nwgs = CRS.from_epsg(4326)\nutm = CRS(\"EPSG:32748\")\nprint(utm.name)                # WGS 84 / UTM zone 48S\nprint(utm.is_projected, wgs.is_geographic)   # True True\nprint(utm.to_epsg())           # 32748\nprint(utm.area_of_use.bounds)  # (102.0, -80.0, 108.0, 0.0)\nprint([a.direction for a in utm.axis_info])  # ['east', 'north']\n```\n\n`area_of_use` penting: ia menunjukkan wilayah tempat CRS itu valid dan akurat. UTM zona 48S hanya cocok untuk bujur 102°E sampai 108°E di selatan ekuator. Memakainya jauh di luar zona menghasilkan distorsi yang terus membesar.\n\n### Urutan sumbu: jebakan resmi\n\nMenurut definisi EPSG, EPSG:4326 berurutan **lintang, lalu bujur**. Pustaka geospasial historis (dan GeoJSON) memakai bujur, lalu lintang. Periksa sendiri:\n\n```python\nprint([a.direction for a in CRS(\"EPSG:4326\").axis_info])   # ['north', 'east']\n```\n\nSumbu pertama `north` berarti lintang dulu. Inilah sebab sebuah transformasi bisa \"benar\" secara teknis tetapi menukar x dan y bila kamu tidak waspada.\n\n## Transformer\n\n`Transformer` mengubah koordinat dari satu CRS ke CRS lain. Opsi `always_xy=True` memaksa input dan output selalu berurutan x lalu y (bujur lalu lintang, atau easting lalu northing), apa pun urutan resmi CRS-nya:\n\n```python\nfrom pyproj import Transformer\n\nke_utm = Transformer.from_crs(\"EPSG:4326\", \"EPSG:32748\", always_xy=True)\nx, y = ke_utm.transform(107.6, -6.9)       # bujur, lintang\nprint(round(x, 3), round(y, 3))            # 787329.798 9236522.15\n```\n\nTanpa `always_xy`, urutan resmi EPSG:4326 dipakai, sehingga kamu harus memasukkan lintang dulu: `Transformer.from_crs(4326, 32748).transform(-6.9, 107.6)` memberi hasil yang sama. Kebiasaan aman di kelas ini: **selalu `always_xy=True`**.\n\nBeberapa catatan praktis:\n\n- Buat `Transformer` **sekali** lalu pakai ulang; membuatnya relatif mahal.\n- `transform` menerima skalar atau array NumPy; untuk jutaan titik, kirim array.\n- `transform_bounds(kiri, bawah, kanan, atas, densify_pts=21)` mengubah kotak pembatas dengan memadatkan sisi-sisinya, jadi hasilnya benar bahkan ketika sisi kotak melengkung setelah proyeksi.\n- Di GeoPandas, `to_crs` memakai `Transformer` ini di balik layar.\n\n### Zona UTM dan kodenya\n\nUTM membagi bumi menjadi 60 zona selebar 6° bujur, bernomor dari 1 (dimulai di 180°W). Nomor zona = `floor((bujur + 180) / 6) + 1`. Untuk 107,6°E: `floor(287,6 / 6) + 1 = 48`. Meridian tengah zona 48 adalah 105°E. Kode EPSG WGS 84 / UTM: `326zz` untuk belahan utara dan `327zz` untuk belahan selatan, dengan `zz` nomor zona. Jadi zona 48S adalah EPSG:32748. Indonesia membentang kira-kira dari 95°E sampai 141°E sehingga mencakup zona 46 sampai 54. Pulau Jawa bagian barat jatuh di zona 48, Jawa bagian tengah dan timur di zona 49 dan 50. Koordinat UTM bagi belahan selatan memakai *false northing* 10.000.000 m, sebab itu y di atas bernilai sekitar 9,2 juta, bukan negatif.\n\n## Geod: jarak dan luas pada elipsoid\n\nUntuk jarak jauh atau saat tidak ingin memilih proyeksi, hitung langsung pada elipsoid. `Geod` memakai algoritma Karney yang akurat sampai nanometer:\n\n```python\nfrom pyproj import Geod\n\ngeod = Geod(ellps=\"WGS84\")\naz_maju, az_balik, jarak = geod.inv(107.6, -6.9, 106.8, -6.2)   # lon1 lat1 lon2 lat2\nprint(round(jarak))                       # 117562  (meter)\n\nlon, lat, _ = geod.fwd(107.6, -6.9, 45, 1000)   # titik 1000 m ke arah timur laut\nprint(round(lon, 5), round(lat, 5))       # 107.6064 -6.89361\n```\n\n`inv` (inverse) mengembalikan azimut maju, azimut balik, dan jarak. `fwd` (forward) memberi titik tujuan dari titik awal, azimut (derajat dari utara searah jarum jam), dan jarak. Tersedia pula `geod.line_length(lons, lats)` untuk panjang jalur dan `geod.npts` untuk titik-titik di sepanjang garis geodesik.\n\nLuas poligon dihitung dengan `geometry_area_perimeter`:\n\n```python\nfrom shapely import box\nkec = box(107.55, -6.95, 107.65, -6.85)\nluas, keliling = geod.geometry_area_perimeter(kec)\nprint(round(luas / 1e6, 2), round(keliling / 1e3, 2))   # 122.22 44.22 (km2, km)\n```\n\nTanda luas bergantung pada arah cincin: cincin berlawanan arah jarum jam menghasilkan luas positif, searah jarum jam negatif. Pakai `abs()` bila arah tidak dijamin.\n\nBandingkan tiga cara untuk poligon yang sama: geodesik 122,22 km²; proyeksi UTM 48S 122,37 km² (selisih sekitar 0,1%); Web Mercator (EPSG:3857) 124,82 km² (membengkak sekitar 2%). Untuk analisis luas, hindari Web Mercator. Rumus haversine untuk jarak (bola dengan jari-jari 6371,0088 km) memberi 117,77 km untuk pasangan titik di atas, selisih sekitar 0,17% dari hasil elipsoid: cukup untuk banyak keperluan, tetapi bukan untuk ukuran resmi.\n\n## Datum dan CRS untuk Indonesia\n\nKoordinat yang sama bisa berbeda puluhan meter bila datumnya berbeda. Di data Indonesia kamu mungkin menemui:\n\n| CRS | Kode EPSG | Catatan |\n| --- | --- | --- |\n| WGS 84 (geografis) | 4326 | acuan umum, dipakai GPS, GeoJSON, web |\n| ID74 | 4238 | datum lama (Indonesian Datum 1974) |\n| DGN95 | 4755 | Datum Geodesi Nasional 1995, berelipsoid WGS 84, menggantikan ID74 |\n| SRGI2013 | 9470 | datum dinamis epoch 2012.0, diadopsi 2013 menggantikan DGN95 |\n| WGS 84 / UTM 48S | 32748 | metrik, Jawa bagian barat |\n| SRGI2013 / UTM 48S | 9488 | UTM di atas SRGI2013 |\n| DGN95 / UTM 48S | 23878 | UTM di atas DGN95 |\n| DGN95 / Indonesia TM-3 zone 46.2 dan seterusnya | 23830 dan seterusnya | proyeksi 3° untuk pemetaan skala besar; dicatat EPSG dipakai BPN |\n\nKode-kode itu sudah diperiksa terhadap basis data EPSG di dalam pyproj 3.8. Seberapa besar bedanya? PROJ mencatat transformasi DGN95 ke WGS 84 sebagai pergeseran nol dengan akurasi sekitar 1 m, sehingga untuk WebGIS keduanya berimpit. Sebaliknya, ID74 ke WGS 84 menggeser koordinat nyata:\n\n```python\nt = Transformer.from_crs(4238, 4326, always_xy=True)\nlon, lat = t.transform(107.6, -6.9)\nprint(lon, lat)                               # 107.60024858... -6.89998240...\nprint(round(geod.inv(107.6, -6.9, lon, lat)[2], 1))   # 27.5 (meter)\n```\n\nPergeseran sekitar 27,5 m itu cukup untuk membuat sebuah rumah \"pindah\" ke tetangga di peta kadaster. Bila mendapat data lama, cari tahu datumnya dulu. Perhatikan juga bahwa SRGI2013 bersifat dinamis (koordinat terikat epoch), sehingga untuk pekerjaan survei presisi transformasi antar-epoch perlu diperhitungkan, di luar cakupan kelas ini.\n\n## Rangkuman\n\n- `CRS` menyimpan definisi, `area_of_use`, dan urutan sumbu; EPSG:4326 resmi berurutan lintang lalu bujur.\n- `Transformer.from_crs(..., always_xy=True)` menghindari tertukarnya x dan y; buat sekali, pakai ulang.\n- Zona UTM = `floor((bujur + 180) / 6) + 1`; kode EPSG 326zz (utara) dan 327zz (selatan).\n- `Geod` menghitung jarak dan luas pada elipsoid; luas geodesik adalah acuan pembanding proyeksi.\n- Datum penting: ID74 bergeser sekitar 27 m terhadap WGS 84 di Jawa, sedangkan DGN95 praktis berimpit.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Nomor zona UTM untuk bujur 107,6°E adalah",
+          "code": "",
+          "options": [
+            "47",
+            "48",
+            "49",
+            "50"
+          ],
+          "answer": 1,
+          "explanation": "floor((107,6 + 180) / 6) + 1 = 48."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Fungsi `always_xy=True` pada Transformer berguna untuk",
+          "code": "",
+          "options": [
+            "Mempercepat transformasi untuk jutaan titik sekaligus",
+            "Memaksa urutan x lalu y (bujur, lintang) pada input dan output",
+            "Mengubah datum menjadi WGS 84",
+            "Memadatkan titik pada sisi kotak"
+          ],
+          "answer": 1,
+          "explanation": "Tanpa opsi itu, urutan sumbu resmi CRS dipakai, mis. lintang dulu untuk EPSG:4326."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Luas poligon dari `Geod.geometry_area_perimeter` bisa bernilai negatif bila cincinnya searah jarum jam.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Tanda luas mengikuti arah cincin; pakai abs() bila perlu."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Kode EPSG untuk WGS 84 / UTM zona 49S adalah",
+          "code": "",
+          "options": [
+            "32649",
+            "32749",
+            "32748",
+            "4326"
+          ],
+          "answer": 1,
+          "explanation": "Belahan selatan memakai 327zz; zona 49 menjadi 32749."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Perbedaan koordinat ID74 dan WGS 84 di sekitar Bandung dari contoh bab ini adalah sekitar",
+          "code": "",
+          "options": [
+            "0,1 m",
+            "1 m",
+            "27 m",
+            "27 km"
+          ],
+          "answer": 2,
+          "explanation": "Transformasi ID74 ke WGS 84 menggeser titik sekitar 27,5 m."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Zona UTM dan jarak haversine",
+          "prompt": "Tulis tiga fungsi tanpa pustaka luar:\n\n- `zona_utm(lon)`: nomor zona UTM (1..60) dengan `floor((lon + 180) / 6) + 1`. Bujur tepat 180 dianggap zona 60.\n- `epsg_utm(lon, lat)`: kode EPSG WGS 84 / UTM sebagai bilangan bulat: `32600 + zona` untuk `lat >= 0`, `32700 + zona` untuk `lat < 0`.\n- `haversine(lon1, lat1, lon2, lat2)`: jarak dalam meter dengan jari-jari bumi `6371008.8`.\n\nContoh: `epsg_utm(107.6, -6.9)` menghasilkan `32748`.",
+          "starter": {
+            "code": "import math\n\n\ndef zona_utm(lon):\n    # TODO\n    return 0\n\n\ndef epsg_utm(lon, lat):\n    # TODO\n    return 0\n\n\ndef haversine(lon1, lat1, lon2, lat2):\n    # TODO: meter, R = 6371008.8\n    return 0.0\n"
+          },
+          "solution": {
+            "code": "import math\n\n\ndef zona_utm(lon):\n    return min(int((lon + 180) // 6) + 1, 60)\n\n\ndef epsg_utm(lon, lat):\n    return (32600 if lat >= 0 else 32700) + zona_utm(lon)\n\n\ndef haversine(lon1, lat1, lon2, lat2):\n    R = 6371008.8\n    p1, p2 = math.radians(lat1), math.radians(lat2)\n    dp, dl = p2 - p1, math.radians(lon2 - lon1)\n    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2\n    return 2 * R * math.asin(math.sqrt(a))\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Bandung di zona 48",
+              "check": "zona_utm(107.6) == 48"
+            },
+            {
+              "name": "Batas zona dan bujur 180",
+              "check": "zona_utm(108.0) == 49 and zona_utm(-180) == 1 and zona_utm(180) == 60"
+            },
+            {
+              "name": "Kode EPSG belahan selatan",
+              "check": "epsg_utm(107.6, -6.9) == 32748 and epsg_utm(110.4, -7.8) == 32749"
+            },
+            {
+              "name": "Kode EPSG belahan utara",
+              "check": "epsg_utm(100.3, 5.5) == 32647"
+            },
+            {
+              "name": "Jarak haversine Bandung-Jakarta",
+              "check": "abs(haversine(107.6, -6.9, 106.8, -6.2) - 117765.2) < 1"
+            },
+            {
+              "name": "Jarak nol",
+              "check": "haversine(107.6, -6.9, 107.6, -6.9) == 0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "geodataframe-dan-berkas-spasial",
+      "title": "GeoDataFrame dan Berkas Spasial",
+      "est_minutes": 40,
+      "slide_from": 16,
+      "slide_to": 18,
+      "body": "## Tujuan\n\n- Membuat `GeoDataFrame` dari CSV, WKT, dan berkas, serta mengatur kolom geometri aktif.\n- Menyimpan dan membaca GeoPackage, GeoJSON, Shapefile, dan GeoParquet.\n- Memakai opsi `bbox`, `mask`, `columns`, `rows`, dan `layer` pada `read_file`.\n- Memilih format yang tepat untuk tiap kebutuhan.\n\n## Membuat GeoDataFrame\n\nAda empat jalan masuk yang paling sering dipakai.\n\n**1. Dari tabel koordinat (CSV)**, paling umum untuk data titik seperti fasilitas atau hasil survei:\n\n```python\nimport pandas as pd\nimport geopandas as gpd\n\ndf = pd.read_csv(\"puskesmas.csv\", dtype={\"kode\": str})   # kode tetap teks, nol di depan aman\npus = gpd.GeoDataFrame(\n    df,\n    geometry=gpd.points_from_xy(df[\"lon\"], df[\"lat\"]),    # x dulu, y kemudian\n    crs=\"EPSG:4326\",\n)\n```\n\n**2. Dari teks WKT** (mis. kolom hasil ekspor basis data):\n\n```python\ng = gpd.GeoSeries.from_wkt([\"POINT (107.6 -6.9)\", \"POINT (107.62 -6.91)\"], crs=4326)\n```\n\n`GeoSeries.from_xy(x, y, crs=...)` juga ada untuk membuat deret titik langsung.\n\n**3. Dari daftar fitur GeoJSON** dengan `GeoDataFrame.from_features(fitur, crs=...)`.\n\n**4. Dari berkas** dengan `gpd.read_file(...)`, jalan paling lazim untuk poligon wilayah.\n\nSetelah terbentuk, periksa selalu empat hal: `gdf.crs`, `gdf.geometry.name`, `gdf.total_bounds`, dan `gdf.geom_type.unique()`. Empat baris itu menangkap sebagian besar masalah data sebelum menjalar ke analisis.\n\n### Kolom geometri aktif\n\n`GeoDataFrame` boleh memiliki **beberapa** kolom geometri, tetapi hanya satu yang *aktif*; semua operasi spasial (`area`, `buffer`, `to_crs`, `sjoin`) bekerja pada kolom aktif. Gunakan `set_geometry` untuk berpindah dan `rename_geometry` untuk mengganti nama:\n\n```python\nkec[\"pusat\"] = kec.geometry.representative_point()   # kolom geometri kedua\ntitik = kec.set_geometry(\"pusat\")                    # kolom aktif sekarang `pusat`\n```\n\n`set_geometry` mengembalikan objek baru (kecuali `inplace=True`). Karena `GeoDataFrame` adalah `DataFrame`, filter boolean, `groupby`, `merge`, dan `sort_values` tetap bekerja dan tetap mengembalikan `GeoDataFrame` selama kolom geometri ikut terbawa. Bila kamu membuang kolom geometri (`gdf.drop(columns=\"geometry\")`) kamu mendapat `DataFrame` biasa.\n\n## Format berkas\n\n| Format | Ciri | Kapan dipakai |\n| --- | --- | --- |\n| GeoPackage (`.gpkg`) | satu berkas SQLite, banyak layer, nama kolom bebas, indeks spasial bawaan | **pilihan utama** untuk menyimpan dan bertukar data vektor |\n| GeoJSON (`.geojson`) | teks, bisa dibaca web; standar RFC 7946 memakai WGS 84 | pertukaran ke Leaflet/MapLibre dan data kecil |\n| Shapefile (`.shp`) | format lama banyak berkas; nama kolom maksimal 10 karakter | hanya bila pihak lain mewajibkan |\n| GeoParquet (`.parquet`) | kolom, terkompresi, cepat untuk data besar | analitik dan data besar |\n\n```python\nkec.to_file(\"data.gpkg\", layer=\"kecamatan\", driver=\"GPKG\")\npus.to_file(\"data.gpkg\", layer=\"puskesmas\", driver=\"GPKG\", mode=\"a\")   # tambah layer\nprint(gpd.list_layers(\"data.gpkg\"))\n```\n\n```text\n        name geometry_type\n0  kecamatan       Polygon\n1  puskesmas         Point\n```\n\n`mode=\"a\"` menambahkan layer ke berkas yang ada tanpa menimpa. Driver biasanya dikenali dari ekstensi, tetapi menuliskannya eksplisit membuat kode lebih jelas.\n\n### Shapefile dan batas sepuluh karakter\n\nShapefile menyimpan atribut di berkas `.dbf` yang membatasi nama kolom sepuluh karakter. GeoPandas memberi peringatan dan memotongnya:\n\n```text\nUserWarning: Column names longer than 10 characters will be truncated when saved to ESRI Shapefile.\n```\n\nKolom `nama_kecamatan_panjang` menjadi `nama_kecam`. Shapefile juga terdiri atas beberapa berkas (`.shp`, `.shx`, `.dbf`, `.prj`, `.cpg`) yang harus selalu bersama. Hilangnya satu berkas, terutama `.prj`, membuat CRS tidak diketahui. Karena itu simpan data dalam GeoPackage, dan ekspor Shapefile hanya di ujung bila diminta.\n\n### GeoJSON dan CRS\n\nGeoJSON modern (RFC 7946) hanya mengenal WGS 84 dengan urutan bujur lalu lintang. Saat menulis data berproyeksi lain, GDAL secara bawaan tetap menuliskan angka asli dan menambahkan anggota `crs` yang tidak standar. Untuk berkas yang benar-benar siap web, reproyeksikan dulu ke 4326 atau beri opsi RFC 7946:\n\n```python\nkec_utm.to_file(\"kec.geojson\", driver=\"GeoJSON\", RFC7946=\"YES\")   # otomatis ke WGS 84\nteks = kec.to_json()                    # string GeoJSON, tanpa menulis berkas\nteks84 = kec_utm.to_json(to_wgs84=True)\n```\n\n## Membaca: bbox, mask, kolom, baris\n\n`read_file` memakai pyogrio sebagai mesin bawaan di GeoPandas 1.x, dan mendukung penyaringan **saat membaca**, sehingga tidak semua data dimuat ke memori:\n\n```python\nsemua = gpd.read_file(\"data.gpkg\", layer=\"kecamatan\")\nsebagian = gpd.read_file(\"data.gpkg\", layer=\"kecamatan\",\n                         bbox=(107.56, -6.87, 107.60, -6.84))     # (minx, miny, maxx, maxy)\nirisan = gpd.read_file(\"data.gpkg\", layer=\"kecamatan\", mask=box(107.56, -6.87, 107.60, -6.84))\nringkas = gpd.read_file(\"data.gpkg\", layer=\"kecamatan\", columns=[\"kecamatan\"], rows=2)\n```\n\n`bbox` menyaring berdasarkan kotak pembatas; `mask` menyaring berdasarkan geometri (fitur harus bersinggungan dengan mask); `columns` membatasi kolom atribut; `rows` membatasi jumlah baris (juga menerima slice). Untuk berkas dengan banyak layer, beri `layer=`. Untuk berkas di dalam ZIP, tulis `gpd.read_file(\"zip://wilayah.zip\")`.\n\nMelihat isi sebelum memuat berguna untuk berkas besar. `gpd.read_file_info(path)` (baru di GeoPandas 1.2, alias `pyogrio.read_info`) mengembalikan kamus berisi CRS, jumlah fitur, kolom, tipe geometri, dan `total_bounds`:\n\n```python\ninfo = gpd.read_file_info(\"data.gpkg\", layer=\"kecamatan\")\nprint(info[\"crs\"], info[\"features\"], info[\"total_bounds\"])\n# EPSG:4326 3 (107.55, -6.95, 107.65, -6.8)\n```\n\nBila pyogrio tidak ingin dipakai, parameter `engine=\"fiona\"` memilih Fiona (harus dipasang terpisah).\n\n## GeoParquet\n\n```python\nkec.to_parquet(\"kec.parquet\")\nkec2 = gpd.read_parquet(\"kec.parquet\", columns=[\"kecamatan\", \"geometry\"])\n```\n\nGeoParquet menyimpan geometri sebagai WKB di dalam Parquet dan mencatat CRS dalam metadata `geo`. GeoPandas 1.2 menulis spesifikasi 1.1.0 secara bawaan, dan bisa menulis 2.0.0 lewat `schema_version=\"2.0.0\"`. Pembahasan lengkapnya ada di bab kinerja.\n\n## Memilih format\n\nAturan praktis: **GeoPackage untuk bekerja**, **GeoJSON untuk web**, **GeoParquet untuk data besar dan analitik**, **Shapefile hanya bila terpaksa**. Apa pun formatnya, catat CRS di nama atau metadata berkas dan jangan pernah mengandalkan ingatan.\n\n## Atribut dan kunci wilayah\n\nData atribut dari instansi sering datang terpisah dari bentuknya: tabel jumlah penduduk dalam CSV, batas kecamatan dalam GeoPackage. Keduanya digabung dengan `merge` pandas biasa pada **kunci**, idealnya kode wilayah resmi, bukan nama. Nama sering berbeda ejaan (\"Cileunyi\" dan \"Cileunyi Kulon\"), sedangkan kode stabil. Baca kode sebagai teks (`dtype={\"kode\": str}`), karena angka nol di depan akan hilang bila terbaca sebagai bilangan. Lalu gabungkan dengan `kec.merge(tabel, on=\"kode\", how=\"left\", validate=\"one_to_one\")`. Argumen `validate` membuat pandas berhenti bila kunci ternyata ganda. Hasil `merge` dari `GeoDataFrame` tetap `GeoDataFrame`, selama `GeoDataFrame` berada di sisi kiri.\n\n## Rangkuman\n\n- Buat `GeoDataFrame` dari CSV (`points_from_xy`, x = bujur), WKT, fitur GeoJSON, atau `read_file`.\n- Hanya satu kolom geometri yang aktif; `set_geometry` memindahkannya.\n- GeoPackage menang untuk kerja sehari-hari; Shapefile membatasi nama kolom sepuluh karakter.\n- Tulis GeoJSON untuk web dalam WGS 84 (`RFC7946=\"YES\"` atau `to_crs(4326)`).\n- `read_file` bisa menyaring saat membaca lewat `bbox`, `mask`, `columns`, `rows`, dan `layer`.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Format berikut yang membatasi nama kolom atribut sepuluh karakter adalah",
+          "code": "",
+          "options": [
+            "GeoPackage",
+            "GeoJSON",
+            "Shapefile",
+            "GeoParquet"
+          ],
+          "answer": 2,
+          "explanation": "Atribut Shapefile ada di berkas .dbf yang membatasi nama kolom sepuluh karakter."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Argumen `bbox` pada `read_file` menerima",
+          "code": "",
+          "options": [
+            "Nama kecamatan yang disaring beserta kode wilayahnya",
+            "Tuple (minx, miny, maxx, maxy)",
+            "Objek CRS",
+            "Nomor layer"
+          ],
+          "answer": 1,
+          "explanation": "Urutannya minx, miny, maxx, maxy dalam CRS berkas."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`gpd.GeoDataFrame(df, geometry=gpd.points_from_xy(df.lat, df.lon))` membuat titik yang benar untuk data lintang-bujur.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "points_from_xy memerlukan x (bujur) dulu lalu y (lintang); argumen di atas tertukar."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Cara menambah layer kedua ke berkas GeoPackage yang sudah ada tanpa menimpa adalah",
+          "code": "",
+          "options": [
+            "`mode=\"a\"` pada `to_file`",
+            "`overwrite=True`",
+            "`driver=\"append\"`",
+            "Menulis ke berkas bernama sama dengan `index=False`"
+          ],
+          "answer": 0,
+          "explanation": "`mode=\"a\"` menambah layer; mode bawaan menulis ulang berkas."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Opsi yang menjamin GeoJSON hasil `to_file` dalam WGS 84 meski datanya UTM adalah",
+          "code": "",
+          "options": [
+            "`RFC7946=\"YES\"`",
+            "`crs=None`",
+            "`engine=\"fiona\"`",
+            "`mask=None`"
+          ],
+          "answer": 0,
+          "explanation": "Opsi layer RFC7946 mereproyeksikan ke WGS 84 dan menghapus anggota crs."
+        }
+      ],
+      "exercises": []
+    },
+    {
+      "slug": "crs-metrik-buffer-luas-dan-panjang",
+      "title": "CRS Metrik: Buffer, Luas, dan Panjang",
+      "est_minutes": 45,
+      "slide_from": 19,
+      "slide_to": 21,
+      "body": "## Tujuan\n\n- Membedakan `set_crs` dari `to_crs` dan tahu kapan memakai masing-masing.\n- Memilih CRS metrik yang tepat (UTM lokal atau equal-area) untuk ukuran.\n- Menghitung `area`, `length`, dan buffer dalam meter, lalu mengonversi satuannya.\n- Memakai `explode`, `centroid`, dan `representative_point` pada data wilayah.\n\n## set_crs versus to_crs\n\nDua metode ini sering tertukar dan akibatnya fatal:\n\n- `set_crs(...)` **memberi label** CRS pada data yang belum punya, tanpa mengubah angka. Padanan `ST_SetSRID`.\n- `to_crs(...)` **menghitung ulang** koordinat ke CRS lain. Padanan `ST_Transform`.\n\n```python\nimport geopandas as gpd\nfrom shapely import Point\n\nn = gpd.GeoDataFrame({\"a\": [1]}, geometry=[Point(107.6, -6.9)])   # tanpa crs\nprint(n.crs)                       # None\n# n.to_crs(32748)                  # ValueError: Cannot transform naive geometries\nn = n.set_crs(4326)                # label: \"angka ini adalah derajat WGS 84\"\nm = n.to_crs(32748)                # sekarang aman: koordinat dihitung ulang\n```\n\nBila data sudah punya CRS dan kamu menyuruh `set_crs` dengan kode yang berbeda, GeoPandas menolaknya (`ValueError`) kecuali memberi `allow_override=True`. Penolakan itu menyelamatkan kamu dari melabeli ulang angka secara keliru. Aturan: pakai `set_crs` hanya bila kamu **tahu** CRS aslinya dari metadata; pakai `to_crs` untuk berpindah.\n\n## Mengapa ukuran harus di CRS metrik\n\nDi CRS geografis (EPSG:4326), satuan koordinat adalah derajat. `area`, `length`, `distance`, dan `buffer` bekerja di bidang datar dengan satuan itu. GeoPandas memperingatkanmu:\n\n```text\nUserWarning: Geometry is in a geographic CRS. Results from 'area' are likely incorrect.\nUse 'GeoSeries.to_crs()' to re-project geometries to a projected CRS before this operation.\n```\n\nJangan abaikan peringatan itu. Cara memilih CRS metrik:\n\n- **Satu wilayah kecil**: UTM zona lokal. `gdf.estimate_utm_crs()` menebaknya dari pusat data:\n\n```python\nkec = gpd.read_file(\"data.gpkg\", layer=\"kecamatan\")\nutm = kec.estimate_utm_crs()\nprint(utm.to_epsg())               # 32748\nkec_m = kec.to_crs(utm)\n```\n\n- **Banyak zona UTM atau seluruh Indonesia**: UTM terdistorsi di luar zonanya dan wilayahmu bisa melintasi batas zona (misalnya 108°E). Pakai proyeksi *equal-area* untuk luas, misalnya Albers dengan parameter yang kamu tentukan sendiri:\n\n```python\nfrom pyproj import CRS\nalbers = CRS.from_proj4(\"+proj=aea +lat_1=-7 +lat_2=3 +lat_0=-2 +lon_0=118 +datum=WGS84 +units=m +no_defs\")\n```\n\nDua paralel standar (`lat_1`, `lat_2`) dipilih agar distorsi minimum di sepanjang Indonesia. Parameter di atas adalah contoh yang masuk akal, bukan standar resmi; dokumentasikan pilihanmu.\n\n- **Hindari EPSG:3857 untuk ukuran.** Web Mercator dibuat untuk tampilan peta web, bukan pengukuran. Pada poligon uji kita (sekitar 122 km² secara geodesik), luas di UTM 48S hanya selisih sekitar 0,1%, sedangkan di 3857 membengkak sekitar 2%.\n\nPola kerja yang aman untuk analisis ukuran:\n\n```python\nkec_m = kec.to_crs(kec.estimate_utm_crs())      # 1. ke CRS metrik\nkec_m[\"luas_km2\"] = kec_m.area / 1e6            # 2. ukur (meter persegi ke km2)\nkec_m[\"keliling_km\"] = kec_m.length / 1e3       # panjang batas\nkec_m[\"kepadatan\"] = kec_m[\"penduduk\"] / kec_m[\"luas_km2\"]   # jiwa per km2\n```\n\nPada tiga kecamatan uji kita, tiap kotak 0,10° kali 0,05° menghasilkan luas sekitar 61,2 km² dan keliling sekitar 33,2 km.\n\n## Buffer dalam meter\n\nDi CRS metrik, `buffer(1000)` benar-benar berarti 1 km:\n\n```python\npus_m = pus.to_crs(32748)\nzona = pus_m.copy()\nzona[\"geometry\"] = pus_m.buffer(1000)          # radius 1 km\nprint(zona.area.round(0).tolist()[:1])         # [3136548.0]  (lingkaran sejati: 3141593)\n```\n\nHasilnya sedikit lebih kecil dari lingkaran sejati karena lingkaran dihampiri poligon 64 sisi. Argumen `quad_segs` mengatur kehalusan (bawaan 16 per seperempat lingkaran). Dengan `quad_segs=4` luasnya turun jadi sekitar 3.061.467 m². Pada GeoPandas 1.2, argumen lama `resolution` menimbulkan `DeprecationWarning` agar seragam dengan Shapely; pakailah `quad_segs`.\n\nOpsi lain `buffer`: `cap_style` (`\"round\"`, `\"flat\"`, `\"square\"`) untuk ujung garis, `join_style` untuk tikungan, dan `single_sided=True` untuk offset satu sisi garis. Jarak negatif mengecilkan poligon (dipakai membuang tepian sempit), dan buffer kembali ke CRS asal dengan `.to_crs(4326)` bila hendak ditampilkan di web.\n\nBuffer atas banyak titik sekaligus menghasilkan zona yang saling menumpuk. Gabungkan dengan `zona.geometry.union_all()` bila ingin satu bentuk \"area terlayani\" untuk menghitung luas total tanpa hitungan ganda.\n\n## Explode dan titik representatif\n\nData wilayah sering berisi `MultiPolygon` (kecamatan dengan pulau). `explode` memecahnya menjadi satu baris per bagian:\n\n```python\npecah = wilayah.explode(index_parts=False, ignore_index=True)\n```\n\n`index_parts=False` (bawaan di 1.x) menjaga indeks tetap datar dan `ignore_index=True` mengatur ulang indeks dari nol. Atribut ikut disalin ke setiap bagian, jadi hati-hati saat menjumlah: penduduk sebuah kecamatan yang pecah dua bagian akan terhitung dua kali. Hitung ukuran per bagian, tetapi agregasi atribut per kode wilayah.\n\nUntuk titik pewakil sebuah poligon, ingat bahwa `centroid` bisa jatuh di luar poligon cekung, sedangkan `representative_point()` dijamin di dalam. Gunakan `representative_point()` untuk label peta dan untuk menghitung \"titik pusat kecamatan\" yang akan diukur jaraknya. Hitung keduanya di CRS metrik agar centroid benar-benar pusat massa dan bukan pusat di derajat.\n\n## Menyimpan hasil dan menjaga satuan\n\nSetelah analisis di CRS metrik, hasil yang akan disajikan ke web harus kembali ke WGS 84. Alur yang rapi: simpan data **sumber** tetap di CRS aslinya, lakukan analisis di salinan metrik, dan hanya ekspor hasil akhir ke 4326 di ujung. Jangan menimpa data sumber dengan versi berproyeksi, dan jangan menyimpan kolom hasil ukuran tanpa satuan. Beri nama kolom yang jelas seperti `luas_km2` atau `jarak_m`, dan catat CRS yang dipakai menghitungnya di komentar atau metadata. Dua bulan kemudian, nama `luas` tanpa satuan tidak memberi tahu apakah isinya derajat persegi, meter persegi, atau hektare.\n\nSatu lagi kebiasaan baik: setelah menghitung luas, bandingkan dengan angka yang kamu tahu. Luas kabupaten bisa dicocokkan dengan angka resmi; jumlah luas semua kecamatan seharusnya mendekati luas kabupaten. Selisih besar adalah tanda bahwa CRS salah, geometri tumpang tindih, atau ada celah antarwilayah.\n\n## Rangkuman\n\n- `set_crs` memberi label tanpa mengubah angka; `to_crs` menghitung ulang koordinat.\n- Ukuran (`area`, `length`, `buffer`, `distance`) wajib di CRS metrik; `estimate_utm_crs()` membantu menebak UTM.\n- Untuk wilayah luas pilih equal-area; hindari EPSG:3857 untuk ukuran.\n- `buffer(jarak, quad_segs=16)`; `resolution` sudah deprecated di GeoPandas 1.2.\n- `explode` memecah multipart; waspadai penghitungan ganda atribut.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Metode yang mengubah angka koordinat dari satu CRS ke CRS lain adalah",
+          "code": "",
+          "options": [
+            "`set_crs`",
+            "`to_crs`",
+            "`rename_geometry`",
+            "`set_geometry`"
+          ],
+          "answer": 1,
+          "explanation": "`to_crs` menghitung ulang; `set_crs` hanya memberi label."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "CRS terbaik untuk menghitung luas satu kabupaten di Jawa Barat adalah",
+          "code": "",
+          "options": [
+            "EPSG:4326 (WGS 84 berderajat)",
+            "EPSG:3857",
+            "UTM zona 48S (EPSG:32748)",
+            "Tanpa CRS agar fleksibel"
+          ],
+          "answer": 2,
+          "explanation": "UTM lokal menjaga distorsi luas sangat kecil; 4326 berderajat dan 3857 membengkakkan luas."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`estimate_utm_crs()` dapat dipakai untuk menebak CRS metrik yang cocok bagi data yang berada di satu zona UTM.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "Metode itu memilih zona UTM dari pusat data; untuk kabupaten uji hasilnya EPSG:32748."
+        },
+        {
+          "type": "baca_kode",
+          "prompt": "Jari-jari buffer pada kode ini adalah",
+          "code": "pus_m = pus.to_crs(32748)\nzona = pus_m.buffer(1000)",
+          "options": [
+            "1000 derajat",
+            "1000 meter",
+            "1000 kilometer",
+            "Tidak dapat ditentukan"
+          ],
+          "answer": 1,
+          "explanation": "Data sudah di CRS metrik UTM sehingga satuan buffer adalah meter."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Argumen buffer yang menggantikan `resolution` yang deprecated di GeoPandas 1.2 adalah",
+          "code": "",
+          "options": [
+            "`segments`",
+            "`quad_segs`",
+            "`cap_style`",
+            "`mitre_limit`"
+          ],
+          "answer": 1,
+          "explanation": "`quad_segs` menyamakan nama dengan Shapely."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Proyeksi UTM dari nol",
+          "prompt": "Implementasikan `ke_utm(lon, lat)` yang mengubah derajat WGS 84 ke easting dan northing UTM (dalam meter) memakai seri Krueger. Setup sudah menyediakan konstanta `A`, `F`, `K0`, serta `ALPHA` (koefisien seri) dan `A_BAR` (jari-jari terektifikasi).\n\nLangkah (semua sudut dalam radian, `dl = lon - lon0`):\n\n1. `zona = int((lon + 180) // 6) + 1`, meridian tengah `lon0 = (zona - 1) * 6 - 180 + 3`.\n2. `n = F / (2 - F)`, `c = 2 * sqrt(n) / (1 + n)`.\n3. `t = sinh(atanh(sin(lat)) - c * atanh(c * sin(lat)))`.\n4. `xi1 = atan2(t, cos(dl))` dan `eta1 = asinh(sin(dl) / sqrt(t*t + cos(dl)**2))`.\n5. `xi = xi1 + sum(ALPHA[j-1] * sin(2*j*xi1) * cosh(2*j*eta1))` dan `eta = eta1 + sum(ALPHA[j-1] * cos(2*j*xi1) * sinh(2*j*eta1))`, untuk `j = 1..4`.\n6. `E = 500000 + K0 * A_BAR * eta`; `N = K0 * A_BAR * xi`, lalu tambah `10000000` bila `lat < 0`.\n\nKembalikan `(E, N)`. Hasil untuk `(107.6, -6.9)` harus 787329,798 dan 9236522,150 (selisih di bawah 1 cm dari pyproj).",
+          "starter": {
+            "code": "import math\n\n\ndef ke_utm(lon, lat):\n    # TODO: ikuti langkah 1-6\n    return (0.0, 0.0)\n"
+          },
+          "solution": {
+            "code": "import math\n\n\ndef ke_utm(lon, lat):\n    zona = int((lon + 180) // 6) + 1\n    lon0 = (zona - 1) * 6 - 180 + 3\n    n = F / (2 - F)\n    c = 2 * math.sqrt(n) / (1 + n)\n    phi, dl = math.radians(lat), math.radians(lon - lon0)\n    t = math.sinh(math.atanh(math.sin(phi)) - c * math.atanh(c * math.sin(phi)))\n    xi1 = math.atan2(t, math.cos(dl))\n    eta1 = math.asinh(math.sin(dl) / math.sqrt(t * t + math.cos(dl) ** 2))\n    xi = xi1 + sum(ALPHA[j - 1] * math.sin(2 * j * xi1) * math.cosh(2 * j * eta1) for j in range(1, 5))\n    eta = eta1 + sum(ALPHA[j - 1] * math.cos(2 * j * xi1) * math.sinh(2 * j * eta1) for j in range(1, 5))\n    e = 500000 + K0 * A_BAR * eta\n    nn = K0 * A_BAR * xi + (10000000 if lat < 0 else 0)\n    return (e, nn)\n"
+          },
+          "setup": "import math\nA = 6378137.0\nF = 1 / 298.257223563\nK0 = 0.9996\n_n = F / (2 - F)\nALPHA = [\n    _n / 2 - 2 * _n**2 / 3 + 5 * _n**3 / 16 + 41 * _n**4 / 180,\n    13 * _n**2 / 48 - 3 * _n**3 / 5 + 557 * _n**4 / 1440,\n    61 * _n**3 / 240 - 103 * _n**4 / 140,\n    49561 * _n**4 / 161280,\n]\nA_BAR = A / (1 + _n) * (1 + _n**2 / 4 + _n**4 / 64)\n",
+          "tests": [
+            {
+              "name": "Bandung ke UTM 48S",
+              "check": "abs(ke_utm(107.6, -6.9)[0] - 787329.798) < 0.01 and abs(ke_utm(107.6, -6.9)[1] - 9236522.150) < 0.01"
+            },
+            {
+              "name": "Titik di zona 48 lain",
+              "check": "abs(ke_utm(107.7, -6.9)[0] - 798388.799) < 0.01 and abs(ke_utm(107.7, -6.9)[1] - 9236460.656) < 0.01"
+            },
+            {
+              "name": "Meridian tengah memberi easting 500000",
+              "check": "abs(ke_utm(105.0, -6.0)[0] - 500000) < 1e-6"
+            },
+            {
+              "name": "Ekuator di meridian tengah belahan utara",
+              "check": "abs(ke_utm(105.0, 0.0)[1] - 0) < 1e-6"
+            },
+            {
+              "name": "Belahan utara dengan northing positif kecil",
+              "check": "abs(ke_utm(100.0, 5.0)[0] - 610859.927) < 0.01 and abs(ke_utm(100.0, 5.0)[1] - 552748.621) < 0.01"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "spatial-join-dan-tetangga-terdekat",
+      "title": "Spatial Join dan Tetangga Terdekat",
+      "est_minutes": 45,
+      "slide_from": 22,
+      "slide_to": 24,
+      "body": "## Tujuan\n\n- Menggabungkan tabel berdasarkan hubungan spasial dengan `sjoin` dan memilih `predicate`.\n- Membaca struktur hasil join (kolom `index_right`, duplikasi baris, `how`).\n- Mencari objek terdekat dengan `sjoin_nearest`, lengkap dengan `max_distance` dan `distance_col`.\n- Menghitung agregasi per wilayah dari hasil join.\n\n## Dari merge ke sjoin\n\n`merge` pandas menggabungkan baris yang **kuncinya sama**. `sjoin` menggabungkan baris yang **hubungan ruangnya terpenuhi**: titik berada di dalam poligon, dua garis berpotongan, poligon bersinggungan. Padanan di PostGIS adalah `JOIN ... ON ST_Within(a.geom, b.geom)`.\n\nKita pakai data uji: tiga kecamatan (`kec`: Utara, Tengah, Selatan) dan empat fasilitas kesehatan (`pus`: Melati, Kenanga, Mawar, Anggrek):\n\n```python\nimport geopandas as gpd\n\nj = gpd.sjoin(pus, kec, how=\"left\", predicate=\"within\")\nprint(j[[\"nama\", \"kecamatan\", \"index_right\"]])\n```\n\n```text\n      nama kecamatan  index_right\n0   Melati    Tengah          1.0\n1  Kenanga   Selatan          2.0\n2    Mawar    Tengah          1.0\n3  Anggrek       NaN          NaN\n```\n\nAnggrek berada di timur batas kecamatan, sehingga tidak cocok dengan siapa pun dan dengan `how=\"left\"` barisnya tetap ada berisi `NaN`. Kolom `index_right` menyimpan indeks baris asal dari tabel kanan; ia bertipe desimal karena ada `NaN`.\n\nParameter penting `sjoin(left_df, right_df, how=\"inner\", predicate=\"intersects\", lsuffix=\"left\", rsuffix=\"right\", distance=None, on_attribute=None)`:\n\n- `how`: `\"inner\"` (hanya yang cocok), `\"left\"` (semua baris kiri), `\"right\"` (semua baris kanan). Geometri hasil mengikuti tabel kiri pada `inner` dan `left`.\n- `predicate`: salah satu dari `intersects` (bawaan), `within`, `contains`, `contains_properly`, `covers`, `covered_by`, `touches`, `crosses`, `overlaps`, dan `dwithin`.\n- `lsuffix` dan `rsuffix`: akhiran untuk kolom yang namanya sama di kedua tabel. Kolom indeks kanan dinamai `index_<rsuffix>`.\n- `distance`: jarak untuk predikat `dwithin`, dalam satuan CRS.\n- `on_attribute`: hanya gabungkan baris yang nilai kolom ini juga sama.\n\nArgumen lama `op=` sudah dihapus sejak GeoPandas 1.0; `sjoin(pus, kec, op=\"within\")` menghasilkan `TypeError`. Gunakan `predicate`.\n\n### Arah predikat\n\nPredikat dibaca dari sisi kiri: `sjoin(pus, kec, predicate=\"within\")` berarti \"titik puskesmas **berada di dalam** kecamatan\". Bila ingin kecamatan sebagai tabel kiri, balik predikatnya menjadi `contains`:\n\n```python\nper_kec = gpd.sjoin(kec, pus, how=\"left\", predicate=\"contains\")\njumlah = per_kec.groupby(\"kecamatan\")[\"nama\"].count()   # count mengabaikan NaN\n```\n\n`count()` mengabaikan `NaN`, sedangkan `size()` menghitung baris, termasuk kecamatan tanpa puskesmas yang berisi satu baris `NaN`. Memilih salah satunya adalah sumber galat hitung paling umum pada hasil join.\n\n### Duplikasi baris\n\nSatu-ke-banyak adalah hal biasa: satu kecamatan berisi banyak puskesmas, maka baris kecamatan muncul sebanyak puskesmasnya pada `how=\"left\"`. Duplikasi juga muncul bila satu titik cocok dengan **dua** poligon. Hal ini terjadi pada titik tepat di batas dua kecamatan dengan `intersects`:\n\n```python\nbatas = gpd.GeoDataFrame({\"nama\": [\"Batas\"]}, geometry=[Point(107.6, -6.85)], crs=4326)\nprint(len(gpd.sjoin(batas, kec, predicate=\"intersects\")))   # 2  (Utara dan Tengah)\nprint(len(gpd.sjoin(batas, kec, predicate=\"within\")))       # 0  (titik di batas bukan interior)\n```\n\nPilihan predikat mengubah hasil: `intersects` memberi dua baris, `within` tidak memberi baris sama sekali. Bila tiap titik harus tepat satu kecamatan, jalankan `sjoin` lalu hilangkan duplikasi dengan aturan yang kamu tentukan sendiri, misalnya `j.drop_duplicates(subset=\"nama\")`, atau lakukan `sjoin` dengan `covered_by` dan periksa jumlah baris sebelum dan sesudah.\n\n### CRS wajib sama\n\nBila CRS kedua tabel berbeda, GeoPandas hanya mengeluarkan `UserWarning: CRS mismatch ...` dan tetap melanjutkan, sehingga hasilnya (hampir pasti kosong atau salah) tidak menghentikan skripmu. Biasakan memeriksa `assert kiri.crs == kanan.crs` sebelum join, atau ubah salah satunya dengan `to_crs`.\n\n## Tetangga terdekat: sjoin_nearest\n\n`sjoin_nearest(left_df, right_df, how=\"inner\", max_distance=None, lsuffix=\"left\", rsuffix=\"right\", distance_col=None, exclusive=False)` menggabungkan setiap baris kiri dengan baris kanan **terdekat**. Padanannya di PostGIS adalah `ORDER BY geom <-> titik LIMIT 1` dengan `LATERAL`.\n\nPertanyaan khas: puskesmas mana yang terdekat dari titik pusat tiap kecamatan, dan berapa meter?\n\n```python\npus_m = pus.to_crs(32748)\npusat = kec.to_crs(32748).copy()\npusat[\"geometry\"] = pusat.geometry.centroid\nhasil = gpd.sjoin_nearest(pusat, pus_m[[\"nama\", \"geometry\"]], how=\"left\", distance_col=\"jarak_m\")\nprint(hasil[[\"kecamatan\", \"nama\", \"jarak_m\"]].round(0))\n```\n\n```text\n  kecamatan     nama  jarak_m\n0     Utara    Mawar   6476.0\n1    Tengah   Melati   2213.0\n2   Selatan  Kenanga   2765.0\n```\n\nPerhatikan tiga hal. Pertama, ukuran dalam meter menuntut CRS metrik; di CRS geografis GeoPandas memberi peringatan bahwa hasil `sjoin_nearest` kemungkinan salah. Kedua, `distance_col` menyimpan jarak dalam satuan CRS. Ketiga, bila dua kandidat berjarak persis sama, **keduanya** dikembalikan sehingga baris kiri terduplikasi; satukan dengan `groupby` atau `drop_duplicates` bila perlu satu hasil.\n\n`max_distance` membatasi pencarian: baris kiri tanpa tetangga dalam jarak itu memperoleh `NaN` pada `how=\"left\"`. Ini cara cepat membuat indikator \"ada puskesmas dalam 3 km atau tidak\". Parameter `exclusive=True` membuang kecocokan dengan geometri yang identik, berguna saat mencari tetangga terdekat dalam tabel yang sama (tanpa tiap titik menemukan dirinya sendiri).\n\nJarak `sjoin_nearest` adalah jarak antargeometri terpendek (titik ke tepi poligon), bukan ke pusat. Titik yang berada di dalam poligon berjarak 0. Bila tabel kanan berisi poligon dan titik kiri ada di dalamnya, `jarak_m` bernilai 0.\n\n### Dalam radius: predikat dwithin\n\nPertanyaan \"puskesmas mana saja dalam 3 km dari tiap kecamatan\" tidak cukup dijawab satu tetangga. Gunakan `sjoin` dengan predikat `dwithin`:\n\n```python\ndekat = gpd.sjoin(kec.to_crs(32748), pus_m, predicate=\"dwithin\", distance=3000)\n```\n\nPredikat ini memerlukan CRS metrik karena `distance` memakai satuan CRS. Seperti `ST_DWithin`, hasilnya memanfaatkan indeks spasial dan lebih cepat dibanding menghitung semua jarak lalu menyaringnya.\n\n## Memilih alat yang tepat\n\nRingkasnya: bila pertanyaanmu berbunyi \"ada di mana\", gunakan `sjoin` dengan `within` atau `covered_by`. Bila \"mana yang terdekat\", gunakan `sjoin_nearest`. Bila \"apa saja dalam jarak sekian\", gunakan `sjoin` dengan `dwithin`. Bila jawabannya harus tepat satu baris per objek kiri, periksa hasilnya: `assert hasil.index.is_unique` menangkap duplikasi sebelum merusak hitunganmu. Untuk mencocokkan hanya objek dengan atribut yang sama (misalnya titik dan poligon yang sama-sama berkode provinsi 32), `on_attribute=\"kode_prov\"` mempersempit kecocokan sekaligus mempercepatnya.\n\nAkhirnya, ingat bahwa hasil `sjoin` hanyalah `GeoDataFrame` biasa. Kamu bisa memfilter, mengurutkan, dan mengagregasinya dengan pandas. Pola yang akan kita pakai di proyek: join, lalu `groupby`, lalu gabungkan hasilnya kembali ke tabel wilayah dengan `merge`.\n\n## Rangkuman\n\n- `sjoin` menggabungkan berdasarkan hubungan spasial; predikat dibaca dari sisi kiri.\n- Hasil memuat `index_right` dan bisa menduplikasi baris (satu-ke-banyak, atau titik di batas dengan `intersects`).\n- Gunakan `count()` pada kolom kanan untuk hitungan per wilayah, bukan `size()`.\n- `sjoin_nearest` memberi tetangga terdekat; pakai CRS metrik, `distance_col`, dan `max_distance`.\n- `dwithin` dengan `distance=` menjawab pertanyaan \"dalam radius X meter\".\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Argumen untuk memilih hubungan spasial pada `sjoin` GeoPandas 1.x adalah",
+          "code": "",
+          "options": [
+            "`op`",
+            "`how`",
+            "`predicate`",
+            "`mode`"
+          ],
+          "answer": 2,
+          "explanation": "`op` sudah dihapus; `predicate` menggantikannya."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Titik tepat di garis batas dua kecamatan. `sjoin(titik, kec, predicate=\"within\")` menghasilkan",
+          "code": "",
+          "options": [
+            "Dua baris",
+            "Satu baris",
+            "Nol baris",
+            "Error"
+          ],
+          "answer": 2,
+          "explanation": "Titik di batas bukan interior kedua poligon sehingga `within` tidak cocok dengan keduanya."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`sjoin_nearest` di CRS geografis memberi jarak dalam meter.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Jaraknya dalam derajat dan GeoPandas memperingatkan hasilnya kemungkinan salah; proyeksikan dulu."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Kolom yang muncul di hasil `sjoin` berisi indeks baris asal tabel kanan bernama",
+          "code": "",
+          "options": [
+            "`index_right`",
+            "`right_id`",
+            "`fid`",
+            "`geom_right`"
+          ],
+          "answer": 0,
+          "explanation": "Bawaannya `index_right`, atau `index_<rsuffix>` bila rsuffix diubah."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Cara menghitung jumlah puskesmas per kecamatan (kecamatan tanpa puskesmas tetap muncul dengan 0) dari join kiri adalah",
+          "code": "",
+          "options": [
+            "`groupby(\"kecamatan\")[\"nama\"].count()`",
+            "`groupby(\"kecamatan\").size()` yang menghitung semua baris",
+            "`len(hasil)`",
+            "`hasil.nunique()`"
+          ],
+          "answer": 0,
+          "explanation": "`count()` tidak menghitung NaN sehingga kecamatan kosong bernilai 0, sedangkan `size()` menghitungnya satu."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Sjoin titik-poligon dan tetangga terdekat",
+          "prompt": "Tiru dua operasi GeoPandas dengan Python murni. Setup menyediakan `KECAMATAN` (dict nama -> cincin poligon `[(lon, lat), ...]`) dan `FASILITAS` (list `(nama, lon, lat)`).\n\n- `sjoin_dalam(titik)`: nama kecamatan yang **memuat** titik `(lon, lat)` (batas ikut dihitung), atau `None` bila tidak ada (padanan `sjoin(..., how=\"left\", predicate=\"covered_by\")`). Pakai *ray casting* plus pemeriksaan titik di sisi.\n- `sjoin_terdekat(titik)`: tuple `(nama_fasilitas, meter)` fasilitas terdekat berdasarkan jarak haversine (R = 6371008.8), `meter` dibulatkan dengan `round` ke bilangan bulat (padanan `sjoin_nearest`).\n\nContoh: `sjoin_dalam((107.60, -6.895))` menghasilkan `\"Tengah\"`.",
+          "starter": {
+            "code": "import math\n\n\ndef sjoin_dalam(titik):\n    # TODO\n    return None\n\n\ndef sjoin_terdekat(titik):\n    # TODO\n    return None\n"
+          },
+          "solution": {
+            "code": "import math\n\n\ndef _dalam(p, cincin):\n    x, y = p\n    dalam = False\n    n = len(cincin)\n    for i in range(n):\n        x1, y1 = cincin[i]\n        x2, y2 = cincin[(i + 1) % n]\n        if (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1) == 0 and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):\n            return True\n        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):\n            dalam = not dalam\n    return dalam\n\n\ndef _hav(a, b):\n    p1, p2 = math.radians(a[1]), math.radians(b[1])\n    dl = math.radians(b[0] - a[0])\n    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2\n    return 2 * 6371008.8 * math.asin(math.sqrt(h))\n\n\ndef sjoin_dalam(titik):\n    for nama, cincin in KECAMATAN.items():\n        if _dalam(titik, cincin):\n            return nama\n    return None\n\n\ndef sjoin_terdekat(titik):\n    nama, lon, lat = min(FASILITAS, key=lambda f: _hav(titik, (f[1], f[2])))\n    return (nama, round(_hav(titik, (lon, lat))))\n"
+          },
+          "setup": "KECAMATAN = {\n    \"Utara\": [(107.55, -6.85), (107.65, -6.85), (107.65, -6.80), (107.55, -6.80)],\n    \"Tengah\": [(107.55, -6.90), (107.65, -6.90), (107.65, -6.85), (107.55, -6.85)],\n    \"Selatan\": [(107.55, -6.95), (107.65, -6.95), (107.65, -6.90), (107.55, -6.90)],\n}\nFASILITAS = [\n    (\"Melati\", 107.60, -6.895),\n    (\"Kenanga\", 107.62, -6.91),\n    (\"Mawar\", 107.58, -6.88),\n    (\"Anggrek\", 107.70, -6.86),\n]\n",
+          "tests": [
+            {
+              "name": "Titik di dalam kecamatan Tengah",
+              "check": "sjoin_dalam((107.60, -6.895)) == 'Tengah'"
+            },
+            {
+              "name": "Titik di luar semua kecamatan",
+              "check": "sjoin_dalam((107.70, -6.86)) is None"
+            },
+            {
+              "name": "Titik di batas ikut dihitung",
+              "check": "sjoin_dalam((107.60, -6.90)) in ('Tengah', 'Selatan') and sjoin_dalam((107.55, -6.92)) == 'Selatan'"
+            },
+            {
+              "name": "Terdekat dari Melati sendiri",
+              "check": "sjoin_terdekat((107.60, -6.895)) == ('Melati', 0)"
+            },
+            {
+              "name": "Terdekat dari titik luar",
+              "check": "sjoin_terdekat((107.70, -6.86))[0] == 'Anggrek' and sjoin_terdekat((107.66, -6.92))[1] == 4553"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "overlay-dissolve-dan-clip",
+      "title": "Overlay, Dissolve, dan Clip",
+      "est_minutes": 45,
+      "slide_from": 25,
+      "slide_to": 27,
+      "body": "## Tujuan\n\n- Menjalankan `overlay` dengan lima jenis operasi dan membaca atribut hasilnya.\n- Menggabungkan poligon per kunci dengan `dissolve`, termasuk agregasi atribut.\n- Memotong data dengan `clip` dan membedakannya dari `overlay` dan `cx`.\n- Menghitung proporsi area irisan dengan benar di CRS metrik.\n\n## Overlay: operasi himpunan antar-layer\n\nSpatial join hanya **menggabungkan atribut**; geometrinya tidak berubah. `overlay` membuat geometri **baru** dari irisan, gabungan, atau selisih dua layer poligon, sekaligus membawa atribut keduanya. Padanan PostGIS-nya adalah kombinasi `ST_Intersection`, `ST_Union`, dan `ST_Difference` per pasangan.\n\nKita punya tiga kecamatan dan satu zona rawan (`zona`, satu poligon berkode `\"A\"`) yang menutupi sebagian Tengah dan Selatan:\n\n```python\nimport geopandas as gpd\n\no = gpd.overlay(kec, zona, how=\"intersection\")\nprint(o[[\"kecamatan\", \"zona\"]])\n```\n\n```text\n  kecamatan zona\n0    Tengah    A\n1   Selatan    A\n```\n\nLima jenis operasi (`how`):\n\n| `how` | Hasil |\n| --- | --- |\n| `intersection` | hanya bagian yang ada di kedua layer |\n| `union` | semua bagian dari kedua layer, dipecah di titik potong |\n| `identity` | semua bagian layer pertama, dipecah oleh layer kedua |\n| `difference` | bagian layer pertama yang tidak tertutup layer kedua |\n| `symmetric_difference` | bagian yang hanya ada di salah satu layer |\n\nPada data uji, `union` dan `identity` menghasilkan 5 baris (Utara utuh; Tengah dan Selatan masing-masing terbagi menjadi bagian di dalam dan di luar zona), `difference` menghasilkan 3 baris, dan `symmetric_difference` juga 3 baris. Bagian yang berasal dari satu layer saja memiliki atribut kosong dari layer lain.\n\nKolom dengan nama sama di kedua layer diberi akhiran `_1` dan `_2`. Parameter `keep_geom_type=None` menjaga agar hasil memiliki jenis geometri yang sama dengan masukan; irisan yang menyusut menjadi garis atau titik dibuang (dengan peringatan). `make_valid=True` memperbaiki geometri tak valid sebelum diproses, sehingga kamu tidak langsung kena `TopologyException`.\n\n### Proporsi tumpang tindih\n\nPertanyaan umum: berapa persen wilayah tiap kecamatan yang berada di dalam zona? Hitung di CRS metrik:\n\n```python\nkec_m = kec.to_crs(32748)\nzona_m = zona.to_crs(32748)\nkec_m[\"luas_m2\"] = kec_m.area\nirisan = gpd.overlay(kec_m, zona_m, how=\"intersection\")\nirisan[\"luas_zona_m2\"] = irisan.area\nhasil = irisan.merge(kec_m[[\"kecamatan\", \"luas_m2\"]], on=\"kecamatan\", suffixes=(\"\", \"_kec\"))\nhasil[\"persen\"] = 100 * hasil[\"luas_zona_m2\"] / hasil[\"luas_m2_kec\"]\n```\n\nPada data uji, dalam derajat persegi irisan Tengah adalah 0,0016 dari 0,005 (32%) dan irisan Selatan 0,0008 dari 0,005 (16%). Karena kedua kecamatan berukuran sama, proporsinya tidak banyak berubah ketika dihitung di meter, tetapi pada data nyata selisihnya penting. Jika satu kecamatan terbelah menjadi beberapa irisan, jumlahkan dulu dengan `groupby` sebelum membagi.\n\n## Dissolve: menggabungkan per kunci\n\n`dissolve` adalah `groupby` yang juga **menyatukan geometri** tiap grup. Cocok untuk menaikkan tingkat wilayah: gabung kecamatan menjadi kabupaten, kabupaten menjadi provinsi.\n\n```python\nkec[\"wilayah\"] = [\"Tengah-Utara\", \"Tengah-Utara\", \"Selatan\"]\nd = kec.dissolve(by=\"wilayah\", aggfunc={\"penduduk\": \"sum\"})\nprint(d[[\"penduduk\"]])\n```\n\n```text\n              penduduk\nwilayah               \nSelatan          30000\nTengah-Utara    105000\n```\n\nParameter: `dissolve(by=None, aggfunc=\"first\", as_index=True, level=None, sort=True, observed=False, dropna=True, method=\"unary\", grid_size=None)`. Poin penting:\n\n- `aggfunc` menentukan nasib atribut tiap grup. Bawaannya `\"first\"` (ambil nilai pertama), yang **diam-diam salah** untuk angka yang seharusnya dijumlahkan. Selalu tentukan agregasi eksplisit, misalnya `{\"penduduk\": \"sum\"}`.\n- `as_index=False` menjadikan kunci kolom biasa alih-alih indeks, biasanya lebih nyaman.\n- Tanpa `by`, semua baris digabung menjadi satu poligon.\n- `method` memilih algoritma gabung. `\"unary\"` (bawaan) paling tangguh tetapi bisa lambat untuk geometri yang sangat banyak. `\"coverage\"` dioptimalkan untuk poligon yang tidak tumpang tindih (mis. batas kecamatan yang bersih) dan bisa jauh lebih cepat, tetapi dapat menghasilkan geometri tak valid bila poligonnya saling tumpang tindih. `\"disjoint_subset\"` cocok bila masukan terbagi menjadi kelompok yang tidak bersinggungan (butuh Shapely 2.1 atau lebih baru), tetapi bisa lebih lambat dari `\"unary\"` bila hanya ada satu kelompok.\n- `grid_size` membulatkan koordinat ke kisi tetap sebelum penggabungan (hanya untuk `\"unary\"`); berguna bila poligon bertetangga tidak benar-benar rapat sehingga muncul celah halus.\n- `dropna=True` membuang baris yang kuncinya kosong; ubah bila baris itu tetap ingin dipertahankan.\n\nMetode lama `GeoSeries.unary_union` kini `union_all()`. `dissolve()` dan `union_all()` melakukan hal serupa; yang satu mempertahankan tabel dan atribut, yang lain menghasilkan satu geometri.\n\n## Clip: memotong dengan mask\n\n`clip(gdf, mask, keep_geom_type=False, sort=False)` memotong `gdf` sehingga hanya bagian di dalam `mask` yang tersisa. `mask` boleh berupa `GeoDataFrame`, `GeoSeries`, poligon Shapely, atau list kotak `[minx, miny, maxx, maxy]`.\n\n```python\nfrom shapely import box\npotong = gpd.clip(kec, box(107.58, -6.92, 107.62, -6.86))\nprint(potong.kecamatan.tolist())      # ['Selatan', 'Tengah']\n```\n\nUtara tidak bersinggungan dengan kotak sehingga hilang. Atribut asal ikut terbawa (`clip` tidak membawa atribut mask). Hasilnya tidak selalu mengikuti urutan input kecuali kamu memberi `sort=True`. Poligon yang terpotong tetap poligon, sedangkan garis atau titik dipotong sesuai jenisnya; untuk titik hanya titik di dalam mask yang bertahan.\n\n`keep_geom_type=True` membuang hasil yang jenisnya berubah (mis. poligon yang tinggal menjadi garis di batas mask). Untuk menjaga hasil bersih ini sering dipakai bila hasil dipakai untuk menghitung luas.\n\n### Bedanya dengan overlay dan cx\n\n| Cara | Memotong geometri? | Membawa atribut mask? | Kegunaan |\n| --- | --- | --- | --- |\n| `clip` | ya | tidak | memotong layer ke area studi |\n| `overlay(..., \"intersection\")` | ya | ya | irisan sambil membawa atribut kedua layer |\n| `gdf.cx[xmin:xmax, ymin:ymax]` | tidak | tidak | memilih fitur yang bersinggungan dengan kotak |\n\n`cx` hanya menyaring baris; geometrinya tetap utuh. Gunakan `cx` untuk menyaring cepat, `clip` untuk benar-benar memotong.\n\n## Operasi per-baris dan penyelarasan indeks\n\nSatu jebakan lain: operasi biner antar `GeoSeries` seperti `a.intersection(b)` **menyelaraskan indeks** secara bawaan (`align=True`). Bila indeks kedua deret tidak sama, baris tanpa pasangan menjadi `None`. Beri `align=False` untuk memasangkan berdasarkan posisi. Di GeoPandas 1.2 operasi `union`, `intersection`, `difference`, dan `symmetric_difference` juga menerima `grid_size` untuk membulatkan koordinat hasil ke kisi tertentu dan mengurangi sliver.\n\n## Rangkuman\n\n- `overlay` membuat geometri baru dan membawa atribut kedua layer; pilih `how` sesuai pertanyaan.\n- Hitung proporsi area di CRS metrik, dan jumlahkan irisan per wilayah sebelum membagi.\n- `dissolve` = `groupby` + gabung geometri; selalu tentukan `aggfunc` eksplisit.\n- `clip` memotong layer ke mask tanpa atribut mask; `cx` hanya menyaring.\n- Operasi biner `GeoSeries` menyelaraskan indeks secara bawaan.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Operasi overlay yang menyisakan bagian layer pertama yang tidak tertutup layer kedua adalah",
+          "code": "",
+          "options": [
+            "`intersection`",
+            "`union`",
+            "`difference`",
+            "`identity`"
+          ],
+          "answer": 2,
+          "explanation": "`difference` membuang bagian yang tertutup layer kedua."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pada `dissolve`, nilai bawaan `aggfunc` adalah",
+          "code": "",
+          "options": [
+            "`\"sum\"` (menjumlahkan atribut grup)",
+            "`\"first\"`",
+            "`\"mean\"`",
+            "`\"count\"`"
+          ],
+          "answer": 1,
+          "explanation": "Bawaannya `first`, sehingga angka seperti penduduk tidak dijumlahkan kecuali kamu menyebut `sum`."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`gdf.cx[xmin:xmax, ymin:ymax]` memotong geometri sehingga tepat berada di dalam kotak.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "`cx` hanya memilih fitur yang bersinggungan dengan kotak; gunakan `clip` untuk memotong."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Untuk menggabungkan batas kecamatan yang bersih (tanpa tumpang tindih) paling cepat dengan `dissolve`, pilih",
+          "code": "",
+          "options": [
+            "`method=\"coverage\"`",
+            "`method=\"unary\"`",
+            "`as_index=True`",
+            "`dropna=False`"
+          ],
+          "answer": 0,
+          "explanation": "Metode coverage lebih cepat tetapi mengandaikan poligon tidak tumpang tindih."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Hasil `a.intersection(b)` untuk `GeoSeries` dengan indeks berbeda adalah",
+          "code": "",
+          "options": [
+            "Error selalu karena indeks kedua deret tidak sama",
+            "Baris tanpa pasangan indeks menjadi kosong",
+            "Diurutkan menurut luas",
+            "Otomatis dipasangkan berdasarkan posisi"
+          ],
+          "answer": 1,
+          "explanation": "Operasi biner menyelaraskan indeks (`align=True`); gunakan `align=False` untuk pasangan berdasar posisi."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Dissolve per kunci dan luas gabungan",
+          "prompt": "Tiru `dissolve` untuk kotak-kotak sederhana. Setup menyediakan `WILAYAH`, list dict `{\"kunci\", \"penduduk\", \"kotak\"}`; `kotak` adalah `(minx, miny, maxx, maxy)`.\n\n- `luas_gabungan(kotak_list, langkah)`: luas gabungan kotak-kotak (tanpa hitungan ganda) lewat *grid sampling*: bagi bidang ke sel persegi sisi `langkah`, hitung sel yang titik tengahnya berada di dalam setidaknya satu kotak, kalikan jumlahnya dengan `langkah * langkah`.\n- `dissolve(wilayah, langkah)`: dict `{kunci: {\"penduduk\": jumlah, \"bbox\": (minx, miny, maxx, maxy) gabungan, \"luas\": luas_gabungan}}`.\n\nDengan koordinat kelipatan `langkah`, hasil gridnya eksak.",
+          "starter": {
+            "code": "def luas_gabungan(kotak_list, langkah):\n    # TODO: grid sampling titik tengah sel\n    return 0.0\n\n\ndef dissolve(wilayah, langkah):\n    # TODO\n    return {}\n"
+          },
+          "solution": {
+            "code": "def luas_gabungan(kotak_list, langkah):\n    x0 = min(k[0] for k in kotak_list)\n    y0 = min(k[1] for k in kotak_list)\n    x1 = max(k[2] for k in kotak_list)\n    y1 = max(k[3] for k in kotak_list)\n    jumlah = 0\n    i = 0\n    while x0 + i * langkah < x1 - 1e-9:\n        cx = x0 + (i + 0.5) * langkah\n        j = 0\n        while y0 + j * langkah < y1 - 1e-9:\n            cy = y0 + (j + 0.5) * langkah\n            if any(k[0] < cx < k[2] and k[1] < cy < k[3] for k in kotak_list):\n                jumlah += 1\n            j += 1\n        i += 1\n    return jumlah * langkah * langkah\n\n\ndef dissolve(wilayah, langkah):\n    grup = {}\n    for w in wilayah:\n        grup.setdefault(w[\"kunci\"], []).append(w)\n    hasil = {}\n    for kunci, isi in grup.items():\n        kotak = [w[\"kotak\"] for w in isi]\n        hasil[kunci] = {\n            \"penduduk\": sum(w[\"penduduk\"] for w in isi),\n            \"bbox\": (min(k[0] for k in kotak), min(k[1] for k in kotak), max(k[2] for k in kotak), max(k[3] for k in kotak)),\n            \"luas\": luas_gabungan(kotak, langkah),\n        }\n    return hasil\n"
+          },
+          "setup": "WILAYAH = [\n    {\"kunci\": \"Barat\", \"penduduk\": 100, \"kotak\": (0, 0, 2, 2)},\n    {\"kunci\": \"Barat\", \"penduduk\": 200, \"kotak\": (1, 1, 3, 3)},\n    {\"kunci\": \"Timur\", \"penduduk\": 70, \"kotak\": (5, 5, 7, 7)},\n]\n",
+          "tests": [
+            {
+              "name": "Luas dua kotak tumpang tindih",
+              "check": "luas_gabungan([(0,0,2,2),(1,1,3,3)], 0.5) == 7.0"
+            },
+            {
+              "name": "Luas kotak tunggal",
+              "check": "luas_gabungan([(0,0,4,3)], 1) == 12.0"
+            },
+            {
+              "name": "Penduduk dijumlahkan per kunci",
+              "check": "dissolve(WILAYAH, 0.5)['Barat']['penduduk'] == 300 and dissolve(WILAYAH, 0.5)['Timur']['penduduk'] == 70"
+            },
+            {
+              "name": "bbox gabungan",
+              "check": "dissolve(WILAYAH, 0.5)['Barat']['bbox'] == (0, 0, 3, 3)"
+            },
+            {
+              "name": "Luas gabungan per kunci",
+              "check": "dissolve(WILAYAH, 0.5)['Barat']['luas'] == 7.0 and dissolve(WILAYAH, 0.5)['Timur']['luas'] == 4.0"
+            }
+          ]
+        },
+        {
+          "kind": "python",
+          "title": "Clip segmen ke kotak (Liang-Barsky)",
+          "prompt": "Tiru `clip` untuk garis lurus. Tulis `clip_segmen(p1, p2, kotak)` dengan algoritma **Liang-Barsky**:\n\n- `p1`, `p2` adalah `(x, y)`, `kotak` adalah `(minx, miny, maxx, maxy)`.\n- Kembalikan `((x1, y1), (x2, y2))` bagian segmen di dalam kotak, atau `None` bila tidak ada bagian di dalam.\n- Segmen yang menyentuh kotak hanya di satu titik dianggap `None`.\n\nPetunjuk: untuk parameter `t` dari 0 sampai 1, `p = p1 + t * (p2 - p1)`. Hitung `p_k` dan `q_k` untuk empat sisi (`p = [-dx, dx, -dy, dy]`, `q = [x1 - minx, maxx - x1, y1 - miny, maxy - y1]`); sejajar sisi dan di luar berarti `None`.",
+          "starter": {
+            "code": "def clip_segmen(p1, p2, kotak):\n    # TODO: Liang-Barsky\n    return None\n"
+          },
+          "solution": {
+            "code": "def clip_segmen(p1, p2, kotak):\n    (x1, y1), (x2, y2) = p1, p2\n    minx, miny, maxx, maxy = kotak\n    dx, dy = x2 - x1, y2 - y1\n    p = [-dx, dx, -dy, dy]\n    q = [x1 - minx, maxx - x1, y1 - miny, maxy - y1]\n    t0, t1 = 0.0, 1.0\n    for pk, qk in zip(p, q):\n        if pk == 0:\n            if qk < 0:\n                return None\n        else:\n            t = qk / pk\n            if pk < 0:\n                t0 = max(t0, t)\n            else:\n                t1 = min(t1, t)\n    if t0 >= t1:\n        return None\n    return ((x1 + t0 * dx, y1 + t0 * dy), (x1 + t1 * dx, y1 + t1 * dy))\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Segmen seluruhnya di dalam tidak berubah",
+              "check": "clip_segmen((1,1),(3,2),(0,0,4,4)) == ((1,1),(3,2))"
+            },
+            {
+              "name": "Segmen menembus dua sisi",
+              "check": "clip_segmen((-2,2),(6,2),(0,0,4,4)) == ((0.0,2.0),(4.0,2.0))"
+            },
+            {
+              "name": "Segmen diagonal dipotong di sudut",
+              "check": "clip_segmen((-1,-1),(5,5),(0,0,4,4)) == ((0.0,0.0),(4.0,4.0))"
+            },
+            {
+              "name": "Segmen di luar kotak",
+              "check": "clip_segmen((5,5),(8,9),(0,0,4,4)) is None"
+            },
+            {
+              "name": "Segmen sejajar sisi di luar",
+              "check": "clip_segmen((-1,5),(6,5),(0,0,4,4)) is None"
+            },
+            {
+              "name": "Menyentuh satu titik dianggap kosong",
+              "check": "clip_segmen((4,4),(6,6),(0,0,4,4)) is None"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "membersihkan-data-wilayah",
+      "title": "Membersihkan Data Wilayah",
+      "est_minutes": 45,
+      "slide_from": 28,
+      "slide_to": 30,
+      "body": "## Tujuan\n\n- Mendiagnosis masalah umum berkas wilayah: CRS hilang atau salah, koordinat tertukar, geometri tak valid, kosong, dan ganda.\n- Memperbaiki geometri dengan `make_valid` tanpa kehilangan luas, lalu merapikan hasilnya.\n- Menyusun fungsi pembersih yang bisa dipakai ulang dan menyimpan jejak alasannya.\n- Menyiapkan kunci gabung (kode wilayah) yang aman.\n\n## Audit dulu, perbaiki kemudian\n\nData wilayah dari instansi jarang bersih. Berkas hasil digitasi tangan, konversi dari format lama, atau ekspor sistem lain sering membawa masalah tersembunyi, dan GeoPandas **tidak akan menghentikanmu** ketika memprosesnya. Hasil yang salah muncul begitu saja: luas ngawur, join kosong, peta menampilkan wilayah di Samudra Atlantik. Karena itu kerjakan audit sebelum analisis. Daftar periksa minimal:\n\n1. `gdf.crs`: ada atau tidak? Cocokkan dengan metadata.\n2. `gdf.total_bounds`: masuk akal untuk wilayahnya?\n3. `gdf.geom_type.value_counts()`: sesuai harapan (hanya Polygon dan MultiPolygon)?\n4. `gdf.geometry.isna().sum()` dan `gdf.is_empty.sum()`: berapa geometri kosong?\n5. `gdf.is_valid.value_counts()` dan `gdf.is_valid_reason()`: berapa yang tak valid, dan kenapa?\n6. Duplikasi: kode atau geometri yang muncul dua kali.\n7. Atribut kunci: kosong, bernama ganda, atau berspasi ekstra.\n\n## CRS hilang atau salah\n\nBerkas tanpa `.prj` (Shapefile) atau tanpa metadata menghasilkan `gdf.crs is None`. Memanggil `to_crs` pada data seperti itu berhenti dengan `ValueError: Cannot transform naive geometries`, dan itu justru baik karena memaksamu menentukan CRS. Tebakan awal berasal dari rentang angka:\n\n- Nilai x antara 95 dan 141 dengan y antara -11 dan 6: kemungkinan derajat WGS 84 (untuk Indonesia).\n- Nilai ratusan ribu pada x dan jutaan pada y: kemungkinan UTM; nilai y sekitar 9 juta menandakan belahan selatan. Cek zonanya dari easting dan lokasi geografis yang kamu tahu.\n- Nilai puluhan juta (untuk Jawa Barat x sekitar 12 juta dan y sekitar minus 770 ribu): kemungkinan Web Mercator.\n\nSetelah yakin, **beri label** dengan `set_crs`, jangan `to_crs`:\n\n```python\nif g.crs is None:\n    g = g.set_crs(\"EPSG:4326\")      # hanya karena sudah dipastikan derajat WGS 84\n```\n\nKesalahan sebaliknya, CRS ada tetapi salah (label 4326 padahal angkanya UTM), terdeteksi dari `total_bounds` yang jauh di luar rentang derajat. Perbaiki dengan `set_crs(kode_benar, allow_override=True)`, bukan `to_crs`.\n\n## Koordinat tertukar\n\nKesalahan paling klasik pada data lintang-bujur: kolom `lat` dan `lon` tertukar atau pengisi memakai urutan lintang, bujur. Gejalanya jelas bila kamu tahu rentang Indonesia: \"lintang\" bernilai 107 dan \"bujur\" bernilai -6.\n\n```python\nprint(mentah.total_bounds)        # [ -6.95  -6.95 107.75 107.85]   minx = -6,95?! seharusnya sekitar 107\n```\n\nBila kamu memaksakan `to_crs(32748)` pada data tertukar, hasilnya bukan error melainkan koordinat tak hingga (`POINT (Infinity Infinity)`). Perbaikilah dengan menukar sumbu semua koordinat:\n\n```python\nimport shapely\n\ndef tukar_xy(gdf):\n    baru = gdf.geometry.map(lambda g: shapely.transform(g, lambda c: c[:, ::-1]))\n    return gdf.set_geometry(baru)\n```\n\n`shapely.transform` memberi fungsi sebuah array `(n, 2)` berisi koordinat; `c[:, ::-1]` membalik kolomnya. Hanya terapkan ke baris yang memang tertukar (periksa dulu rentangnya); menukar data yang benar justru merusaknya.\n\n## Geometri kosong, null, dan tak valid\n\nGeometri `None` (`isna()`) dan kosong (`is_empty`, mis. `Polygon()`) berbeda tetapi sama-sama harus disingkirkan sebelum operasi spasial. Cara memperbaiki yang tak valid sudah dibahas di bab Shapely: gunakan `make_valid`, bukan `buffer(0)`.\n\n```python\ng = g[~(g.geometry.isna() | g.geometry.is_empty)].copy()\ng[\"alasan\"] = g.geometry.is_valid_reason()      # simpan jejak sebelum diperbaiki\ng[\"geometry\"] = g.geometry.make_valid()\n```\n\n`is_valid_reason()` menghasilkan teks seperti `Self-intersection[107.7 -6.9]` atau `Valid Geometry`. Menyimpannya di kolom `alasan` memberimu jejak audit: nanti kamu bisa menjelaskan kepada pemilik data baris mana yang diperbaiki dan kenapa.\n\n`make_valid` bisa mengubah jenis geometri. Bentuk pita menjadi `MultiPolygon`, dan bila ada bagian yang menyusut menjadi garis, hasilnya `GeometryCollection`. Rapikan dengan `explode` lalu saring hanya poligon:\n\n```python\ng = g.explode(index_parts=False, ignore_index=True)\ng = g[g.geom_type == \"Polygon\"].copy()\n```\n\nSetelah `explode`, satu kecamatan yang tadinya satu baris bisa menjadi beberapa baris berkode sama. Bila yang kamu butuhkan satu baris per wilayah, kembalikan dengan `g.dissolve(by=\"kode\", aggfunc=\"first\", as_index=False)`, yang membentuk lagi `MultiPolygon`.\n\n## Duplikat dan kunci\n\nGeometri ganda terdeteksi dengan membandingkan bentuk yang sudah dinormalkan, karena dua poligon yang sama bisa menyimpan titik awal berbeda:\n\n```python\nganda = g.geometry.normalize().to_wkb().duplicated()\ng = g[~ganda]\n```\n\nUntuk atribut, rapikan teks (`str.strip()`, `str.title()`) sebelum memakainya sebagai kunci, dan baca kode wilayah sebagai teks agar angka nol di depannya terjaga. Nama kecamatan tidak boleh jadi satu-satunya kunci gabung; ada ratusan nama kecamatan yang sama di berbagai kabupaten. Pakai kode resmi, dan periksa keunikan dengan `g[\"kode\"].is_unique`.\n\n## Fungsi pembersih yang bisa dipakai ulang\n\nSatukan langkah tadi menjadi satu fungsi supaya perlakuan seragam untuk setiap berkas:\n\n```python\ndef bersihkan_wilayah(gdf, crs_asal=\"EPSG:4326\"):\n    g = gdf.copy()\n    if g.crs is None:\n        g = g.set_crs(crs_asal)\n    g = g[~(g.geometry.isna() | g.geometry.is_empty)].copy()\n    g[\"nama\"] = g[\"nama\"].str.strip().str.title()\n    g[\"alasan\"] = g.geometry.is_valid_reason()\n    g[\"geometry\"] = g.geometry.make_valid()\n    g = g.explode(index_parts=False, ignore_index=True)\n    g = g[g.geom_type == \"Polygon\"].copy()\n    g = g[~g.geometry.normalize().to_wkb().duplicated()].copy()\n    return g.reset_index(drop=True)\n```\n\nPada data uji berisi enam baris (satu pita, satu pasangan ganda, satu `Polygon()` kosong, dan satu `None`), fungsi ini menyisakan empat poligon valid, dan baris pita menjadi dua bagian dengan alasan `Self-intersection[107.7 -6.9]`. Perhatikan urutannya: CRS ditetapkan lebih dulu, objek tak berguna dibuang, baru geometri diperbaiki. Untuk pekerjaan nyata tambahkan pemeriksaan rentang koordinat dan `assert` pada hasil akhir (`g.is_valid.all()`, `g.crs is not None`).\n\n## Celah dan tumpang tindih antar wilayah\n\nWilayah yang bertetangga idealnya membentuk \"tutupan\" yang rapat: tanpa celah dan tanpa tumpang tindih. Data digitasi biasanya punya sliver halus. Shapely 2.1 dan 2.2 menyediakan fungsi *coverage* untuk ini, misalnya `shapely.coverage_is_valid` untuk memeriksa, `shapely.coverage_simplify` untuk menyederhanakan sambil menjaga batas bersama, dan `shapely.coverage_clean` (baru di 2.2) untuk merapikan celah dan tumpang tindih kecil. Fungsi-fungsi ini bekerja pada array poligon dan layak dicoba untuk data kecamatan yang bersebelahan.\n\n## Rangkuman\n\n- Audit dulu: CRS, `total_bounds`, jenis geometri, kosong, validitas, duplikat, kunci.\n- CRS hilang diberi label `set_crs`; CRS salah diperbaiki dengan `set_crs(..., allow_override=True)`.\n- Koordinat tertukar bisa dikenali dari rentang nilai; perbaiki dengan menukar sumbu hanya pada baris bermasalah.\n- Buang geometri null dan kosong, simpan alasan, lalu `make_valid`, `explode`, dan saring poligon.\n- Bungkus langkah-langkahnya dalam satu fungsi dan gabungkan dengan kunci kode wilayah yang unik.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Setelah `make_valid` pada poligon pita, hasilnya biasanya bertipe",
+          "code": "",
+          "options": [
+            "Point",
+            "LineString",
+            "MultiPolygon",
+            "LinearRing"
+          ],
+          "answer": 2,
+          "explanation": "Bentuk pita terpecah menjadi dua poligon dalam satu MultiPolygon."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Data berlabel EPSG:4326 tetapi `total_bounds`-nya `[787000, 9236000, 798000, 9247000]`. Perbaikan yang benar adalah",
+          "code": "",
+          "options": [
+            "`to_crs(32748)` agar angkanya dihitung ulang",
+            "`set_crs(32748, allow_override=True)`",
+            "`buffer(0)`",
+            "`explode()`"
+          ],
+          "answer": 1,
+          "explanation": "Labelnya salah, bukan angkanya; ganti label tanpa menghitung ulang."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Memanggil `to_crs` pada GeoDataFrame yang `crs`-nya `None` menghasilkan ValueError.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 0,
+          "explanation": "GeoPandas menolak mentransformasi geometri tanpa CRS."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Fungsi untuk melihat penjelasan teks mengapa geometri tak valid adalah",
+          "code": "",
+          "options": [
+            "`gdf.is_valid_reason()`",
+            "`gdf.explode()`",
+            "`gdf.sindex`",
+            "`gdf.total_bounds`"
+          ],
+          "answer": 0,
+          "explanation": "`is_valid_reason()` memberi teks seperti `Self-intersection[x y]`."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Cara mendeteksi poligon ganda yang titik awalnya berbeda adalah membandingkan",
+          "code": "",
+          "options": [
+            "`geometry.area` saja tanpa memeriksa bentuknya",
+            "`geometry.normalize().to_wkb()` yang duplikat",
+            "`geometry.centroid` saja",
+            "`index` baris"
+          ],
+          "answer": 1,
+          "explanation": "`normalize()` menyeragamkan urutan titik sehingga duplikat setara terdeteksi."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Pemeriksa ring dan urutan koordinat",
+          "prompt": "Tulis dua pemeriksa tanpa pustaka:\n\n- `alasan_ring(ring)`: ring adalah list `(x, y)`. Kembalikan, berurutan prioritas: `\"tidak tertutup\"` bila titik pertama berbeda dari titik terakhir; `\"terlalu sedikit titik\"` bila panjang kurang dari 4; `\"memotong diri\"` bila dua sisi yang tidak bertetangga berpotongan atau bersentuhan; selain itu `\"ok\"`.\n- `cek_koordinat(lon, lat)`: `\"ok\"` bila `95 <= lon <= 141` dan `-11 <= lat <= 6`; `\"tertukar\"` bila nilainya menjadi ok setelah ditukar; selain itu `\"di luar Indonesia\"`.\n\nSisi ke-`i` menghubungkan titik `i` dan `i+1`. Sisi pertama dan terakhir bertetangga pada ring tertutup.",
+          "starter": {
+            "code": "def alasan_ring(ring):\n    # TODO\n    return \"ok\"\n\n\ndef cek_koordinat(lon, lat):\n    # TODO\n    return \"ok\"\n"
+          },
+          "solution": {
+            "code": "def _arah(a, b, c):\n    v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])\n    return (v > 0) - (v < 0)\n\n\ndef _pada(a, b, c):\n    return min(a[0], b[0]) <= c[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])\n\n\ndef _berpotongan(p1, p2, p3, p4):\n    d1, d2 = _arah(p3, p4, p1), _arah(p3, p4, p2)\n    d3, d4 = _arah(p1, p2, p3), _arah(p1, p2, p4)\n    if d1 != d2 and d3 != d4:\n        return True\n    return (d1 == 0 and _pada(p3, p4, p1)) or (d2 == 0 and _pada(p3, p4, p2)) or (d3 == 0 and _pada(p1, p2, p3)) or (d4 == 0 and _pada(p1, p2, p4))\n\n\ndef alasan_ring(ring):\n    if ring[0] != ring[-1]:\n        return \"tidak tertutup\"\n    if len(ring) < 4:\n        return \"terlalu sedikit titik\"\n    n = len(ring) - 1\n    for i in range(n):\n        for j in range(i + 1, n):\n            if j == i + 1 or (i == 0 and j == n - 1):\n                continue\n            if _berpotongan(ring[i], ring[i + 1], ring[j], ring[j + 1]):\n                return \"memotong diri\"\n    return \"ok\"\n\n\ndef cek_koordinat(lon, lat):\n    def dalam(x, y):\n        return 95 <= x <= 141 and -11 <= y <= 6\n    if dalam(lon, lat):\n        return \"ok\"\n    if dalam(lat, lon):\n        return \"tertukar\"\n    return \"di luar Indonesia\"\n"
+          },
+          "setup": "",
+          "tests": [
+            {
+              "name": "Ring persegi valid",
+              "check": "alasan_ring([(0,0),(4,0),(4,4),(0,4),(0,0)]) == 'ok'"
+            },
+            {
+              "name": "Ring tidak tertutup",
+              "check": "alasan_ring([(0,0),(4,0),(4,4),(0,4)]) == 'tidak tertutup'"
+            },
+            {
+              "name": "Ring terlalu pendek",
+              "check": "alasan_ring([(0,0),(4,0),(0,0)]) == 'terlalu sedikit titik'"
+            },
+            {
+              "name": "Pita memotong diri",
+              "check": "alasan_ring([(0,0),(2,2),(2,0),(0,2),(0,0)]) == 'memotong diri'"
+            },
+            {
+              "name": "Koordinat Indonesia",
+              "check": "cek_koordinat(107.6, -6.9) == 'ok' and cek_koordinat(95.3, 5.9) == 'ok'"
+            },
+            {
+              "name": "Tertukar dan di luar",
+              "check": "cek_koordinat(-6.9, 107.6) == 'tertukar' and cek_koordinat(2.35, 48.85) == 'di luar Indonesia'"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "kinerja-spasial-indeks-bbox-geoparquet",
+      "title": "Pola Kinerja: Indeks Spasial, Bounding Box, dan GeoParquet",
+      "est_minutes": 45,
+      "slide_from": 31,
+      "slide_to": 33,
+      "body": "## Tujuan\n\n- Menjelaskan mengapa operasi spasial naif lambat dan bagaimana indeks spasial mempercepatnya.\n- Memakai `gdf.sindex` dengan pola *filter and refine*.\n- Mengurangi data sedini mungkin lewat `bbox`, `mask`, dan `columns`.\n- Memilih antara GeoPackage, GeoParquet, dan GeoJSON berdasarkan kecepatan dan ukuran.\n\n## Mengapa lambat?\n\nBayangkan menentukan kecamatan untuk 200.000 titik dengan 400 poligon. Cara naif membandingkan setiap titik dengan semua poligon: 80 juta uji `within`, masing-masing menelusuri titik-titik poligon. Jumlah pekerjaan tumbuh sebanding hasil kali kedua ukuran, sehingga data dua kali lebih besar membuat waktu empat kali lebih lama.\n\nPada satu mesin uji, versi naif memakai perulangan Python menghabiskan sekitar 1,3 detik untuk **2.000** titik, jadi kira-kira dua menit untuk 200.000 titik. `gpd.sjoin` melakukan pekerjaan yang sama untuk 200.000 titik dalam sekitar 0,2 detik. Angka pastinya tergantung perangkat kerasmu, tetapi selisih ratusan kali itu khas. Keajaibannya ada di dua hal: indeks spasial dan vektorisasi. Perulangan Python `for` baris demi baris, `iterrows`, dan `apply` per geometri adalah penyebab kelambatan paling umum; hindari bila ada padanan vektor.\n\n## Indeks spasial dan sindex\n\nIndeks spasial (pohon R, di balik layar `STRtree` Shapely) mengelompokkan kotak pembatas geometri secara hierarkis. Bertanya \"geometri mana yang kotaknya bersinggungan dengan ini\" menjadi jauh lebih cepat karena sebagian besar cabang pohon dilewati. GeoPandas membangunnya secara malas pada pemakaian pertama dan menyimpannya di `gdf.sindex`:\n\n```python\nsi = poligon.sindex\nprint(si.valid_query_predicates)\n# {None, 'within', 'intersects', 'dwithin', 'overlaps', 'touches', 'covered_by', 'covers', 'contains', 'contains_properly', 'crosses'}\nidx = si.query(kotak_area, predicate=\"intersects\")        # indeks baris poligon yang cocok\nkandidat = poligon.iloc[idx]\n```\n\nTanda tangan `query(geometry, predicate=None, sort=False, distance=None, output_format=\"indices\")`. Seperti `STRtree`, hasilnya adalah **indeks posisi** (bukan label indeks), dan predikat dibaca `predicate(geometri_kueri, geometri_pohon)`. Bila `geometry` berupa array (mis. `titik.geometry.values`), hasilnya array dua baris: baris pertama indeks kueri, baris kedua indeks pohon. `sort=True` mengurutkan hasil bila urutan penting. Untuk tetangga terdekat ada `si.nearest(geometry, return_all=True, max_distance=None, return_distance=False, exclusive=False)`.\n\n### Filter and refine\n\nPola dua tahap ini muncul di semua sistem spasial, termasuk PostGIS (`&&` lalu `ST_Intersects`):\n\n1. **Filter**: indeks menyaring kandidat murah berdasarkan kotak pembatas.\n2. **Refine**: predikat eksak diterapkan hanya pada kandidat.\n\n`sjoin`, `clip`, `overlay`, dan `sjoin_nearest` sudah memakainya otomatis. Kamu perlu menulisnya sendiri hanya untuk logika khusus:\n\n```python\ndef poligon_memuat(titik, poligon):\n    kandidat = poligon.sindex.query(titik, predicate=\"covers\")\n    return poligon.iloc[kandidat]\n```\n\nTidak perlu membangun ulang indeks setelah memfilter baris, karena hasil filter adalah objek baru dengan indeksnya sendiri. Tetapi jangan menyalin `GeoDataFrame` di dalam perulangan hanya untuk memanggil `sindex`; bangun sekali di luar perulangan.\n\nUntuk sebuah poligon kompleks yang diuji berkali-kali terhadap banyak titik, pakai `shapely.contains_xy(poligon, x, y)` atau panggil `shapely.prepare(poligon)` lebih dulu: poligon yang sudah dipersiapkan menyimpan indeks internal pada sisinya sendiri.\n\n## Kurangi data sedini mungkin\n\nCara tercepat memproses data adalah tidak memuatnya. Pangkas pada tiga sumbu:\n\n- **Baris spasial**: `read_file(path, bbox=...)` atau `mask=...`. Pada GeoPackage, penyaringan ini memakai indeks R-tree di dalam berkas.\n- **Kolom**: `read_file(path, columns=[...])` dan `read_parquet(path, columns=[...])` hanya memuat atribut yang kamu perlukan.\n- **Presisi dan detail**: `simplify` untuk tampilan, jangan untuk analisis; rapikan jenis kolom (`astype(\"category\")` untuk teks berulang) dan `to_crs` **sekali** saja, bukan berulang di setiap langkah.\n\n```python\narea_studi = (107.4, -6.6, 107.45, -6.55)\ntitik = gpd.read_file(\"titik.gpkg\", bbox=area_studi, columns=[\"id\"])\n```\n\n## Format: GeoPackage, GeoParquet, GeoJSON\n\nGeoParquet menyimpan data secara kolom dan terkompresi. Penulisannya: `gdf.to_parquet(path, index=None, compression=\"snappy\", geometry_encoding=\"WKB\", write_covering_bbox=False, schema_version=None)`. Pembacaan: `gpd.read_parquet(path, columns=None, bbox=None, ...)`. Perlu `pyarrow`. Dukungan GeoParquet 2.0 dan membaca langsung dari HTTP/HTTPS baru ada di GeoPandas 1.2.\n\nPerbandingan pada 200.000 titik berikut tiga atribut (mesin uji yang sama dengan di atas):\n\n| Format | Tulis | Baca penuh | Ukuran |\n| --- | --- | --- | --- |\n| GeoPackage | 1,24 d | 0,58 d | 22,7 MB |\n| GeoParquet | 0,37 d | 0,19 d | 8,1 MB |\n| GeoJSON | 2,79 d | 2,10 d | 38,9 MB |\n\nGeoParquet menang jelas untuk pembacaan penuh dan ukuran, dan GeoJSON paling boros. Tetapi untuk **membaca sebagian kecil area**, hasilnya terbalik: membaca satu kotak kecil (526 titik) dari GeoPackage memakan sekitar 0,009 detik karena indeks R-tree-nya, sedangkan GeoParquet dengan `bbox` memakan sekitar 0,08 detik. Alasannya: `bbox` pada GeoParquet baru bisa dipakai bila berkas ditulis dengan `write_covering_bbox=True`, dan penyaringan efektif hanya bila baris diurutkan secara spasial sehingga blok data yang tidak relevan bisa dilewati. Pada data acak, hampir setiap blok memuat sebagian titik di dalam area.\n\n```python\ng.to_parquet(\"titik.parquet\", write_covering_bbox=True)\nkecil = gpd.read_parquet(\"titik.parquet\", bbox=area_studi, columns=[\"id\", \"geometry\"])\n```\n\nBila berkas tidak punya kolom *covering bbox*, `read_parquet(..., bbox=...)` melempar `ValueError` yang menjelaskan hal itu. Aturan praktis:\n\n- Banyak kueri kecil acak pada data tetap: **GeoPackage**.\n- Analitik yang memindai banyak baris dan hanya beberapa kolom, atau data besar: **GeoParquet**, sebaiknya terurut spasial.\n- Pertukaran kecil ke web: **GeoJSON**, bukan penyimpanan kerja.\n\n## Mengukur sebelum mengoptimalkan\n\nJangan menebak bagian mana yang lambat. Ukur dengan `time.perf_counter()` di sekitar tiap langkah, atau gunakan `%timeit` di Jupyter, pada **sampel kecil** dulu. Cuplik dengan `gdf.sample(1000, random_state=0)` agar percobaanmu berjalan detik, bukan menit, lalu perbesar bertahap untuk melihat apakah waktunya tumbuh linear atau kuadratik. Kuadratik hampir selalu berarti ada perbandingan semua pasangan yang belum memakai indeks. Bila memori yang jadi masalah, proses data dalam potongan: baca per area dengan `bbox`, hasilkan hasil per potongan, lalu gabungkan hasil ringkasnya dengan `pd.concat`.\n\n## Daftar periksa kinerja\n\n1. Apakah ada perulangan Python atas baris geometri? Cari padanan vektor.\n2. Sudahkah `sjoin`, `clip`, atau `sindex.query` dipakai, bukan membandingkan semua pasangan?\n3. Apakah data dipangkas (`bbox`, `columns`) saat membaca?\n4. Apakah `to_crs` dipanggil sekali pada data terkecil yang diperlukan?\n5. Apakah format berkas sesuai pola akses?\n6. Apakah geometri perlu sehalus itu? Sederhanakan untuk tampilan, bukan analisis.\n\n## Rangkuman\n\n- Perbandingan semua pasangan tumbuh kuadratik; indeks spasial dan vektorisasi memangkasnya ratusan kali.\n- `gdf.sindex.query` mengembalikan indeks posisi; predikat dibaca `predicate(kueri, pohon)`; pola *filter and refine*.\n- Pangkas data saat membaca dengan `bbox`, `mask`, dan `columns`.\n- GeoParquet unggul untuk pindaian penuh dan ukuran; GeoPackage unggul untuk kueri area kecil acak.\n- `bbox` pada GeoParquet butuh `write_covering_bbox=True` dan data terurut spasial.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Pola dua tahap pada indeks spasial disebut",
+          "code": "",
+          "options": [
+            "Map and reduce",
+            "Filter and refine",
+            "Split, merge, and reduce",
+            "Read and write"
+          ],
+          "answer": 1,
+          "explanation": "Indeks menyaring kandidat lewat kotak pembatas, lalu predikat eksak memastikan."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Hasil `gdf.sindex.query(geom)` adalah",
+          "code": "",
+          "options": [
+            "Daftar geometri",
+            "Indeks posisi baris",
+            "DataFrame hasil join",
+            "Kotak pembatas"
+          ],
+          "answer": 1,
+          "explanation": "Hasilnya array indeks posisi yang bisa dipakai pada `iloc`."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "`read_parquet(path, bbox=...)` bekerja pada GeoParquet apa pun tanpa syarat.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Berkas harus punya kolom covering bbox (`write_covering_bbox=True`); bila tidak, terjadi ValueError."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Penyebab kelambatan paling umum pada kode geopandas pemula adalah",
+          "code": "",
+          "options": [
+            "Memakai `to_crs` sekali saja pada data kecil yang sudah dipangkas",
+            "Perulangan Python baris demi baris dan perbandingan semua pasangan",
+            "Memakai GeoPackage",
+            "Memakai `explode`"
+          ],
+          "answer": 1,
+          "explanation": "`iterrows`/`apply` per geometri dan perbandingan semua pasangan menghindari vektorisasi dan indeks."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Untuk membaca satu kotak kecil acak berulang kali dari data besar, format yang cepat berkat R-tree bawaan adalah",
+          "code": "",
+          "options": [
+            "GeoJSON",
+            "GeoPackage",
+            "CSV",
+            "KML"
+          ],
+          "answer": 1,
+          "explanation": "GeoPackage menyimpan R-tree untuk penyaringan spasial."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Indeks grid untuk kueri bbox",
+          "prompt": "Bangun `GridIndex` sederhana yang meniru filter spasial:\n\n- `GridIndex(kotak_list, sel)`: `kotak_list` adalah list `(minx, miny, maxx, maxy)`; `sel` adalah sisi sel grid. Simpan, untuk setiap sel `(i, j)` (dengan `i = floor(x / sel)`), indeks kotak yang menutupinya.\n- `.query(bbox)`: list **terurut** indeks kotak yang kotaknya bersinggungan (sisi bersentuhan dihitung) dengan `bbox`.\n- `.diperiksa`: setelah `query`, jumlah perbandingan kotak yang dilakukan (hanya kandidat dari sel yang tersentuh, tiap indeks dihitung sekali).\n\nHasilnya harus sama dengan perbandingan semua kotak, tetapi `diperiksa` jauh lebih sedikit.",
+          "starter": {
+            "code": "import math\n\n\nclass GridIndex:\n    def __init__(self, kotak_list, sel):\n        # TODO: isi dict sel -> daftar indeks\n        self.kotak = kotak_list\n        self.diperiksa = 0\n\n    def query(self, bbox):\n        # TODO\n        return []\n"
+          },
+          "solution": {
+            "code": "import math\n\n\nclass GridIndex:\n    def __init__(self, kotak_list, sel):\n        self.kotak = kotak_list\n        self.sel = sel\n        self.sel_ke_indeks = {}\n        self.diperiksa = 0\n        for n, (x0, y0, x1, y1) in enumerate(kotak_list):\n            for i in range(math.floor(x0 / sel), math.floor(x1 / sel) + 1):\n                for j in range(math.floor(y0 / sel), math.floor(y1 / sel) + 1):\n                    self.sel_ke_indeks.setdefault((i, j), []).append(n)\n\n    def query(self, bbox):\n        x0, y0, x1, y1 = bbox\n        kandidat = set()\n        for i in range(math.floor(x0 / self.sel), math.floor(x1 / self.sel) + 1):\n            for j in range(math.floor(y0 / self.sel), math.floor(y1 / self.sel) + 1):\n                kandidat.update(self.sel_ke_indeks.get((i, j), []))\n        self.diperiksa = len(kandidat)\n        hasil = []\n        for n in sorted(kandidat):\n            a0, b0, a1, b1 = self.kotak[n]\n            if a0 <= x1 and a1 >= x0 and b0 <= y1 and b1 >= y0:\n                hasil.append(n)\n        return hasil\n"
+          },
+          "setup": "KOTAK = [(x * 7 % 400, x * 13 % 400, x * 7 % 400 + 6, x * 13 % 400 + 6) for x in range(300)]\nQUERI = [(0, 0, 30, 30), (100, 100, 140, 150), (390, 390, 420, 420), (50, 0, 50, 400)]\n",
+          "tests": [
+            {
+              "name": "Hasil sama dengan perbandingan semua kotak",
+              "check": "(lambda g: all(g.query(q) == [n for n, k in enumerate(KOTAK) if k[0] <= q[2] and k[2] >= q[0] and k[1] <= q[3] and k[3] >= q[1]] for q in QUERI))(GridIndex(KOTAK, 10))"
+            },
+            {
+              "name": "Hasil terurut",
+              "check": "(lambda g: g.query((0, 0, 30, 30)) == sorted(g.query((0, 0, 30, 30))))(GridIndex(KOTAK, 10))"
+            },
+            {
+              "name": "Sisi bersentuhan dihitung",
+              "check": "GridIndex([(0, 0, 5, 5)], 10).query((5, 5, 8, 8)) == [0]"
+            },
+            {
+              "name": "Area kosong memberi list kosong",
+              "check": "GridIndex(KOTAK, 10).query((-500, -500, -400, -400)) == []"
+            },
+            {
+              "name": "Hanya kandidat yang diperiksa",
+              "check": "(lambda g: (g.query((0, 0, 12, 12)), g.diperiksa < len(KOTAK) // 5)[1])(GridIndex(KOTAK, 10))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "visualisasi-dan-ekspor-hasil",
+      "title": "Visualisasi dan Ekspor: Peta, GeoJSON, dan PostGIS",
+      "est_minutes": 45,
+      "slide_from": 34,
+      "slide_to": 37,
+      "body": "## Tujuan\n\n- Membuat peta statis dan koroplet dengan `plot()` dan klasifikasi `mapclassify`.\n- Membuat peta interaktif dengan `explore()`.\n- Mengekspor hasil sebagai GeoJSON siap Leaflet/MapLibre.\n- Mengirim `GeoDataFrame` ke PostGIS dengan `to_postgis` dan membacanya lagi.\n\n## Peta statis dengan plot\n\n`GeoDataFrame.plot()` memakai matplotlib. Tanpa argumen ia menggambar geometri; dengan `column` ia mewarnai berdasarkan nilai:\n\n```python\nimport matplotlib.pyplot as plt\n\nkec_m[\"kepadatan\"] = kec_m[\"penduduk\"] / (kec_m.area / 1e6)\n\nax = kec_m.plot(column=\"kepadatan\", cmap=\"Greens\", legend=True,\n                edgecolor=\"white\", figsize=(6, 6),\n                legend_kwds={\"label\": \"jiwa per km2\"})\nax.set_title(\"Kepadatan penduduk per kecamatan\")\nplt.savefig(\"kepadatan.png\", dpi=150, bbox_inches=\"tight\")\n```\n\nBeberapa argumen yang berguna: `cmap` (peta warna matplotlib), `legend`, `legend_kwds`, `edgecolor`, `linewidth`, `figsize`, dan `missing_kwds` untuk menata baris bernilai kosong (misalnya `{\"color\": \"lightgrey\"}`). Untuk menumpuk beberapa layer, gunakan `ax` yang sama: `kec_m.plot(ax=ax)` lalu `pus_m.plot(ax=ax, color=\"red\", markersize=20)`.\n\nGeoPandas 1.2 menulis ulang mesin plotting. Yang terpenting untukmu: sumbu diberi label sesuai satuan CRS (bisa dimatikan dengan `add_labels=False`), legenda mengikuti jenis geometri, dan `legend_kwds={\"colorbar\": True}` pada klasifikasi menghasilkan *colorbar* alih-alih legenda kategori. Opsi `tiles=` menambahkan peta dasar bila `contextily` terpasang.\n\n### Koroplet: normalisasi dan klasifikasi\n\nDua aturan membuat peta koroplet jujur.\n\n**Satu, tampilkan rasio, bukan jumlah mentah.** Jumlah penduduk per kecamatan hanya mengikuti luas kecamatan; kepadatan (jiwa per km²) atau jumlah per 1.000 penduduk jauh lebih informatif. Hitung dulu di CRS yang tepat, lalu gambar.\n\n**Dua, pilih klasifikasi dengan sengaja.** Argumen `scheme` meneruskan nilai ke `mapclassify`:\n\n```python\nkec_m.plot(column=\"kepadatan\", scheme=\"quantiles\", k=5, cmap=\"Greens\", legend=True)\n```\n\nNama skema yang umum: `\"quantiles\"` (tiap kelas berisi jumlah wilayah sama), `\"equal_interval\"` (lebar tiap kelas sama), `\"natural_breaks\"` / `\"fisher_jenks\"` (mencari celah alami dalam data), dan `\"user_defined\"` (batas buatanmu dengan `classification_kwds={\"bins\": [...]}`). Ketiganya memberi hasil berbeda untuk data yang sama. Misalnya nilai `[1, 5, 9, 30]` dengan `k=2`:\n\n```python\nimport mapclassify as mc\nv = [1, 5, 9, 30]\nprint(mc.Quantiles(v, k=2).bins)        # [ 7. 30.]\nprint(mc.NaturalBreaks(v, k=2).bins)    # [ 9. 30.]\nprint(mc.EqualInterval(v, k=2).bins)    # [15.5 30. ]\n```\n\nSetiap angka adalah **batas atas** kelas. Pada equal interval, tiga nilai pertama masuk kelas satu dan hanya 30 yang masuk kelas dua; pada quantiles nilai 9 sudah masuk kelas dua. Pilihan klasifikasi mengubah cerita peta, jadi sebutkan skema yang dipakai pada legenda atau keterangan. `mapclassify` mungkin memberi peringatan bahwa Numba tidak terpasang; itu hanya soal kecepatan.\n\n## Peta interaktif dengan explore\n\n`explore()` membuat peta Leaflet lewat folium, cocok untuk memeriksa data dengan cepat:\n\n```python\nm = kec.explore(column=\"penduduk\", cmap=\"Greens\", tooltip=[\"kecamatan\", \"penduduk\"])\npus.explore(m=m, color=\"red\", marker_kwds={\"radius\": 6})\nm.save(\"peta.html\")        # berkas HTML mandiri yang bisa dibuka di peramban\n```\n\n`explore` memerlukan `folium`, `matplotlib`, dan `mapclassify`. Peta dasar bawaannya OpenStreetMap; beberapa penyedia ubin lain kini menuntut kunci API, jadi bila muncul peringatan semacam itu, kembali ke bawaan atau berikan kunci milikmu. Gunakan CRS apa pun: `explore` otomatis memproyeksikan ke WGS 84 untuk tampilan. Untuk data besar, sederhanakan geometri dan pilih kolom seperlunya sebelum `explore`, karena semua data dikirim ke peramban.\n\n## Ekspor GeoJSON untuk Leaflet dan MapLibre\n\nPeta web mengharapkan GeoJSON WGS 84 dengan urutan bujur lalu lintang. Alur amannya:\n\n```python\nweb = kec.to_crs(4326)[[\"kecamatan\", \"penduduk\", \"geometry\"]]    # kolom seperlunya saja\nweb.to_file(\"kecamatan.geojson\", driver=\"GeoJSON\", COORDINATE_PRECISION=5)\n```\n\n`COORDINATE_PRECISION=5` adalah opsi GDAL yang membulatkan koordinat ke lima desimal (sekitar 1 m); contoh: 107.123456789 ditulis 107.12346. Bila kamu tidak mengaturnya, GDAL menulis banyak desimal tak berguna dan berkas membengkak. Dengan `RFC7946=\"YES\"`, presisi bawaan adalah tujuh desimal dan CRS dipaksa WGS 84. Alternatif tanpa berkas: `web.to_json(drop_id=True)` menghasilkan string yang bisa dikirim lewat API. Argumen `na` (`\"null\"`, `\"drop\"`, `\"keep\"`) mengatur nilai kosong, dan `to_wgs84=True` mereproyeksikan sekaligus.\n\nDi sisi web:\n\n```javascript\n// Leaflet\nfetch(\"kecamatan.geojson\").then(r => r.json()).then(d => L.geoJSON(d).addTo(map));\n// MapLibre GL JS\nmap.addSource(\"kec\", { type: \"geojson\", data: \"kecamatan.geojson\" });\n```\n\nKirim hanya atribut yang dipakai peta. Setiap kolom tambahan diulang untuk tiap fitur dan menambah ukuran unduhan.\n\n## Mengirim ke PostGIS\n\nUntuk berbagi hasil dengan aplikasi lain, simpan ke PostGIS. `to_postgis` memerlukan SQLAlchemy, GeoAlchemy2, dan driver PostgreSQL (`psycopg` atau `psycopg2`):\n\n```python\nfrom sqlalchemy import create_engine\n\nengine = create_engine(\"postgresql+psycopg://pengguna:sandi@localhost:5432/webgis\")\nkec.to_postgis(\"kecamatan\", engine, if_exists=\"replace\", index=False)\n```\n\nSignature: `to_postgis(name, con, schema=None, if_exists=\"fail\", index=False, index_label=None, chunksize=None, dtype=None)`. `if_exists` bernilai `\"fail\"` (bawaan, error bila tabel ada), `\"replace\"` (hapus lalu isi ulang), atau `\"append\"` (tambah baris). Tabel baru memakai SRID dari `crs` GeoDataFrame, dan kolom geometri bernama sesuai kolom aktif (biasanya `geometry`). Karena nama tabel dan kolom masuk ke perintah SQL, **jangan** menyusunnya dari masukan pengguna.\n\nSetelah impor, periksa indeks spasial dan buat sendiri bila belum ada. Kamu sudah mengenal pola ini dari kelas PostGIS:\n\n```sql\nCREATE INDEX IF NOT EXISTS kecamatan_geom_idx ON kecamatan USING GIST (geometry);\nANALYZE kecamatan;\n```\n\nMembaca kembali dengan `gpd.read_postgis(sql, con, geom_col=\"geom\", crs=None, index_col=None, ...)`. Beri `crs` bila SRID tidak terbaca otomatis, dan sebutkan `geom_col` sesuai nama kolom di tabel:\n\n```python\nkec_db = gpd.read_postgis(\"SELECT * FROM kecamatan\", engine, geom_col=\"geometry\")\n```\n\nAlur kerja yang matang menggabungkan keduanya: operasi berat dan agregasi besar dikerjakan PostGIS (dekat data, dengan indeks), sedangkan pembersihan fleksibel dan analisis eksploratif dikerjakan GeoPandas.\n\n## Pelajaran desain peta\n\nPeta yang benar secara teknis masih bisa menyesatkan. Beberapa kebiasaan baik: beri judul yang menyebut ukuran dan satuannya (\"Kepadatan penduduk, jiwa per km²\"); sebut sumber data dan tahunnya; jangan memakai warna merah-hijau saja karena sebagian pembaca buta warna (peta warna `\"viridis\"` atau `\"Greens\"` yang berurutan lebih aman); dan pakai palet **berurutan** untuk nilai yang naik, palet **divergen** hanya bila ada titik tengah bermakna (misalnya perubahan terhadap nol). Untuk peta yang akan dicetak atau dimasukkan ke laporan, simpan dengan `dpi=200` atau lebih; untuk web, GeoJSON atau tile vektor lebih tepat daripada gambar. Terakhir, cek peta dengan mata: wilayah yang muncul di tempat yang salah hampir selalu tanda CRS atau urutan koordinat bermasalah, dan itu lebih cepat terdeteksi lewat gambar daripada lewat angka.\n\n## Rangkuman\n\n- `plot(column=..., scheme=..., k=...)` membuat koroplet; hitung rasio dan pilih klasifikasi dengan sadar.\n- Quantiles, equal interval, dan natural breaks memberi cerita berbeda pada data yang sama.\n- `explore()` membuat peta Leaflet interaktif dan `m.save(...)` menyimpannya sebagai HTML.\n- GeoJSON untuk web: `to_crs(4326)`, kolom seperlunya, dan `COORDINATE_PRECISION` untuk menekan ukuran.\n- `to_postgis` mengirim data ke PostGIS; buat indeks GiST dan jangan susun nama tabel dari masukan pengguna.\n",
+      "quiz": [
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Skema klasifikasi yang membagi rentang nilai menjadi interval selebar sama adalah",
+          "code": "",
+          "options": [
+            "`quantiles`",
+            "`equal_interval`",
+            "`natural_breaks`",
+            "`user_defined`"
+          ],
+          "answer": 1,
+          "explanation": "Equal interval membagi rentang min-max menjadi k lebar yang sama."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Opsi GDAL yang membulatkan koordinat saat menulis GeoJSON adalah",
+          "code": "",
+          "options": [
+            "`COORDINATE_PRECISION`",
+            "`quad_segs` pada fungsi buffer",
+            "`allow_override`",
+            "`distance_col`"
+          ],
+          "answer": 0,
+          "explanation": "`COORDINATE_PRECISION=n` membatasi jumlah desimal koordinat."
+        },
+        {
+          "type": "benar_salah",
+          "prompt": "Untuk peta koroplet, menampilkan jumlah penduduk mentah per kecamatan selalu lebih informatif daripada kepadatan.",
+          "code": "",
+          "options": [
+            "Benar",
+            "Salah"
+          ],
+          "answer": 1,
+          "explanation": "Jumlah mentah mengikuti luas wilayah; rasio seperti kepadatan lebih bermakna."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Nilai `if_exists` pada `to_postgis` yang menghapus tabel lama sebelum mengisi ulang adalah",
+          "code": "",
+          "options": [
+            "`\"fail\"` bila tabel sudah ada",
+            "`\"append\"`",
+            "`\"replace\"`",
+            "`\"drop\"`"
+          ],
+          "answer": 2,
+          "explanation": "`replace` menghapus lalu menulis ulang; `append` menambah; `fail` berhenti dengan error."
+        },
+        {
+          "type": "pilihan_ganda",
+          "prompt": "Library pendukung `explore()` untuk menghasilkan peta interaktif adalah",
+          "code": "",
+          "options": [
+            "folium",
+            "rasterio",
+            "fiona saja",
+            "shapely saja"
+          ],
+          "answer": 0,
+          "explanation": "`explore()` memakai folium (Leaflet) bersama matplotlib dan mapclassify."
+        }
+      ],
+      "exercises": [
+        {
+          "kind": "python",
+          "title": "Klasifikasi koroplet dan FeatureCollection",
+          "prompt": "Tiru dua pekerjaan terakhir alur kerja tanpa pustaka:\n\n- `batas_equal(nilai, k)` dan `batas_kuantil(nilai, k)`: list `k` **batas atas** kelas, seperti `mapclassify.EqualInterval` dan `Quantiles`. Equal: `min + (max - min) * i / k` untuk `i = 1..k`. Kuantil: persentil ke `100*i/k` dengan interpolasi linear (seperti `numpy.percentile`).\n- `kelas_dari(nilai, batas)`: indeks kelas (mulai 0) dari batas atas pertama yang `>= nilai`.\n- `fitur_titik(baris, presisi)`: dict FeatureCollection GeoJSON dari list dict `{\"nama\", \"lon\", \"lat\"}`; koordinat `[lon, lat]` dibulatkan `round(x, presisi)`, `properties` hanya berisi `nama`.\n\nContoh: `batas_kuantil([1, 5, 9, 30], 2)` menghasilkan `[7.0, 30.0]` dan `batas_equal([1, 5, 9, 30], 2)` menghasilkan `[15.5, 30.0]`.",
+          "starter": {
+            "code": "def batas_equal(nilai, k):\n    # TODO\n    return []\n\n\ndef batas_kuantil(nilai, k):\n    # TODO\n    return []\n\n\ndef kelas_dari(nilai, batas):\n    # TODO\n    return 0\n\n\ndef fitur_titik(baris, presisi):\n    # TODO\n    return {\"type\": \"FeatureCollection\", \"features\": []}\n"
+          },
+          "solution": {
+            "code": "def batas_equal(nilai, k):\n    lo, hi = min(nilai), max(nilai)\n    return [lo + (hi - lo) * i / k for i in range(1, k + 1)]\n\n\ndef _persentil(urut, p):\n    pos = (len(urut) - 1) * p / 100\n    bawah = int(pos)\n    atas = min(bawah + 1, len(urut) - 1)\n    return urut[bawah] + (urut[atas] - urut[bawah]) * (pos - bawah)\n\n\ndef batas_kuantil(nilai, k):\n    urut = sorted(nilai)\n    return [_persentil(urut, 100 * i / k) for i in range(1, k + 1)]\n\n\ndef kelas_dari(nilai, batas):\n    for i, b in enumerate(batas):\n        if nilai <= b:\n            return i\n    return len(batas) - 1\n\n\ndef fitur_titik(baris, presisi):\n    return {\n        \"type\": \"FeatureCollection\",\n        \"features\": [\n            {\n                \"type\": \"Feature\",\n                \"geometry\": {\"type\": \"Point\", \"coordinates\": [round(b[\"lon\"], presisi), round(b[\"lat\"], presisi)]},\n                \"properties\": {\"nama\": b[\"nama\"]},\n            }\n            for b in baris\n        ],\n    }\n"
+          },
+          "setup": "DATA = [\n    {\"nama\": \"Melati\", \"lon\": 107.123456, \"lat\": -6.987654, \"catatan\": \"x\"},\n    {\"nama\": \"Kenanga\", \"lon\": 107.62, \"lat\": -6.91, \"catatan\": \"y\"},\n]\n",
+          "tests": [
+            {
+              "name": "Batas equal interval",
+              "check": "batas_equal([1, 5, 9, 30], 2) == [15.5, 30.0]"
+            },
+            {
+              "name": "Batas kuantil",
+              "check": "batas_kuantil([1, 5, 9, 30], 2) == [7.0, 30.0] and batas_kuantil([1, 2, 3, 4, 5], 5) == [1.8, 2.6, 3.4, 4.2, 5.0]"
+            },
+            {
+              "name": "Kelas dari batas atas",
+              "check": "[kelas_dari(v, [15.5, 30.0]) for v in (1, 15.5, 16, 30)] == [0, 0, 1, 1]"
+            },
+            {
+              "name": "Quantiles dan equal memberi cerita berbeda",
+              "check": "kelas_dari(9, batas_kuantil([1, 5, 9, 30], 2)) == 1 and kelas_dari(9, batas_equal([1, 5, 9, 30], 2)) == 0"
+            },
+            {
+              "name": "FeatureCollection berurutan lon lalu lat",
+              "check": "fitur_titik(DATA, 3)['features'][0]['geometry']['coordinates'] == [107.123, -6.988]"
+            },
+            {
+              "name": "Properti hanya nama",
+              "check": "fitur_titik(DATA, 3)['features'][1]['properties'] == {'nama': 'Kenanga'} and len(fitur_titik(DATA, 3)['features']) == 2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
