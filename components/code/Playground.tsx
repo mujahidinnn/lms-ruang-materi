@@ -49,7 +49,7 @@ const MODES: ModeCfg[] = [
     ],
   },
   {
-    id: "php", label: "PHP", parts: ["code"], file: "index.php", lang: "plain",
+    id: "php", label: "PHP", parts: ["code"], file: "index.php", lang: "php",
     examples: [
       { label: "Halo PHP", files: { code: "<?php\n$nama = \"Ruang Materi\";\necho \"Halo, $nama!\\n\";\necho \"PHP versi \" . PHP_VERSION . \"\\n\";" } },
       { label: "Array", files: { code: "<?php\n$nilai = [\"Rani\" => 90, \"Budi\" => 85, \"Sari\" => 78];\n\nforeach ($nilai as $nama => $n) {\n    $status = $n >= 80 ? \"lulus\" : \"remedial\";\n    echo \"$nama: $n ($status)\\n\";\n}\n\necho \"Rata-rata: \" . array_sum($nilai) / count($nilai) . \"\\n\";" } },
