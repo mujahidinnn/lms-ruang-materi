@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Globe, Maximize2, Minimize2, Play, RotateCcw, Share2 } from "lucide-react";
+import { AArrowDown, AArrowUp, Copy, Download, Globe, Maximize2, Minimize2, Play, RotateCcw, Share2, WrapText } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { EditorLanguage } from "@/components/code/CodeEditor";
 import MikrotikTerminal from "@/components/code/MikrotikTerminal";
@@ -97,6 +97,8 @@ function read(m: Mode): ExerciseFiles {
 const panel = "flex min-h-0 flex-col overflow-hidden rounded-2xl border-2 border-noir bg-zinc-900";
 const bar = "flex min-h-12 flex-wrap items-center gap-2 border-b-2 border-noir bg-zinc-800 px-3 py-1.5";
 const ghost = "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-zinc-300 hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-accent";
+const VIEW = "ruang-materi:playground:view";
+const SIZE = { min: 12, max: 24, step: 2, base: 14 };
 const LOADING: Partial<Record<Mode, string>> = { python: "Python", php: "PHP" };
 
 // A free editor with no exercise attached. Drafts stay in this browser; a
@@ -115,6 +117,7 @@ export default function Playground() {
   const [tabTitle, setTabTitle] = useState("");
   const [shared, setShared] = useState("");
   const [full, setFull] = useState(false);
+  const [view, setView] = useState({ size: SIZE.base, wrap: true });
   const root = useRef<HTMLElement>(null);
   const preview = useRef<HTMLIFrameElement>(null);
   const { run } = useSandbox();
@@ -122,6 +125,7 @@ export default function Playground() {
   useEffect(() => {
     // A shared link wins over the saved draft, but is only saved once edited.
     decodeShare(location.hash).then((s) => {
+      try { setView((v) => ({ ...v, ...JSON.parse(localStorage.getItem(VIEW) ?? "{}") })); } catch {}
       const m = s && mod(s.mode);
       if (m) load(m.id, s.files);
       else setFiles(read("web"));
@@ -199,6 +203,21 @@ export default function Playground() {
     }
   }
 
+  function look(next: Partial<typeof view>) {
+    const v = { ...view, ...next };
+    setView(v);
+    try { localStorage.setItem(VIEW, JSON.stringify(v)); } catch {}
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(files[part] ?? "");
+      setShared("Kode disalin");
+    } catch {
+      setShared("Gagal menyalin, blok kodenya lalu tekan Ctrl + C");
+    }
+  }
+
   function download() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([files[part] ?? ""], { type: "text/plain" }));
@@ -240,6 +259,13 @@ export default function Playground() {
               </div>
             ) : <span className="px-1 font-mono text-sm font-semibold text-zinc-300">{cfg.file}</span>}
             <span className="ml-auto flex flex-wrap items-center gap-1">
+              <span role="group" aria-label="Ukuran huruf" className="inline-flex items-center">
+                <button type="button" onClick={() => look({ size: view.size - SIZE.step })} disabled={view.size <= SIZE.min} className={`${ghost} disabled:opacity-40`} title="Perkecil huruf" aria-label="Perkecil huruf"><AArrowDown aria-hidden className="size-4" /></button>
+                <button type="button" onClick={() => look({ size: SIZE.base })} className={`${ghost} px-1! tabular-nums`} title="Kembalikan ukuran huruf" aria-label={`Ukuran huruf ${view.size}, kembalikan ke ${SIZE.base}`}>{view.size}px</button>
+                <button type="button" onClick={() => look({ size: view.size + SIZE.step })} disabled={view.size >= SIZE.max} className={`${ghost} disabled:opacity-40`} title="Perbesar huruf" aria-label="Perbesar huruf"><AArrowUp aria-hidden className="size-4" /></button>
+              </span>
+              <button type="button" onClick={() => look({ wrap: !view.wrap })} className={`${ghost} ${view.wrap ? "bg-zinc-700" : ""}`} title="Bungkus baris panjang" aria-label="Bungkus baris panjang" aria-pressed={view.wrap}><WrapText aria-hidden className="size-4" /></button>
+              <button type="button" onClick={copy} className={ghost} title="Salin kode" aria-label="Salin kode"><Copy aria-hidden className="size-4" /></button>
               <button type="button" onClick={share} className={ghost} title="Salin tautan berisi kode ini"><Share2 aria-hidden className="size-4" />Bagikan</button>
               <button type="button" onClick={download} className={ghost} title={`Unduh ${fileName(cfg, part)}`}><Download aria-hidden className="size-4" /><span className="sr-only sm:not-sr-only">Unduh</span></button>
               <button type="button" onClick={toggleFull} className={ghost} title={full ? "Keluar layar penuh" : "Layar penuh"} aria-pressed={full}>{full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}<span className="sr-only">{full ? "Keluar layar penuh" : "Layar penuh"}</span></button>
@@ -248,10 +274,10 @@ export default function Playground() {
             </span>
           </div>
           <p aria-live="polite" className={shared ? "border-b-2 border-noir bg-tile-butter px-4 py-2 text-sm text-zinc-50" : "sr-only"}>{shared}</p>
-          <div className={`${height} text-[0.95rem] [&_.cm-editor]:h-full! [&_.cm-editor]:max-h-none! [&_.cm-editor]:min-h-0! [&_.cm-scroller]:overflow-auto [&_.code-editor]:h-full [&_.code-editor]:rounded-none`}>
+          <div className={`${height} [&_.cm-editor]:h-full! [&_.cm-editor]:max-h-none! [&_.cm-editor]:min-h-0! [&_.cm-scroller]:overflow-auto [&_.code-editor]:h-full [&_.code-editor]:rounded-none`}>
             {mounted ? (
               <Suspense fallback={skeleton}>
-                <CodeEditor key={`${mode}-${part}-${version}`} value={files[part] ?? ""} onChange={(v) => edit(part, v)} language={part === "code" ? cfg.lang : PART_LANG[part]} label={`Editor ${fileName(cfg, part)}`} />
+                <CodeEditor key={`${mode}-${part}-${version}`} wrap={view.wrap} fontSize={view.size} value={files[part] ?? ""} onChange={(v) => edit(part, v)} language={part === "code" ? cfg.lang : PART_LANG[part]} label={`Editor ${fileName(cfg, part)}`} />
               </Suspense>
             ) : skeleton}
           </div>
@@ -279,17 +305,17 @@ export default function Playground() {
           {mode === "web" ? (
             <iframe ref={preview} title="Hasil" sandbox="allow-scripts" className={`${height} w-full border-0 bg-white`} />
           ) : (
-            <div aria-live="polite" className={`${height} overflow-auto ${mode === "mikrotik" ? "bg-noir" : "bg-zinc-950 p-4"}`}>
+            <div aria-live="polite" style={{ fontSize: view.size }} className={`${height} overflow-auto [&_figure]:text-[length:inherit] [&_figure]:leading-[1.7] ${mode === "mikrotik" ? "bg-noir" : "bg-zinc-950 p-4"}`}>
               {out?.error && <p className={`rounded-xl bg-tile-pink px-4 py-3 text-sm ${mode === "mikrotik" ? "m-4" : "mb-3"}`}><span className="font-semibold">Error:</span> {out.error}</p>}
               {out && out.logs.length > 0 && (mode === "mikrotik" && !busy
                 ? <MikrotikTerminal lines={out.logs.flatMap((l) => l.split("\n"))} />
-                : <pre className={`text-sm ${mode === "mikrotik" ? "p-4 text-on-noir" : ""}`}><code className="font-mono">{out.logs.join("\n")}</code></pre>)}
+                : <pre className={`${mode === "mikrotik" ? "p-4 text-on-noir" : ""}`}><code className="font-mono">{out.logs.join("\n")}</code></pre>)}
               {!out && <p className={`text-sm text-zinc-500 ${mode === "mikrotik" ? "p-4" : ""}`}>Tekan Jalankan, hasilnya muncul di sini.</p>}
               {out && !out.error && out.logs.length === 0 && <p className={`text-sm text-zinc-500 ${mode === "mikrotik" ? "p-4" : ""}`}>{mode === "mikrotik" ? "Perintah berjalan tanpa keluaran. Tambahkan perintah print, misalnya /ip address print." : <>Kode berjalan tanpa keluaran. Coba <code className="font-mono">{mode === "python" ? "print" : mode === "php" ? "echo" : "console.log"}</code>.</>}</p>}
             </div>
           )}
           {mode === "web" && out?.error && <p className="border-t-2 border-noir bg-tile-pink px-4 py-3 text-sm"><span className="font-semibold">Error:</span> {out.error}</p>}
-          {mode === "web" && out && out.logs.length > 0 && <pre className="max-h-32 overflow-auto border-t-2 border-noir bg-zinc-950 px-4 py-3 text-sm"><code className="font-mono">{out.logs.join("\n")}</code></pre>}
+          {mode === "web" && out && out.logs.length > 0 && <pre style={{ fontSize: view.size }} className="max-h-32 overflow-auto border-t-2 border-noir bg-zinc-950 px-4 py-3"><code className="font-mono">{out.logs.join("\n")}</code></pre>}
         </div>
       </div>
     </section>

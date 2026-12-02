@@ -30,13 +30,16 @@ export type EditorLanguage = keyof typeof LANG;
 
 // CodeMirror 6, uncontrolled after mount: value seeds it, every edit is
 // reported through onChange. Remount (key) to load different content.
-export default function CodeEditor({ value, onChange, language, label }: { value: string; onChange: (v: string) => void; language: EditorLanguage; label: string }) {
+export default function CodeEditor({ value, onChange, language, label, wrap = true, fontSize }: { value: string; onChange: (v: string) => void; language: EditorLanguage; label: string; wrap?: boolean; fontSize?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const changed = useRef(onChange);
 
   useEffect(() => {
     changed.current = onChange;
   });
+
+  const editor = useRef<EditorView>(null);
+  const sizing = useRef(new Compartment());
 
   useEffect(() => {
     const grammar = new Compartment();
@@ -47,14 +50,16 @@ export default function CodeEditor({ value, onChange, language, label }: { value
       extensions: [
         basicSetup,
         grammar.of([]),
+        sizing.current.of([]),
         syntaxHighlighting(highlight),
-        EditorView.lineWrapping,
+        wrap ? EditorView.lineWrapping : [],
         EditorView.contentAttributes.of({ "aria-label": label }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) changed.current(u.state.doc.toString());
         }),
       ],
     });
+    editor.current = view;
     // A grammar that fails to load leaves a working editor without colors.
     LANG[language]().then(
       (ext) => alive && view.dispatch({ effects: grammar.reconfigure(ext) }),
@@ -66,7 +71,12 @@ export default function CodeEditor({ value, onChange, language, label }: { value
     };
     // value only seeds the editor; see the comment above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language, label]);
+  }, [language, label, wrap]);
+
+  // A theme change makes CodeMirror remeasure, so the gutter follows the font.
+  useEffect(() => {
+    if (fontSize) editor.current?.dispatch({ effects: sizing.current.reconfigure(EditorView.theme({ "&": { fontSize: `${fontSize}px` } })) });
+  }, [fontSize, language, label, wrap]);
 
   return <div ref={host} className="code-editor overflow-hidden rounded-2xl bg-zinc-950 text-sm" />;
 }
