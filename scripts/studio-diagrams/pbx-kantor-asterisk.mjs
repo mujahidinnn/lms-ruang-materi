@@ -19,11 +19,8 @@ const line = (x1, y1, x2, y2, { sw = 4, dash } = {}) =>
   `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="${sw}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
 const AH = '<marker id="ah" markerWidth="14" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L14 7L0 14z" fill="#0f100d"/></marker>';
 const arrow = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="${o.sw ?? 5}" stroke-linecap="round"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""} marker-end="url(#ah)"/>`;
-const circle = (cx, cy, r, { fill = "#ffffff", sw = 4, dash, op = 1 } = {}) =>
-  `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="${op}" stroke="${INK}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const M = (o = {}) => ({ size: 18, weight: 600, mono: true, ...o });
-const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
 const node = (x, y, w, h, title, lines = [], fill = "#ffffff", mono = false) =>
   box(x - w / 2, y, w, h, { fill, r: 16 }) + text(x, y + 38, title, { size: 25, weight: 800, anchor: "middle" }) +
   lines.map((l, i) => text(x, y + 72 + i * 28, l, S({ size: 20, anchor: "middle", mono }))).join("");

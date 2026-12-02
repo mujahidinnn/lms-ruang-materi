@@ -1,16 +1,20 @@
 "use client";
 
-import { css } from "@codemirror/lang-css";
-import { html } from "@codemirror/lang-html";
-import { javascript } from "@codemirror/lang-javascript";
-import { php } from "@codemirror/lang-php";
-import { python } from "@codemirror/lang-python";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { Compartment, type Extension } from "@codemirror/state";
 import { tags as t } from "@lezer/highlight";
 import { EditorView, basicSetup } from "codemirror";
 import { useEffect, useRef } from "react";
 
-const LANG = { html, css, javascript, python, php, plain: () => [] };
+// Each grammar is its own chunk: a Python lesson never downloads PHP's.
+const LANG = {
+  html: () => import("@codemirror/lang-html").then((m) => m.html()),
+  css: () => import("@codemirror/lang-css").then((m) => m.css()),
+  javascript: () => import("@codemirror/lang-javascript").then((m) => m.javascript()),
+  python: () => import("@codemirror/lang-python").then((m) => m.python()),
+  php: () => import("@codemirror/lang-php").then((m) => m.php()),
+  plain: async (): Promise<Extension> => [],
+};
 
 // Token colors are CSS variables (globals.css) so they follow the theme;
 // basicSetup's default style is only a fallback.
@@ -35,12 +39,14 @@ export default function CodeEditor({ value, onChange, language, label }: { value
   });
 
   useEffect(() => {
+    const grammar = new Compartment();
+    let alive = true;
     const view = new EditorView({
       doc: value,
       parent: host.current!,
       extensions: [
         basicSetup,
-        LANG[language](),
+        grammar.of([]),
         syntaxHighlighting(highlight),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": label }),
@@ -49,7 +55,15 @@ export default function CodeEditor({ value, onChange, language, label }: { value
         }),
       ],
     });
-    return () => view.destroy();
+    // A grammar that fails to load leaves a working editor without colors.
+    LANG[language]().then(
+      (ext) => alive && view.dispatch({ effects: grammar.reconfigure(ext) }),
+      () => {},
+    );
+    return () => {
+      alive = false;
+      view.destroy();
+    };
     // value only seeds the editor; see the comment above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [language, label]);

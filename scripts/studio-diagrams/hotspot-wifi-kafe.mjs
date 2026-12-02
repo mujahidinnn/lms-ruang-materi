@@ -23,7 +23,6 @@ const circle = (cx, cy, r, { fill = "#ffffff", sw = 4, dash, op = 1 } = {}) =>
   `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="${op}" stroke="${INK}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
 const M = (o = {}) => ({ size: 18, weight: 600, mono: true, ...o });
-const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
 const node = (x, y, w, h, title, lines = [], fill = "#ffffff", mono = false) =>
   box(x - w / 2, y, w, h, { fill, r: 16 }) + text(x, y + 38, title, { size: 25, weight: 800, anchor: "middle" }) +
   lines.map((l, i) => text(x, y + 72 + i * 28, l, S({ size: 20, anchor: "middle", mono }))).join("");

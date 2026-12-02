@@ -22,14 +22,19 @@ test("pulling the front cover brings the next one forward", async ({ page, isMob
   await expect(front(page)).not.toHaveAttribute("aria-label", before!);
 });
 
-test("dark theme is a choice that survives a reload", async ({ page }) => {
+test("dark theme is a choice that survives a reload", async ({ page, isMobile }) => {
+  // On phones the choice is a row in the header menu, with its own label.
+  const choose = async (tema: "gelap" | "terang") => {
+    if (isMobile) await page.getByLabel("Menu lainnya").click();
+    await page.getByRole("button", { name: isMobile ? `Tema ${tema}` : `Pakai tema ${tema}` }).click();
+  };
   await page.goto("/");
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Pakai tema gelap" }).click();
+  await choose("gelap");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Pakai tema terang" }).click();
+  await choose("terang");
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
 });
 
@@ -97,11 +102,13 @@ test("a course lists chapters, a chapter quiz gives feedback, next chapter opens
   await page.locator('ol a[href^="/belajar/nodejs/"]').first().click();
   await expect(page.getByRole("heading", { name: "Cek pemahaman" })).toBeVisible();
   await page.waitForLoadState("networkidle");
-  await page.getByRole("group").first().getByRole("button").first().click();
+  await page.getByRole("group", { name: "Pilihan jawaban soal 1" }).getByRole("button").first().click();
   await expect(page.getByLabel(/^(benar|salah)$/).first()).toBeVisible();
   const heading = await page.getByRole("heading", { level: 1 }).textContent();
   await page.getByRole("navigation", { name: "Bab lain" }).getByRole("link").last().click();
-  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(heading ?? "");
+  // The quiz is unfinished, so moving on asks first.
+  await page.getByRole("button", { name: "Lewati saja" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(heading ?? "", { timeout: 20_000 });
   await expect(page.getByText(/^Bab 2 dari/)).toBeVisible();
 });
 

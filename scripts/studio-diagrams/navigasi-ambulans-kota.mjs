@@ -18,7 +18,6 @@ const box = (x, y, w, h, { fill = "#ffffff", r = 14, sw = 4 } = {}) =>
 const AH = '<marker id="ah" markerWidth="14" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L14 7L0 14z" fill="#0f100d"/></marker>';
 const arrow = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="5" stroke-linecap="round"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""} marker-end="url(#ah)"/>`;
 const S = (o = {}) => ({ size: 22, weight: 500, ...o });
-const note = (y, s, w = 500) => text(600, y, s, { size: 24, anchor: "middle", weight: w });
 // A box with a bold title and smaller lines under it, centered on x.
 const node = (x, y, w, h, title, lines = [], fill = "#ffffff", mono = false) =>
   box(x - w / 2, y, w, h, { fill, r: 16 }) + text(x, y + 40, title, { size: 26, weight: 800, anchor: "middle" }) +
@@ -77,7 +76,7 @@ function grafDariOsm() {
   b += text(50, 492, "3. pgr_extractVertices: ujung ruas yang sama menjadi satu simpul", { size: 26, weight: 800 });
   const vx = [xs[0], xs[1], xs[3], xs[4]];
   vx.forEach((x, i) => { b += circle(x, 570, 22, M3) + text(x, 578, `${i + 1}`, S({ anchor: "middle", weight: 800 })); });
-  [[0, 1], [1, 2], [2, 3]].forEach(([a, c], i) => {
+  [[0, 1], [1, 2], [2, 3]].forEach(([a, c]) => {
     b += arrow(vx[a] + 26, 570, vx[c] - 28, 570);
     b += text((vx[a] + vx[c]) / 2, 548, `source=${a + 1}, target=${c + 1}`, S({ anchor: "middle", mono: true, size: 18 }));
   });

@@ -30,7 +30,7 @@ export function runChecksPhp(input: { code: string; setup: string; tests: Check[
     child.stdout.on("data", (d) => (stdout += d));
     child.stderr.on("data", (d) => (stderr += d));
     child.on("error", () => resolve({ results: [], error: "php tidak ditemukan" }));
-    child.on("close", (code, signal) => {
+    child.on("close", (_, signal) => {
       clearTimeout(timer);
       if (signal) return resolve({ results: [], error: "Kode berjalan terlalu lama" });
       const { results, error } = parsePhp(stdout, input.tests, stderr);

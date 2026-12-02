@@ -21,13 +21,15 @@ const ZONES = [...INDONESIA, ...Intl.supportedValuesOf("timeZone").filter((z) =>
 const user = await signedIn(Astro);
 if (user instanceof Response) return user;
 const db = await createClient();
-const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: certs }, { data: bdg }] = await Promise.all([
+const [{ data: p }, { data: refRow }, { data: recap }, { data: st }, { data: certs }, { data: bdg }, { data: ids }, { data: sessions }] = await Promise.all([
   db.from("profiles").select("display_name, created_at, timezone, guardian_consent, age_group, announce_email, weekly_goal, leaderboard_opt_in, public_handle").eq("user_id", user.id).single(),
   db.rpc("my_referral").maybeSingle(),
   db.rpc("admin_user_recap", { target: user.id }),
   db.from("learning_streaks").select("current_days, best_days").eq("user_id", user.id).maybeSingle(),
   db.from("certificates").select("code, topics(title)").eq("user_id", user.id).order("issued_at"),
   db.from("badges").select("tracks(title)").eq("user_id", user.id),
+  db.auth.getUserIdentities(),
+  db.rpc("my_sessions"),
 ]);
 const wins = {
   certs: ((certs ?? []) as unknown as { code: string; topics: { title: string } | null }[]).map((c) => ({ code: c.code, title: c.topics?.title ?? "Kelas" })),
@@ -35,9 +37,7 @@ const wins = {
 };
 const ref = refRow as { code: string; joined: number } | null;
 const METODE: Record<string, string> = { email: "Email", google: "Google" };
-const { data: ids } = await db.auth.getUserIdentities();
 const methods = [...new Set((ids?.identities ?? []).map((i) => METODE[i.provider] ?? i.provider))];
-const { data: sessions } = await db.rpc("my_sessions");
 const WIN: Record<string, string> = { "10.0": "10/11", "6.3": "8.1", "6.1": "7" };
 const perangkat = ((sessions ?? []) as { id: string; user_agent: string | null; ip: string | null; country: string | null; created_at: string; refreshed_at: string; current: boolean }[]).map((x) => {
   const ua = x.user_agent ?? "";
