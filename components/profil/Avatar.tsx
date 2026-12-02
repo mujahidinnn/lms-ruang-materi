@@ -32,6 +32,8 @@ export default function Avatar({ value, className = "size-11" }: { value?: strin
   const [bg, face, acc] = parseAvatar(value);
   return (
     <svg viewBox="0 0 96 96" aria-hidden="true" fill="none" stroke={INK} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className={`${className} shrink-0`}>
+      {/* A light disc keeps the ink lines readable on dark cards and dark mode. */}
+      <circle cx="48" cy="48" r="48" fill="#eef4dc" stroke="none" />
       <circle cx="48" cy="54" r="36" fill={COLORS[bg]} />
       {FACES[face]}
       {ACCS[acc]}
