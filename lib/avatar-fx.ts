@@ -20,11 +20,12 @@ export const EFFECTS = [
   { name: "Gerigi", glyph: "", motion: "gerigi", ring: "#c9ccd1", price: 200 },
   { name: "Kompas", glyph: "", motion: "kompas", ring: "#5fb7a8", price: 250 },
   { name: "Kemudi", glyph: "", motion: "kemudi", ring: "#7a4a24", price: 300 },
+  { name: "Ombak", glyph: "", motion: "ombak", ring: "#38a8f5", price: 250 },
 ] as const;
 
 // The avatar itself and the effect worn with it (null for none).
 export const splitFx = (v?: string | null): [base: string, fx: number | null] => {
-  const m = v?.match(/~e-(1[0-7]|[0-9])$/);
+  const m = v?.match(/~e-(1[0-8]|[0-9])$/);
   return m ? [v!.slice(0, m.index), Number(m[1])] : [v ?? "", null];
 };
 export const withFx = (base: string, fx: number | null) => (fx === null ? base : `${base}~e-${fx}`);

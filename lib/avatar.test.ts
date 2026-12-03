@@ -6,7 +6,7 @@ import { EXTRAS, HATS } from "./rakit-extras";
 import { AVATAR_RE, blocker, googlePhoto, legendOf, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
-const prices = readFileSync("supabase/migrations/20261203140000_avatar_prices.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261203150000_avatar_ocean.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
@@ -49,7 +49,7 @@ describe("avatar", () => {
   });
   it("wears an effect on any avatar", () => {
     expect(splitFx("peep-3~e-11")).toEqual(["peep-3", 11]);
-    expect([AVATAR_RE.test("google~e-0"), AVATAR_RE.test("peep-3~e-18"), AVATAR_RE.test("~e-1")]).toEqual([true, false, false]);
+    expect([AVATAR_RE.test("google~e-0"), AVATAR_RE.test("peep-3~e-19"), AVATAR_RE.test("~e-1")]).toEqual([true, false, false]);
     expect(shownAvatar("google~e-2", "https://lh3.googleusercontent.com/a")).toBe("https://lh3.googleusercontent.com/a~e-2");
     expect([shownAvatar("google", null), shownAvatar("peep-1", null), tierOf("peep-11~e-1")]).toEqual([null, "peep-1", 0]);
   });

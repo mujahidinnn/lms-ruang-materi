@@ -36,7 +36,19 @@ const galaxy =
   `<g class="fx-orbit"><g transform="translate(50 -9)"><circle r="7.5" fill="#ffb454" stroke="${INK}" stroke-width="1.2"/><path d="M-5-2Q0 1 6-1" stroke="#e8804a" stroke-width="2" fill="none"/><ellipse rx="13" ry="3.6" fill="none" stroke="#fff1cf" stroke-width="1.8" transform="rotate(-18)"/></g></g>` +
   `<g class="fx-moon"><circle cx="50" cy="113" r="3.5" fill="#dfe6ff" stroke="${INK}" stroke-width="0.8"/></g>`;
 
+// A wavy band from the face's edge out to a rippling crest.
+const wave = (r: number, amp: number, crests: number, color: string) =>
+  `<path fill-rule="evenodd" fill="${color}" d="M${Array.from({ length: 121 }, (_, i) => at(r + amp * Math.sin((i * crests * Math.PI) / 60), i * 3)).join("L")}ZM50 0A50 50 0 1 0 50 100A50 50 0 1 0 50 0Z"/>`;
+const ocean =
+  `<g class="fx-swirl">${wave(62, 5, 9, "#1d4ed8")}</g>` +
+  `<g class="fx-moon">${wave(58, 4, 11, "#38a8f5")}</g>` +
+  `<g class="fx-orbit">${wave(54, 2.5, 8, "#a8e6ff")}</g>` +
+  ring(50.8, "#ffffff", 1.6) +
+  [[-9, 34, 3], [108, 24, 2.4], [112, 66, 3.2], [-4, 78, 2], [30, -10, 2.2]].map(([x, y, r], i) => `<circle class="fx-ember" style="animation-delay:${-i * 0.36}s" cx="${x}" cy="${y}" r="${r}" fill="#bfefff" stroke="#1d4ed8" stroke-width="0.8"/>`).join("") +
+  spark(96, -2, 6, "#ffffff", 0) + spark(4, 104, 5, "#ffffff", -1.2);
+
 export const FRAMES = {
+  ombak: ocean,
   fire,
   orbit: galaxy,
   // A tyre with treads and hub bolts.

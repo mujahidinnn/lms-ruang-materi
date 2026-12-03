@@ -8,9 +8,9 @@ import { parseRakit, SLOTS, toRakit, BACKGROUNDS, BG_AT } from "./avatar-parts";
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
 export const PEEPS = 208;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9]|1[0-9][0-9]|20[0-7])|r(-(0|[1-9][0-9]?)){6,7})(~e-(1[0-7]|[0-9]))?$/;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9]|1[0-9][0-9]|20[0-7])|r(-(0|[1-9][0-9]?)){6,7})(~e-(1[0-8]|[0-9]))?$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9]|1[0-9][0-9]|20[0-7])|[hfgbcd]-(0|[1-9][0-9]?)|e-(1[0-7]|[0-9]))$/;
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9]|1[0-9][0-9]|20[0-7])|[hfgbcd]-(0|[1-9][0-9]?)|e-(1[0-8]|[0-9]))$/;
 // The image of a character or a built avatar, null for anything else.
 export const peepSrc = (v?: string | null) => {
   if (v && /^peep-([0-9]|[1-9][0-9]|1[0-9][0-9]|20[0-7])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
