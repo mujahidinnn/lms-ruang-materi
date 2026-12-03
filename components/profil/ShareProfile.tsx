@@ -10,6 +10,9 @@ import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
 
+// Two buttons on one line on a phone.
+const compact = "max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs max-sm:whitespace-nowrap";
+
 type Lesson = { chapter: string; topic: string; done: number; total: number };
 // lesson turns the profile card into a "chapter finished" card.
 type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
@@ -311,9 +314,9 @@ export default function ShareProfile(props: Props) {
         <span ref={holder} hidden>
           <Avatar fx={false} value={props.avatar?.startsWith("https://") || peepSrc(splitFx(props.avatar)[0]) ? "" : props.avatar} />
         </span>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={share} className={primaryButton}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
-          <button type="button" disabled={busy} onClick={download} className={secondaryButton}><Download aria-hidden className="size-4" />Unduh gambar</button>
+        <div className="flex gap-2 sm:flex-wrap">
+          <button type="button" disabled={busy} onClick={share} className={`${primaryButton} ${compact}`}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
+          <button type="button" disabled={busy} onClick={download} className={`${secondaryButton} ${compact}`}><Download aria-hidden className="size-4" />Unduh gambar</button>
         </div>
         {feedback}
         {!props.lesson && <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
