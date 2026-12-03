@@ -317,7 +317,7 @@ export default function ShareProfile(props: Props) {
                   <button type="button" onClick={() => tryOn(part)} className="grid cursor-pointer justify-items-center gap-3 rounded-xl p-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-matcha-300">
                     <Avatar value={value} className="size-12" />
                     <span>{part.startsWith("e-") ? EFFECTS[Number(part.slice(2))].name : TIER_NAMES[tierOf(part)]}</span>
-                    <span className="tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
+                    <span className="whitespace-nowrap tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
                   </button>
                 </li>
               );
