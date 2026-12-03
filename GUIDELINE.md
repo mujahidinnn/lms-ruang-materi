@@ -811,8 +811,8 @@ setup lives in `src/layouts/Base.astro` (meta, Open Graph, Twitter),
 `lib/site.ts` (name, URL, description), `src/pages/sitemap.xml.ts`,
 `src/pages/robots.txt.ts` and `public/opengraph-image.png`.
 
-- **Indexed**: landing, `roadmap`, `belajar`, `latihan`,
-  `privasi`.
+- **Indexed**: landing, `kelas`, `roadmap`, `belajar` (not its `slide`),
+  `latihan`, `studio-proyek`, `playground`, `privasi`.
   **Not indexed**: `admin`, `offline`, `flashcard`, `ujian`, `nilai`,
   `dasbor`, `masuk`, `profil`, `sertifikat`.
   Pass `noindex` to `Base` on those and keep them out of the sitemap.

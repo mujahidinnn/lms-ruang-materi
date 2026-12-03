@@ -307,6 +307,8 @@ export default function PresentationViewer({
     </div>
   );
 
+  // Embedded, the page around the viewer already has its <h1>.
+  const Title = embedded ? "p" : "h1";
   return (
     <div className={`flex flex-col bg-zinc-950 text-zinc-50 ${embedded ? "h-[min(calc(100dvh-9rem),48rem,calc(56vw+11rem))] min-h-80" : "h-dvh"}`}>
       <header className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 short:py-1.5! sm:px-6">
@@ -318,9 +320,9 @@ export default function PresentationViewer({
           >
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
           </a>
-          <h1 className="truncate text-sm font-medium tracking-tight text-zinc-200">
+          <Title className="truncate text-sm font-medium tracking-tight text-zinc-200">
             {title}
-          </h1>
+          </Title>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3">
           <span className="font-mono text-xs tabular-nums text-zinc-500">

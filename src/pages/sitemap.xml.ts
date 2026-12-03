@@ -13,6 +13,7 @@ export const GET: APIRoute = async () => {
     { url: `${SITE_URL}/privasi`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/kelas`, changeFrequency: "weekly", priority: 0.9 },
     { url: `${SITE_URL}/roadmap`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/playground`, changeFrequency: "monthly", priority: 0.6 },
     ...(studio.length ? [{ url: `${SITE_URL}/studio-proyek`, changeFrequency: "weekly", priority: 0.9 }] : []),
     ...studio.map((p) => ({ url: `${SITE_URL}/studio-proyek/${p.slug}`, changeFrequency: "monthly", priority: 0.7 })),
     ...tracks.map((track) => ({ url: `${SITE_URL}/roadmap/${track.slug}`, changeFrequency: "weekly", priority: 0.9 })),

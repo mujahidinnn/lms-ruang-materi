@@ -7,7 +7,7 @@ export const SITE_URL =
 export const TIP_URL = "https://trakteer.id/mujahidinnn/tip";
 
 export const SITE_DESCRIPTION =
-  "Ruang Materi mengubah slide pembelajaran menjadi halaman interaktif yang bisa ditelusuri langsung. Tidak perlu mengunduh atau membuka aplikasi tambahan.";
+  "Belajar pemrograman dan teknologi gratis dalam bahasa Indonesia: materi per bab, kuis, latihan kode di browser, ujian, proyek, dan sertifikat.";
 
 // Shared Open Graph image: public/opengraph-image.png, rendered once from
 // the former app/opengraph-image.tsx (next/og). src/layouts/Base.astro puts
