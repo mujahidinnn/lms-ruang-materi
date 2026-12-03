@@ -10,7 +10,7 @@ import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
 
-// Two buttons on one line on a phone.
+// Two buttons on one line on a phone, stacked under the card from sm up.
 const compact = "max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs max-sm:whitespace-nowrap max-[359px]:[&_svg]:hidden";
 
 type Lesson = { chapter: string; topic: string; done: number; total: number };
@@ -306,20 +306,23 @@ export default function ShareProfile(props: Props) {
   const feedback = <p aria-live="polite" className="text-sm text-accent empty:hidden">{note}</p>;
 
   return (
-    <div className="grid justify-items-start gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+    <div className="grid justify-items-start gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
+      {/* The card with its two buttons under it. */}
+      <div className="grid w-full content-start gap-3">
       <div className="aspect-[9/16] w-44 -rotate-2 justify-self-center overflow-hidden rounded-2xl border-2 border-noir bg-matcha-300 shadow-hard-lg">
         {preview && <img src={preview} alt="Pratinjau gambar yang akan dibagikan" className="size-full" />}
       </div>
-      <div className="grid w-full content-center gap-3">
-        <span ref={holder} hidden>
-          <Avatar fx={false} value={props.avatar?.startsWith("https://") || peepSrc(splitFx(props.avatar)[0]) ? "" : props.avatar} />
-        </span>
-        <div className="flex gap-2 sm:flex-wrap">
-          <button type="button" disabled={busy} onClick={share} className={`${primaryButton} ${compact}`}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
+        <div className="flex gap-2 sm:mt-2 sm:flex-col">
+          <button type="button" disabled={busy} onClick={share} className={`${primaryButton} ${compact} sm:px-3 sm:text-sm`}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
           <button type="button" disabled={busy} onClick={download} className={`${secondaryButton} ${compact}`}><Download aria-hidden className="size-4" />Unduh gambar</button>
         </div>
         {feedback}
-        {!props.lesson && <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
+      </div>
+      <div className="grid w-full content-start gap-3">
+        <span ref={holder} hidden>
+          <Avatar fx={false} value={props.avatar?.startsWith("https://") || peepSrc(splitFx(props.avatar)[0]) ? "" : props.avatar} />
+        </span>
+        {!props.lesson && <div className="grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
           <p className="font-bold">Bikin kartumu lebih mencolok</p>
           <p className="text-sm text-on-noir/70">Ketuk untuk mencoba. Poinmu {props.balance}, tambah lagi dengan menyelesaikan bab.</p>
           <ul className="grid grid-cols-4 justify-items-center gap-x-2 gap-y-4 max-[379px]:grid-cols-3">
