@@ -7,13 +7,13 @@ import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
 // Window event that opens the avatar picker; detail: a part to try on.
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
-export const PEEPS = 42;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|r(-(0|[1-9][0-9]?)){6})(~e-([0-9]|1[01]))?$/;
+export const PEEPS = 100;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9])|r(-(0|[1-9][0-9]?)){6})(~e-([0-9]|1[01]))?$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-3][0-9]|4[01])|[hfgbc]-(0|[1-9][0-9]?)|e-([0-9]|1[01]))$/;
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9])|[hfgbc]-(0|[1-9][0-9]?)|e-([0-9]|1[01]))$/;
 // The image of a character or a built avatar, null for anything else.
 export const peepSrc = (v?: string | null) => {
-  if (v && /^peep-([0-9]|[1-3][0-9]|4[01])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
+  if (v && /^peep-([0-9]|[1-9][0-9])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
   return parseRakit(v) ? `/peeps/r/${v}.svg` : null;
 };
 // The priced part ids a value is made of.
@@ -74,6 +74,52 @@ export const PRICES: Record<string, { price: number; badge?: number }> = {
   "peep-39": { price: 200 },
   "peep-40": { price: 300 },
   "peep-41": { price: 300 },
+  "peep-54": { price: 60 },
+  "peep-55": { price: 60 },
+  "peep-56": { price: 60 },
+  "peep-57": { price: 60 },
+  "peep-58": { price: 60 },
+  "peep-59": { price: 60 },
+  "peep-60": { price: 60 },
+  "peep-61": { price: 60 },
+  "peep-62": { price: 60 },
+  "peep-63": { price: 60 },
+  "peep-64": { price: 60 },
+  "peep-65": { price: 60 },
+  "peep-66": { price: 100 },
+  "peep-67": { price: 100 },
+  "peep-68": { price: 100 },
+  "peep-69": { price: 100 },
+  "peep-70": { price: 100 },
+  "peep-71": { price: 100 },
+  "peep-72": { price: 100 },
+  "peep-73": { price: 100 },
+  "peep-74": { price: 100 },
+  "peep-75": { price: 100 },
+  "peep-76": { price: 150 },
+  "peep-77": { price: 150 },
+  "peep-78": { price: 150 },
+  "peep-79": { price: 150 },
+  "peep-80": { price: 150 },
+  "peep-81": { price: 150 },
+  "peep-82": { price: 150 },
+  "peep-83": { price: 150 },
+  "peep-84": { price: 150 },
+  "peep-85": { price: 150 },
+  "peep-86": { price: 200 },
+  "peep-87": { price: 200 },
+  "peep-88": { price: 200 },
+  "peep-89": { price: 200 },
+  "peep-90": { price: 200 },
+  "peep-91": { price: 200 },
+  "peep-92": { price: 200 },
+  "peep-93": { price: 200 },
+  "peep-94": { price: 300 },
+  "peep-95": { price: 300 },
+  "peep-96": { price: 300 },
+  "peep-97": { price: 300 },
+  "peep-98": { price: 300 },
+  "peep-99": { price: 300 },
 };
 
 // The pricier the part, the louder the effect: the avatar's tier is that of
