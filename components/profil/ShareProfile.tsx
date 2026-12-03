@@ -1,7 +1,8 @@
 "use client";
 
-import { AtSign, Briefcase, Camera, Copy, Download, Gamepad2, Image as ImageIcon, Mail, MessageCircle, MessageSquare, MessagesSquare, Music2, Send, Share2, ThumbsUp, X } from "lucide-react";
+import { Copy, Download, Image as ImageIcon, Mail, Share2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import BrandIcon, { type Brand } from "@/components/brand/BrandIcon";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
 import { frameOf, frameSvg } from "@/lib/avatar-frames";
 import { EFFECTS, splitFx } from "@/lib/avatar-fx";
@@ -12,6 +13,8 @@ import Avatar from "./Avatar";
 
 // Two buttons on one line on a phone, stacked under the card from sm up.
 const compact = "max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs max-sm:whitespace-nowrap max-[359px]:[&_svg]:hidden";
+
+const Mark = ({ label }: { label: string }) => (label === "Email" ? <Mail aria-hidden className="size-5" /> : <BrandIcon name={label as Brand} />);
 
 type Lesson = { chapter: string; topic: string; done: number; total: number };
 // lesson turns the profile card into a "chapter finished" card.
@@ -284,22 +287,22 @@ export default function ShareProfile(props: Props) {
   const t = encodeURIComponent(say);
   const both = encodeURIComponent(`${say}: ${url}`);
   const targets = [
-    { label: "WhatsApp", Icon: MessageCircle, href: `https://wa.me/?text=${both}` },
-    { label: "Telegram", Icon: Send, href: `https://t.me/share/url?url=${u}&text=${t}` },
-    { label: "Facebook", Icon: ThumbsUp, href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
-    { label: "X", Icon: X, href: `https://twitter.com/intent/tweet?text=${t}&url=${u}` },
-    { label: "Threads", Icon: AtSign, href: `https://www.threads.net/intent/post?text=${both}` },
-    { label: "LinkedIn", Icon: Briefcase, href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}` },
-    { label: "Line", Icon: MessageSquare, href: `https://social-plugins.line.me/lineit/share?url=${u}` },
-    { label: "Reddit", Icon: MessagesSquare, href: `https://www.reddit.com/submit?url=${u}&title=${t}` },
-    { label: "Email", Icon: Mail, href: `mailto:?subject=${t}&body=${both}` },
+    { label: "WhatsApp", href: `https://wa.me/?text=${both}` },
+    { label: "Telegram", href: `https://t.me/share/url?url=${u}&text=${t}` },
+    { label: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
+    { label: "X", href: `https://twitter.com/intent/tweet?text=${t}&url=${u}` },
+    { label: "Threads", href: `https://www.threads.net/intent/post?text=${both}` },
+    { label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}` },
+    { label: "Line", href: `https://social-plugins.line.me/lineit/share?url=${u}` },
+    { label: "Reddit", href: `https://www.reddit.com/submit?url=${u}&title=${t}` },
+    { label: "Email", href: `mailto:?subject=${t}&body=${both}` },
   ];
   // No web share link on these: the image is copied or saved on the same
   // click that opens them.
   const uploads = [
-    { label: "Discord", Icon: Gamepad2, href: "https://discord.com/channels/@me", copy: true },
-    { label: "Instagram", Icon: Camera, href: "https://www.instagram.com/", copy: false },
-    { label: "TikTok", Icon: Music2, href: "https://www.tiktok.com/upload", copy: false },
+    { label: "Discord", href: "https://discord.com/channels/@me", copy: true },
+    { label: "Instagram", href: "https://www.instagram.com/", copy: false },
+    { label: "TikTok", href: "https://www.tiktok.com/upload", copy: false },
   ];
   const tile = "grid min-h-16 cursor-pointer place-items-center content-center gap-1 rounded-xl bg-zinc-800 p-2 text-xs font-semibold hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-accent";
   const tryOn = (part?: string) => window.dispatchEvent(new CustomEvent(OPEN_AVATAR, { detail: part }));
@@ -351,11 +354,11 @@ export default function ShareProfile(props: Props) {
           {preview && <img src={preview} alt="" className="mx-auto h-44 rounded-xl border-2 border-noir" />}
           <button type="button" disabled={busy} onClick={copyImage} className={`${primaryButton} justify-center`}><ImageIcon aria-hidden className="size-4" />Salin gambar</button>
           <div className="grid grid-cols-4 gap-2">
-            {targets.map(({ label, Icon, href }) => (
-              <a key={label} href={href} target="_blank" rel="noopener noreferrer" className={tile}><Icon aria-hidden className="size-5" />{label}</a>
+            {targets.map(({ label, href }) => (
+              <a key={label} href={href} target="_blank" rel="noopener noreferrer" className={tile}><Mark label={label} />{label}</a>
             ))}
-            {uploads.map(({ label, Icon, href, copy }) => (
-              <a key={label} href={href} target="_blank" rel="noopener noreferrer" onClick={() => void (copy ? copyImage() : download())} className={tile}><Icon aria-hidden className="size-5" />{label}</a>
+            {uploads.map(({ label, href, copy }) => (
+              <a key={label} href={href} target="_blank" rel="noopener noreferrer" onClick={() => void (copy ? copyImage() : download())} className={tile}><Mark label={label} />{label}</a>
             ))}
           </div>
           <p className="text-sm text-zinc-400">Discord: gambar disalin, tinggal tempel. Instagram dan TikTok: gambar diunduh, tinggal unggah.{!props.url && " Isi alamat profil publik supaya tautannya mengarah ke profilmu."}</p>

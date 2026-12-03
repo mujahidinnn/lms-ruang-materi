@@ -2,6 +2,7 @@ import { redirect, refresh } from "@/lib/request";
 import { z } from "zod";
 import { getCurrentUser, requireUser } from "@/lib/dal";
 import { AVATAR_RE, PART_RE } from "@/lib/avatar";
+import { handleIdeas, slugHandle } from "@/lib/handle";
 import { safeNext } from "@/lib/safe-next";
 import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
@@ -30,8 +31,12 @@ export async function simpanProfil(_: State, form: FormData): Promise<State> {
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Isian tidak valid." };
   // Sharing needs consent on file (adult, or parent/guardian); the database functions check too.
   const adult = usia(form) !== null;
+  const share = form.get("publik") === "on";
+  const handle = share ? parsed.data.public_handle || slugHandle(parsed.data.display_name) : "";
+  if (share && (!adult || !handle)) return { error: "Profil publik butuh nama tampilan dan persetujuan usia." };
 
-  const { error } = await (await createClient())
+  const db = await createClient();
+  const { error } = await db
     .from("profiles")
     .update({
       display_name: parsed.data.display_name || null,
@@ -39,12 +44,17 @@ export async function simpanProfil(_: State, form: FormData): Promise<State> {
       announce_email: form.get("announce_email") === "on",
       weekly_goal: parsed.data.weekly_goal === "" ? null : parsed.data.weekly_goal,
       leaderboard_opt_in: adult && form.get("leaderboard_opt_in") === "on",
-      public_handle: adult && parsed.data.display_name && parsed.data.public_handle ? parsed.data.public_handle : null,
+      public_handle: handle || null,
       age_group: usia(form),
       guardian_consent: usia(form) !== null,
     })
     .eq("user_id", user.id);
-  if (error) return { error: error.code === "23505" ? "Alamat profil itu sudah dipakai orang lain." : "Gagal menyimpan. Periksa zona waktunya." };
+  if (error?.code === "23505") {
+    const { data } = await db.rpc("free_handles", { p_handles: handleIdeas(handle) });
+    const ideas = ((data ?? []) as string[]).slice(0, 3);
+    return { error: `Alamat /u/${handle} sudah dipakai orang lain.${ideas.length ? ` Coba: ${ideas.join(", ")}.` : ""} Perubahan belum disimpan.` };
+  }
+  if (error) return { error: "Gagal menyimpan. Periksa zona waktunya." };
   return { ok: "Tersimpan." };
 }
 
