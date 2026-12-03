@@ -322,7 +322,7 @@ export default function ShareProfile(props: Props) {
         {!props.lesson && <div className="mt-2 grid gap-3 rounded-2xl bg-noir p-4 text-on-noir">
           <p className="font-bold">Bikin kartumu lebih mencolok</p>
           <p className="text-sm text-on-noir/70">Ketuk untuk mencoba. Poinmu {props.balance}, tambah lagi dengan menyelesaikan bab.</p>
-          <ul className="grid grid-cols-4 justify-items-center gap-x-2 gap-y-4">
+          <ul className="grid grid-cols-4 justify-items-center gap-x-2 gap-y-4 max-[379px]:grid-cols-3">
             {TEASERS.map((part) => {
               const value = part.startsWith("e-") ? `peep-0~${part}` : part;
               return (
