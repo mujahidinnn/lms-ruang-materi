@@ -1,5 +1,5 @@
 import { EFFECTS, splitFx } from "./avatar-fx";
-import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
+import { parseRakit, SLOTS, toRakit, BACKGROUNDS, BG_AT } from "./avatar-parts";
 
 // A learner's avatar is a short text: "bg-face-accessory" (drawn by
 // components/profil/Avatar), "peep-N" (a character in public/peeps, made by
@@ -8,9 +8,9 @@ import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
 export const PEEPS = 100;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9])|r(-(0|[1-9][0-9]?)){6})(~e-(1[0-7]|[0-9]))?$/;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9])|r(-(0|[1-9][0-9]?)){6,7})(~e-(1[0-7]|[0-9]))?$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9])|[hfgbc]-(0|[1-9][0-9]?)|e-(1[0-7]|[0-9]))$/;
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9])|[hfgbcd]-(0|[1-9][0-9]?)|e-(1[0-7]|[0-9]))$/;
 // The image of a character or a built avatar, null for anything else.
 export const peepSrc = (v?: string | null) => {
   if (v && /^peep-([0-9]|[1-9][0-9])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
@@ -19,7 +19,7 @@ export const peepSrc = (v?: string | null) => {
 // The priced part ids a value is made of.
 export const partsOf = (v: string) => {
   const built = parseRakit(v);
-  if (built) return SLOTS.map((s, i) => `${s.key}-${built[i]}`);
+  if (built) return SLOTS.map((s) => `${s.key}-${built[s.at]}`);
   return v.startsWith("peep-") ? [v] : v.split("-").map((i, row) => `${row}-${i}`);
 };
 
@@ -166,6 +166,8 @@ export const parseAvatar = (v?: string | null): Combo => (v && /^[0-5]-[0-5]-[0-
 // A random built avatar out of the free and owned parts.
 export const randomRakit = (owned: string[], rnd = Math.random) => {
   const any = <T,>(list: T[]) => list[Math.floor(rnd() * list.length)];
-  const slots = SLOTS.map((s) => any(s.names.map((_, i) => i).filter((i) => isOpen(`${s.key}-${i}`, owned))));
-  return toRakit([...slots, Math.floor(rnd() * BACKGROUNDS.length)]);
+  const n: number[] = [];
+  for (const s of SLOTS) n[s.at] = any(s.names.map((_, i) => i).filter((i) => isOpen(`${s.key}-${i}`, owned)));
+  n[BG_AT] = Math.floor(rnd() * BACKGROUNDS.length);
+  return toRakit(n);
 };

@@ -2,10 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EFFECTS, shownAvatar, splitFx } from "./avatar-fx";
 import { parseRakit, SLOTS } from "./avatar-parts";
+import { EXTRAS, HATS } from "./rakit-extras";
 import { AVATAR_RE, blocker, googlePhoto, legendOf, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
-const prices = readFileSync("supabase/migrations/20261203100000_avatar_frames.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261203110000_avatar_hats.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
@@ -29,13 +30,22 @@ describe("avatar", () => {
     for (const rnd of [0, 0.5, 0.999]) {
       const v = randomRakit([], () => rnd);
       expect(AVATAR_RE.test(v)).toBe(true);
-      parseRakit(v)!.slice(0, 5).forEach((i, slot) => expect(PRICES[`${SLOTS[slot].key}-${i}`]).toBeUndefined());
+      const n = parseRakit(v)!;
+      for (const s of SLOTS) expect(PRICES[`${s.key}-${n[s.at]}`]).toBeUndefined();
     }
   });
   it("reads a built avatar and prices it by its parts", () => {
     expect(peepSrc("r-0-0-0-0-0-0")).toBe("/peeps/r/r-0-0-0-0-0-0.svg");
     for (const v of ["r-40-0-0-0-0-0", "r-0-0-0-0-0-12", "r-00-0-0-0-0-0", "r-0-0-0-0-0"]) expect(peepSrc(v)).toBeNull();
     expect([tierOf("r-0-0-0-0-0-0"), tierOf("r-36-0-0-0-0-0"), tierOf("r-0-0-9-0-0-0")]).toEqual([0, 2, 1]);
+  });
+  it("draws every builder part, hats and add-ons included", () => {
+    for (const s of SLOTS) for (const name of s.names) {
+      const [base, extra] = name.split("+");
+      if (extra) expect(EXTRAS[extra]).toBeTruthy();
+      if (!s.prop && base !== "None") expect(HATS[base]).toBeTruthy();
+    }
+    expect([parseRakit("r-0-0-0-0-0-0-23")?.[6], parseRakit("r-0-0-0-0-0-0-24"), tierOf("r-0-0-0-0-0-0-23")]).toEqual([23, null, 3]);
   });
   it("wears an effect on any avatar", () => {
     expect(splitFx("peep-3~e-11")).toEqual(["peep-3", 11]);
@@ -54,8 +64,8 @@ describe("avatar", () => {
   });
   it("matches the prices and points in the database", () => {
     const rows = [...prices.matchAll(/\('(\d-\d|peep-\d+)', (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3])]);
-    expect(rows).toEqual(Object.entries(PRICES).filter(([k]) => !/^[hfgbce]-/.test(k)).map(([k, p]) => [k, p.price, p.badge ?? 0]));
-    const ranges = [...prices.matchAll(/\('([hfgbce])', (\d+), (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3]), Number(m[4])]);
+    expect(rows).toEqual(Object.entries(PRICES).filter(([k]) => !/^[hfgbcde]-/.test(k)).map(([k, p]) => [k, p.price, p.badge ?? 0]));
+    const ranges = [...prices.matchAll(/\('([hfgbcde])', (\d+), (\d+), (\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3]), Number(m[4])]);
     expect(ranges).toEqual([...SLOTS.flatMap((s) => s.ranges.map((r) => [s.key, ...r])), ...EFFECTS.map((e, i) => ["e", i, i, e.price])]);
     for (const [table, n] of [["chapter_progress", POINTS.bab], ["exam_attempts", POINTS.ujian], ["badges", POINTS.badge]]) expect(points).toMatch(new RegExp(`${n} \\* \\(select count\\([^)]*\\) from public\\.${table}`));
   });

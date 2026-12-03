@@ -7,7 +7,7 @@ import { primaryButton, secondaryButton } from "@/components/ui/styles";
 import { blocker, legendOf, LEGENDS, isOpen, OPEN_AVATAR, PEEPS, POINTS, PRICES, randomRakit, TIER_NAMES, tierOfPrice } from "@/lib/avatar";
 import { rpc } from "@/lib/rpc";
 import { EFFECTS, shownAvatar, splitFx, withFx } from "@/lib/avatar-fx";
-import { BACKGROUNDS, parseRakit, SLOTS, toRakit } from "@/lib/avatar-parts";
+import { BACKGROUNDS, BG_AT, parseRakit, SLOTS, toRakit } from "@/lib/avatar-parts";
 import Avatar from "./Avatar";
 
 // Cheapest first, so the free characters lead.
@@ -26,7 +26,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
   const [fx, setFx] = useState(savedFx);
   const [touched, setTouched] = useState(false);
   // The builder keeps its own parts while the learner looks at characters.
-  const [built, setBuilt] = useState(parseRakit(savedBase) ?? [0, 0, 0, 0, 0, 0]);
+  const [built, setBuilt] = useState(parseRakit(savedBase) ?? [0, 0, 0, 0, 0, 0, 0]);
   // Kept here after a purchase, so the dialog stays open.
   const [wallet, setWallet] = useState({ balance: start.balance, owned: start.owned });
   const [trying, setTrying] = useState<string | null>(null); // a locked part
@@ -39,7 +39,8 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
   const shown = shownAvatar(saved, photo);
   const withPart = (part: string) => {
     const [key, i] = part.split("-");
-    return built.map((v, s) => (SLOTS[s]?.key === key || (key === "w" && s === SLOTS.length) ? Number(i) : v));
+    const at = key === "w" ? BG_AT : SLOTS.find((s) => s.key === key)?.at;
+    return built.map((v, s) => (s === at ? Number(i) : v));
   };
   const asValue = (part: string) => (part.startsWith("peep-") ? part : toRakit(withPart(part)));
   const tryingFx = trying?.startsWith("e-") ? Number(trying.slice(2)) : null;
@@ -159,9 +160,9 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
               </div>
               <div className={grid}>
                 {slot === SLOTS.length
-                  ? BACKGROUNDS.map((color, i) => option(`w-${i}`, built[slot] === i, <span className="size-8 rounded-full border-2 border-noir" style={{ background: color }} />))
+                  ? BACKGROUNDS.map((color, i) => option(`w-${i}`, built[BG_AT] === i, <span className="size-8 rounded-full border-2 border-noir" style={{ background: color }} />))
                   : // Tiles change one part of a fixed base, so each picture is drawn once and cached.
-                    SLOTS[slot].names.map((_, i) => option(`${SLOTS[slot].key}-${i}`, built[slot] === i, <Avatar value={toRakit([0, 0, 0, 0, 0, 0].map((v, s) => (s === slot ? i : v)))} fx={false} className="size-full" />))}
+                    SLOTS[slot].names.map((_, i) => option(`${SLOTS[slot].key}-${i}`, built[SLOTS[slot].at] === i, <Avatar value={toRakit([0, 0, 0, 0, 0, 0, 0].map((v, s) => (s === SLOTS[slot].at ? i : v)))} fx={false} className="size-full" />))}
               </div>
             </div>
           )}
