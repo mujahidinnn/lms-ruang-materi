@@ -6,7 +6,7 @@ import { EXTRAS, HATS } from "./rakit-extras";
 import { AVATAR_RE, blocker, googlePhoto, legendOf, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
-const prices = readFileSync("supabase/migrations/20261203110000_avatar_hats.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261203120000_avatar_everyone.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
@@ -18,7 +18,7 @@ describe("avatar", () => {
       expect(AVATAR_RE.test(`peep-${i}`)).toBe(true);
       expect(existsSync(`public${peepSrc(`peep-${i}`)}`)).toBe(true);
     }
-    for (const v of ["peep-100", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
+    for (const v of ["peep-200", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
   });
   it("gives pricier avatars a louder effect", () => {
     expect(["0-0-0", "0-5-0", "0-0-4", "0-0-5", "peep-0", "peep-6", "peep-11", "google", null].map(tierOf)).toEqual([0, 1, 2, 3, 0, 1, 3, 0, 0]);
@@ -36,7 +36,7 @@ describe("avatar", () => {
   });
   it("reads a built avatar and prices it by its parts", () => {
     expect(peepSrc("r-0-0-0-0-0-0")).toBe("/peeps/r/r-0-0-0-0-0-0.svg");
-    for (const v of ["r-40-0-0-0-0-0", "r-0-0-0-0-0-12", "r-00-0-0-0-0-0", "r-0-0-0-0-0"]) expect(peepSrc(v)).toBeNull();
+    for (const v of ["r-51-0-0-0-0-0", "r-0-0-0-0-0-12", "r-00-0-0-0-0-0", "r-0-0-0-0-0"]) expect(peepSrc(v)).toBeNull();
     expect([tierOf("r-0-0-0-0-0-0"), tierOf("r-36-0-0-0-0-0"), tierOf("r-0-0-9-0-0-0")]).toEqual([0, 2, 1]);
   });
   it("draws every builder part, hats and add-ons included", () => {

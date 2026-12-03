@@ -6,14 +6,14 @@
 export const SLOTS = [
   {
     key: "h", at: 0, label: "Rambut", prop: "hair",
-    names: ["ShortCurly", "ShortVolumed", "Short", "ShortMessy", "Hijab", "MediumBangs", "LongBangs", "ShortWavy", "MediumStraight", "Bun", "FlatTop", "Long", "Pomp", "ShortScratch", "Medium", "LongCurly", "Buns", "MediumShort", "ShavedSides", "ShavedWavy", "MediumLong", "BunCurly", "Turban", "ShavedRight", "Afro", "Twists", "CornRows", "Beanie", "BantuKnots", "FlatTopLong", "TwistsVolumed", "BangsFilled", "Mohawk", "HatHip", "LongAfro", "BunFancy", "MohawkDino", "CornRowsFilled", "MediumShade", "GrayMedium"],
+    names: ["ShortCurly", "ShortVolumed", "Short", "ShortMessy", "Hijab", "MediumBangs", "LongBangs", "ShortWavy", "MediumStraight", "Bun", "FlatTop", "Long", "Pomp", "ShortScratch", "Medium", "LongCurly", "Buns", "MediumShort", "ShavedSides", "ShavedWavy", "MediumLong", "BunCurly", "Turban", "ShavedRight", "Afro", "Twists", "CornRows", "Beanie", "BantuKnots", "FlatTopLong", "TwistsVolumed", "BangsFilled", "Mohawk", "HatHip", "LongAfro", "BunFancy", "MohawkDino", "CornRowsFilled", "MediumShade", "GrayMedium", "Bald", "BaldSides", "BaldTop", "Bangs", "MediumBangsFilled", "GrayBun", "GrayShort", "DocBouffant", "DocSurgery", "DocShield", "Bear"],
     // [first, last, price]; positions outside every range are free.
-    ranges: [[12, 23, 40], [24, 31, 80], [32, 35, 120], [36, 39, 150]],
+    ranges: [[12, 23, 40], [24, 31, 80], [32, 35, 120], [36, 39, 150], [47, 48, 80], [49, 49, 120], [50, 50, 200]],
   },
   {
     key: "f", at: 1, label: "Wajah", prop: "face",
-    names: ["Smile", "Calm", "Cute", "Driven", "SmileBig", "Serious", "Solemn", "Blank", "Cheeky", "SmileLol", "Suspicious", "Explaining", "EyesClosed", "SmileTeeth", "Awe", "LoveGrin", "EatingHappy", "Tired"],
-    ranges: [[8, 13, 30], [14, 17, 80]],
+    names: ["Smile", "Calm", "Cute", "Driven", "SmileBig", "Serious", "Solemn", "Blank", "Cheeky", "SmileLol", "Suspicious", "Explaining", "EyesClosed", "SmileTeeth", "Awe", "LoveGrin", "EatingHappy", "Tired", "Concerned", "OldAged", "CalmNM", "SmileNM", "CheersNM", "Contempt", "ConcernedFear", "Fear", "Angry", "VeryAngry", "Hectic", "LoveGrinTeeth", "Rage", "Cyclops", "Monster"],
+    ranges: [[8, 13, 30], [14, 17, 80], [23, 25, 40], [26, 29, 80], [30, 30, 150], [31, 31, 200], [32, 32, 300]],
   },
   {
     key: "g", at: 2, label: "Kacamata", prop: "accessory",

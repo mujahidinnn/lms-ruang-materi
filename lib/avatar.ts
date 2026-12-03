@@ -7,13 +7,13 @@ import { parseRakit, SLOTS, toRakit, BACKGROUNDS, BG_AT } from "./avatar-parts";
 // Window event that opens the avatar picker; detail: a part to try on.
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
-export const PEEPS = 100;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9])|r(-(0|[1-9][0-9]?)){6,7})(~e-(1[0-7]|[0-9]))?$/;
+export const PEEPS = 200;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9]|1[0-9][0-9])|r(-(0|[1-9][0-9]?)){6,7})(~e-(1[0-7]|[0-9]))?$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9])|[hfgbcd]-(0|[1-9][0-9]?)|e-(1[0-7]|[0-9]))$/;
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9]|1[0-9][0-9])|[hfgbcd]-(0|[1-9][0-9]?)|e-(1[0-7]|[0-9]))$/;
 // The image of a character or a built avatar, null for anything else.
 export const peepSrc = (v?: string | null) => {
-  if (v && /^peep-([0-9]|[1-9][0-9])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
+  if (v && /^peep-([0-9]|[1-9][0-9]|1[0-9][0-9])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
   return parseRakit(v) ? `/peeps/r/${v}.svg` : null;
 };
 // The priced part ids a value is made of.
@@ -147,6 +147,9 @@ export const tierOf = (v?: string | null) => {
 };
 
 for (const s of SLOTS) for (const [first, last, price] of s.ranges) for (let i = first; i <= last; i++) PRICES[`${s.key}-${i}`] = { price };
+
+// Characters 100 onward: [first, last, price]; 100 to 139 are free.
+for (const [first, last, price] of [[140, 154, 40], [155, 169, 80], [170, 179, 150], [180, 189, 200], [190, 199, 300]]) for (let i = first; i <= last; i++) PRICES[`peep-${i}`] = { price };
 
 EFFECTS.forEach((e, i) => (PRICES[`e-${i}`] = { price: e.price }));
 

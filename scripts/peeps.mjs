@@ -116,6 +116,31 @@ const CREW = [
   [MATCHA, { body: "BlazerBlackTee", face: "Monster", hair: "Turban", facialHair: "FullMajestic" }],
 ];
 
+// 100 onward: 40 everyday people (free), 30 dressed up, 30 monsters. Picked by
+// formula, so keep these lists as they are: the file number is stored.
+const pick = (list, n) => list[n % list.length];
+const COLORS = [MATCHA, PEACH, BUTTER, SKY, ROSE];
+const MEN = ["Short", "ShortCurly", "ShortMessy", "ShortVolumed", "ShortWavy", "ShortScratch", "Pomp", "FlatTop", "FlatTopLong", "ShavedSides", "ShavedRight", "ShavedWavy", "Bald", "BaldSides", "BaldTop", "Twists", "TwistsVolumed", "CornRows", "Afro", "Mohawk", "GrayShort"];
+const WOMEN = ["Long", "LongBangs", "LongCurly", "LongAfro", "Medium", "MediumBangs", "MediumBangsFilled", "MediumLong", "MediumShort", "MediumStraight", "MediumShade", "Bangs", "BangsFilled", "Bun", "BunCurly", "BunFancy", "Buns", "BantuKnots", "Hijab", "CornRowsFilled", "GrayBun", "GrayMedium"];
+const HATS = ["Beanie", "HatHip", "Turban", "BunFancy", "DocBouffant", "DocSurgery", "DocShield", "Bear", "MohawkDino", "Hijab"];
+const CALM = ["Smile", "Calm", "Cute", "Driven", "SmileBig", "Serious", "Solemn", "Cheeky", "SmileLol", "SmileTeeth", "EyesClosed", "Awe", "CalmNM", "SmileNM", "CheersNM", "Explaining", "EatingHappy", "OldAged", "Concerned", "Blank"];
+const WILD = ["LoveGrin", "LoveGrinTeeth", "Rage", "VeryAngry", "Angry", "Hectic", "Fear", "ConcernedFear", "Contempt", "Suspicious", "Tired"];
+const TOPS = ["Hoodie", "Turtleneck", "Sweater", "ButtonShirt", "PoloSweater", "BlazerBlackTee", "Shirt", "SweaterDots", "Geek", "ArmsCrossed", "StripedShirt", "PocketShirt", "SportyShirt", "DotJacket", "Dress", "ShirtCoat", "Gaming", "Device", "Coffee", "FurJacket", "ShirtFilled", "Whatever", "Paper", "Explaining", "PointingUp", "Selena", "Thunder", "Killer"];
+const SPECS = ["GlassRound", "GlassRoundThick", "GlassAviator", "GlassClubmaster", "GlassButterfly", "SunglassClubmaster", "SunglassWayfarer", "Eyepatch", "GlassButterflyOutline"];
+const BEARDS = ["Chin", "MoustacheThin", "Goatee", "GoateeCircle", "Full", "FullMedium", "Painters", "Dali", "Imperial", "Yosemite", "Handlebars", "MajesticHandlebars", "FullMajestic", "GrayFull", "PaintersFilled", "Swashbuckler"];
+for (let n = 0; n < 40; n++) {
+  const man = n % 2 === 0, k = n >> 1;
+  CREW.push([pick(COLORS, n + (n >> 2)), { hair: pick(man ? MEN : WOMEN, k), face: pick(CALM, n * 3 + 1), body: pick(TOPS, n * 5 + 2), ...(n % 7 === 3 && { accessory: pick(SPECS, k) }) }]);
+}
+for (let n = 0; n < 30; n++) {
+  const man = n % 2 === 0, k = n >> 1;
+  CREW.push([pick(COLORS, n + 2), { hair: n % 3 === 0 ? pick(HATS, n / 3) : pick(man ? MEN : WOMEN, k + 7), face: pick(n % 2 ? CALM : WILD, n), body: pick(TOPS, n * 9 + 5), accessory: pick(SPECS, n), ...(man && { facialHair: pick(BEARDS, k) }) }]);
+}
+for (let n = 0; n < 30; n++) {
+  const hair = pick([...HATS, ...MEN, ...WOMEN], n * 7 + 3);
+  CREW.push([pick(COLORS, n + (n >> 1)), { hair, face: pick(["Monster", "Cyclops", "Monster", "Cyclops", "Rage"], n), body: pick(TOPS, n * 3 + 11), ...(n % 6 === 5 && { facialHair: pick(BEARDS, n) }) }]);
+}
+
 mkdirSync("public/peeps", { recursive: true });
 CREW.forEach(([bg, parts], i) => {
   const peep = renderToStaticMarkup(h(Peep, { ...parts, strokeColor: INK, backgroundColor: "#ffffff" }))
