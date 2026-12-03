@@ -6,7 +6,7 @@ import { EXTRAS, HATS } from "./rakit-extras";
 import { AVATAR_RE, blocker, googlePhoto, legendOf, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
-const prices = readFileSync("supabase/migrations/20261203120000_avatar_everyone.sql", "utf8");
+const prices = readFileSync("supabase/migrations/20261203140000_avatar_prices.sql", "utf8");
 
 describe("avatar", () => {
   it("parses a combo and falls back on anything else", () => {
@@ -18,7 +18,7 @@ describe("avatar", () => {
       expect(AVATAR_RE.test(`peep-${i}`)).toBe(true);
       expect(existsSync(`public${peepSrc(`peep-${i}`)}`)).toBe(true);
     }
-    for (const v of ["peep-200", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
+    for (const v of ["peep-208", "peep-01", "peep-../x"]) expect([AVATAR_RE.test(v), peepSrc(v)]).toEqual([false, null]);
   });
   it("gives pricier avatars a louder effect", () => {
     expect(["0-0-0", "0-5-0", "0-0-4", "0-0-5", "peep-0", "peep-6", "peep-11", "google", null].map(tierOf)).toEqual([0, 1, 2, 3, 0, 1, 3, 0, 0]);
@@ -45,7 +45,7 @@ describe("avatar", () => {
       if (extra) expect(EXTRAS[extra]).toBeTruthy();
       if (!s.prop && base !== "None") expect(HATS[base]).toBeTruthy();
     }
-    expect([parseRakit("r-0-0-0-0-0-0-23")?.[6], parseRakit("r-0-0-0-0-0-0-24"), tierOf("r-0-0-0-0-0-0-23")]).toEqual([23, null, 3]);
+    expect([parseRakit("r-0-0-0-0-0-0-23")?.[6], parseRakit("r-0-0-0-0-0-0-32"), tierOf("r-0-0-0-0-0-0-23")]).toEqual([23, null, 3]);
   });
   it("wears an effect on any avatar", () => {
     expect(splitFx("peep-3~e-11")).toEqual(["peep-3", 11]);

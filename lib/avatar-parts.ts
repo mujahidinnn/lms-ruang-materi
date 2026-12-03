@@ -32,8 +32,8 @@ export const SLOTS = [
   },
   {
     key: "d", at: 6, label: "Hiasan", prop: "",
-    names: ["None", "Topi", "Pita", "Bunga", "Bandana", "Kupluk", "Tunas", "JepitBintang", "TopiPesta", "Headphone", "TopiKoki", "HelmProyek", "TopiJerami", "TopiSanta", "TopiWisuda", "TelingaKucing", "TelingaKelinci", "TopiKoboi", "Tanduk", "Tiara", "Halo", "TopiPenyihir", "TopiBajakLaut", "MahkotaRaja"],
-    ranges: [[6, 8, 40], [9, 11, 60], [12, 15, 80], [16, 18, 100], [19, 21, 150], [22, 22, 200], [23, 23, 300]],
+    names: ["None", "Topi", "Pita", "Bunga", "Bandana", "Kupluk", "Tunas", "JepitBintang", "TopiPesta", "Headphone", "TopiKoki", "HelmProyek", "TopiJerami", "TopiSanta", "TopiWisuda", "TelingaKucing", "TelingaKelinci", "TopiKoboi", "Tanduk", "Tiara", "Halo", "TopiPenyihir", "TopiBajakLaut", "MahkotaRaja", "KepalaKucing", "KepalaAnjing", "KepalaBeruang", "KepalaKelinci", "KepalaPanda", "KepalaRubah", "KepalaKatak", "KepalaSinga"],
+    ranges: [[6, 8, 40], [9, 11, 60], [12, 15, 80], [16, 18, 100], [19, 21, 150], [22, 22, 200], [23, 23, 300], [24, 27, 40], [28, 31, 80]],
   },
 ] as const;
 

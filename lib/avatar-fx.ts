@@ -11,9 +11,9 @@ export const EFFECTS = [
   { name: "Konfeti", glyph: "🎉", motion: "burst", ring: "#ffd166", price: 150 },
   { name: "Petir", glyph: "⚡", motion: "flash", ring: "#7cc4ff", price: 200 },
   { name: "Permata", glyph: "💎", motion: "glint", ring: "#8ee6e0", price: 200 },
-  { name: "Api", glyph: "🔥", motion: "fire", ring: "#ff7a3d", price: 300 },
-  { name: "Galaksi", glyph: "🪐", motion: "orbit", ring: "#7b5cff", price: 300 },
-  // Shaped frames (lib/avatar-frames.ts): no glyph.
+  { name: "Api", glyph: "", motion: "fire", ring: "#ff7a3d", price: 300 },
+  { name: "Galaksi", glyph: "", motion: "orbit", ring: "#7b5cff", price: 300 },
+  // Shaped frames (lib/avatar-frames.ts, as are Api and Galaksi): no glyph.
   { name: "Pelampung", glyph: "", motion: "pelampung", ring: "#bfe3ff", price: 120 },
   { name: "Roda", glyph: "", motion: "roda", ring: "#9a9c92", price: 150 },
   { name: "Jaring", glyph: "", motion: "jaring", ring: "#5b6070", price: 200 },
@@ -29,9 +29,8 @@ export const splitFx = (v?: string | null): [base: string, fx: number | null] =>
 };
 export const withFx = (base: string, fx: number | null) => (fx === null ? base : `${base}~e-${fx}`);
 
-// Where each particle sits on the rim (0deg is the top). Fire burns from the
-// bottom up both sides; the others are spread evenly.
-export const particleAngles = (motion: string) => (motion === "fire" ? [180, 143, -143, 108, -108, 74, -74] : [0, 72, 144, 216, 288]);
+// Where the particles sit on the rim (0deg is the top).
+export const particleAngles = [0, 72, 144, 216, 288];
 
 // What to draw: "google" (or nothing chosen, on the learner's own screens)
 // becomes the Google photo, keeping the effect.

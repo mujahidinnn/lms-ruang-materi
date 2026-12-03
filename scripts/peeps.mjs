@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import pkg from "react-peeps";
+import { HATS as DRAWN } from "../lib/rakit-extras.ts";
 
 const Peep = pkg.default ?? pkg;
 const INK = "#0f100d";
@@ -140,15 +141,19 @@ for (let n = 0; n < 30; n++) {
   const hair = pick([...HATS, ...MEN, ...WOMEN], n * 7 + 3);
   CREW.push([pick(COLORS, n + (n >> 1)), { hair, face: pick(["Monster", "Cyclops", "Monster", "Cyclops", "Rage"], n), body: pick(TOPS, n * 3 + 11), ...(n % 6 === 5 && { facialHair: pick(BEARDS, n) }) }]);
 }
+// 200 onward: animal heads on a body (the head is drawn over the person's).
+["KepalaKucing", "KepalaAnjing", "KepalaBeruang", "KepalaKelinci", "KepalaPanda", "KepalaRubah", "KepalaKatak", "KepalaSinga"].forEach((animal, n) =>
+  CREW.push([pick(COLORS, n + 3), { hair: "Bald", face: "Blank", body: pick(["Hoodie", "StripedShirt", "BlazerBlackTee", "Sweater", "SweaterDots", "ButtonShirt", "Turtleneck", "PoloSweater"], n) }, DRAWN[animal]]),
+);
 
 mkdirSync("public/peeps", { recursive: true });
-CREW.forEach(([bg, parts], i) => {
+CREW.forEach(([bg, parts, over = ""], i) => {
   const peep = renderToStaticMarkup(h(Peep, { ...parts, strokeColor: INK, backgroundColor: "#ffffff" }))
     .replace(/<svg[^>]*>/, "")
     .replace(/<\/svg>$/, "");
   writeFileSync(
     `public/peeps/${i}.svg`,
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 900" width="320" height="320"><clipPath id="c"><circle cx="450" cy="450" r="450"/></clipPath><g clip-path="url(#c)"><rect width="900" height="900" fill="${bg}"/><g transform="translate(25 65)">${peep}</g></g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 900" width="320" height="320"><clipPath id="c"><circle cx="450" cy="450" r="450"/></clipPath><g clip-path="url(#c)"><rect width="900" height="900" fill="${bg}"/><g transform="translate(25 65)">${peep}</g>${over}</g></svg>`,
   );
 });
 writeFileSync("public/peeps/LICENSE.txt", "Open Peeps oleh Pablo Stanley (https://www.openpeeps.com), lisensi CC0 1.0, lewat paket react-peeps (MIT).\n");

@@ -10,7 +10,25 @@ const head = (draw: string) => `<g transform="rotate(5 485 220)">${draw}</g>`;
 const star = (x: number, y: number, r: number, fill: string) => p("M" + Array.from({ length: 10 }, (_, i) => { const a = (i * Math.PI) / 5, q = i % 2 ? r * 0.45 : r; return `${(x + q * Math.sin(a)).toFixed(0)} ${(y - q * Math.cos(a)).toFixed(0)}`; }).join("L") + "Z", fill);
 const bow = (x: number, y: number, s: number, fill: string) => `<g transform="translate(${x} ${y}) scale(${s})">${p("M0 0C-30-55-105-70-100-15S-45 50 0 0ZM0 0C30-55 105-70 100-15S45 50 0 0Z", fill)}${p("M-10 10L-45 80L-5 62L10 85L20 12", fill)}${c(0, 0, 22, fill)}</g>`;
 
+// Animal heads: they cover the person's head, hair and all.
+const oval = (x: number, y: number, rx: number, ry: number, fill: string, turn = 0) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" ${line} transform="rotate(${turn} ${x} ${y})"/>`;
+const dot = (x: number, y: number, r: number, fill = INK) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+const eyes = (y = 330, dx = 78) => [495 - dx, 495 + dx].map((x) => dot(x, y, 21) + dot(x + 7, y - 7, 7, WHITE)).join("");
+const nose = (y: number, fill = INK) => p(`M470 ${y}Q495 ${y - 14} 520 ${y}Q510 ${y + 30} 495 ${y + 30}T470 ${y}Z`, fill) + `<path d="M495 ${y + 30}v18M495 ${y + 48}q-25 28-52 6M495 ${y + 48}q25 28 52 6" fill="none" ${line}/>`;
+const skull = (fill: string) => oval(495, 370, 215, 218, fill);
+const whiskers = `<path d="M370 420l-120-20M372 450l-115 20M620 420l120-20M618 450l115 20" fill="none" ${line}/>`;
+const ears = (fill: string, inner: string) => p("M305 300L300 90L450 185Z", fill) + p("M330 245L328 140L405 190Z", inner) + p("M540 185L690 90L685 300Z", fill) + p("M585 190L662 140L660 245Z", inner);
+const round = (fill: string, inner: string) => [330, 660].map((x) => c(x, 200, 80, fill) + dot(x, 200, 40, inner)).join("");
+
 export const HATS: Record<string, string> = {
+  KepalaKucing: ears("#f6a64a", PINK) + skull("#f6a64a") + eyes() + `<path d="M455 175v50M495 165v62M535 175v50" fill="none" stroke="#c9772a" stroke-width="18" stroke-linecap="round"/>` + whiskers + nose(398, PINK),
+  KepalaAnjing: skull("#e8c391") + oval(300, 330, 68, 160, BROWN, 18) + oval(690, 330, 68, 160, BROWN, -18) + oval(572, 322, 62, 70, BROWN) + eyes() + oval(495, 455, 115, 88, "#fff3dd") + nose(415) + p("M470 505q25 70 50 0Z", RED),
+  KepalaBeruang: round(BROWN, "#d9a97a") + skull(BROWN) + eyes() + oval(495, 450, 105, 85, "#e9c9a1") + nose(412),
+  KepalaKelinci: oval(405, 120, 55, 150, WHITE, -10) + oval(405, 120, 24, 105, PINK, -10) + oval(590, 120, 55, 150, WHITE, 12) + oval(590, 120, 24, 105, PINK, 12) + skull(WHITE) + eyes(335) + whiskers + nose(400, PINK) + p("M470 492h25v38h-25ZM497 492h25v38h-25Z", WHITE),
+  KepalaPanda: round(INK, "#34352f") + skull(WHITE) + oval(415, 335, 58, 72, INK, 35) + oval(575, 335, 58, 72, INK, -35) + [418, 572].map((x) => dot(x, 330, 20, WHITE) + dot(x + 3, 333, 11)).join("") + nose(425),
+  KepalaRubah: ears("#ef7a2f", INK) + skull("#ef7a2f") + p("M285 385Q390 360 495 455Q600 360 705 385Q680 560 495 588Q310 560 285 385Z", WHITE) + eyes(320) + nose(432),
+  KepalaKatak: skull(MATCHA) + [385, 605].map((x) => c(x, 175, 82, MATCHA) + c(x, 175, 48, WHITE) + dot(x + 6, 178, 22)).join("") + `<path d="M355 430Q495 540 635 430" fill="none" ${line}/>` + dot(465, 360, 9) + dot(525, 360, 9) + dot(350, 405, 28, PINK) + dot(640, 405, 28, PINK),
+  KepalaSinga: Array.from({ length: 14 }, (_, i) => c(495 + 215 * Math.sin((i * Math.PI) / 7), 360 - 215 * Math.cos((i * Math.PI) / 7), 70, "#b8641f")).join("") + c(495, 360, 230, "#b8641f") + [370, 620].map((x) => c(x, 220, 50, GOLD)).join("") + oval(495, 375, 175, 185, GOLD) + eyes(330, 70) + oval(495, 450, 90, 70, "#fff0c2") + nose(415) ,
   Topi: head(p("M320 235C320 90 480 60 570 90S660 180 655 235Z", BLUE) + p("M560 200C660 185 760 205 775 245C710 262 620 250 560 235Z", BLUE) + c(488, 82, 16, BLUE)),
   Pita: head(bow(350, 175, 1, RED)),
   Bunga: head([0, 72, 144, 216, 288].map((a) => `<ellipse cx="355" cy="148" rx="27" ry="40" fill="${PINK}" ${line} transform="rotate(${a} 355 185)"/>`).join("") + c(355, 185, 25, GOLD)),

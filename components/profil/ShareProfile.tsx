@@ -21,7 +21,7 @@ type Lesson = { chapter: string; topic: string; done: number; total: number };
 type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
 
 // A taste of each effect tier, cheapest first.
-const TEASERS = ["e-0", "e-5", "e-6", "e-10", "e-11", "e-14", "e-17", "peep-11", "peep-40", "peep-41", "peep-94"];
+const TEASERS = ["e-0", "e-5", "e-6", "e-10", "e-11", "e-14", "e-17", "peep-11", "peep-40", "peep-41", "peep-66"];
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
 function load(src: string) {

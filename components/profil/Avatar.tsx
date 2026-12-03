@@ -44,7 +44,7 @@ export default function Avatar({ value, className = "size-11", fx = true }: Prop
         {frame ? (
           <svg viewBox="-20 -20 140 140" className="avatar-frame" dangerouslySetInnerHTML={{ __html: frame }} />
         ) : (
-          particleAngles(worn.motion).map((a, i) => <span key={i} className="avatar-p" style={{ "--i": i, "--a": `${a}deg` } as CSSProperties}>{worn.glyph}</span>)
+          particleAngles.map((a, i) => <span key={i} className="avatar-p" style={{ "--i": i, "--a": `${a}deg` } as CSSProperties}>{worn.glyph}</span>)
         )}
       </span>
     );
