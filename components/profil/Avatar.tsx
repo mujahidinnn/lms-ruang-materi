@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { EFFECTS, splitFx } from "@/lib/avatar-fx";
+import { EFFECTS, particleAngles, splitFx } from "@/lib/avatar-fx";
 import { parseAvatar, peepSrc, tierOf } from "@/lib/avatar";
 
 const INK = "#0f100d";
@@ -39,7 +39,7 @@ export default function Avatar({ value, className = "size-11", fx = true }: Prop
     return (
       <span aria-hidden="true" className={`avatar-fx avatar-p-${worn.motion} shrink-0 ${className}`} style={{ "--ring": worn.ring } as CSSProperties}>
         <Face value={base} className="size-full" />
-        {[0, 1, 2, 3, 4].map((i) => <span key={i} className="avatar-p" style={{ "--i": i } as CSSProperties}>{worn.glyph}</span>)}
+        {particleAngles(worn.motion).map((a, i) => <span key={i} className="avatar-p" style={{ "--i": i, "--a": `${a}deg` } as CSSProperties}>{worn.glyph}</span>)}
       </span>
     );
   const tier = fx ? tierOf(base) : 0;
