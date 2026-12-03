@@ -125,6 +125,15 @@ export const PRICES: Record<string, { price: number; badge?: number }> = {
 // The pricier the part, the louder the effect: the avatar's tier is that of
 // its most expensive part. 0 still, 1 aura, 2 spinning ring, 3 legend.
 export const TIER_NAMES = ["", "Aura", "Cincin putar", "Legenda"];
+
+// Legends do not all look alike: the character's number picks one of four.
+export const LEGENDS = [
+  { name: "Emas", colors: ["#f5c945", "#fff6cc", "#ff9f45", "#f7c9de", "#fff6cc", "#f5c945"], spark: "#f5c945" },
+  { name: "Es", colors: ["#5cc8ff", "#ffffff", "#9fe8ff", "#3b82f6", "#ffffff", "#5cc8ff"], spark: "#5cc8ff" },
+  { name: "Nebula", colors: ["#7b5cff", "#ff6ad5", "#241353", "#5ce1ff", "#ff6ad5", "#7b5cff"], spark: "#c58bff" },
+  { name: "Magma", colors: ["#ff3d2e", "#ffb020", "#5a0f0a", "#ff7a1a", "#ffd34d", "#ff3d2e"], spark: "#ff5a2a" },
+] as const;
+export const legendOf = (v?: string | null) => Number(splitFx(v)[0].match(/^peep-(\d+)$/)?.[1] ?? 0) % LEGENDS.length;
 export const tierOfPrice = (price = 0) => (price >= 300 ? 3 : price >= 150 ? 2 : price >= 100 ? 1 : 0);
 export const tierOf = (v?: string | null) => {
   const [base, fx] = splitFx(v);

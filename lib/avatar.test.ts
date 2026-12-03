@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EFFECTS, shownAvatar, splitFx } from "./avatar-fx";
 import { parseRakit, SLOTS } from "./avatar-parts";
-import { AVATAR_RE, blocker, googlePhoto, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
+import { AVATAR_RE, blocker, googlePhoto, legendOf, parseAvatar, PEEPS, peepSrc, POINTS, PRICES, randomRakit, tierOf } from "./avatar";
 
 const points = readFileSync("supabase/migrations/20261202130000_avatar_points.sql", "utf8");
 const prices = readFileSync("supabase/migrations/20261203090000_avatar_more_peeps.sql", "utf8");
@@ -21,6 +21,9 @@ describe("avatar", () => {
   });
   it("gives pricier avatars a louder effect", () => {
     expect(["0-0-0", "0-5-0", "0-0-4", "0-0-5", "peep-0", "peep-6", "peep-11", "google", null].map(tierOf)).toEqual([0, 1, 2, 3, 0, 1, 3, 0, 0]);
+  });
+  it("gives the two legend teasers different looks", () => {
+    expect([legendOf("peep-11"), legendOf("peep-41"), legendOf("r-0-0-0-0-0-0")]).toEqual([3, 1, 0]);
   });
   it("rolls only free or owned parts", () => {
     for (const rnd of [0, 0.5, 0.999]) {

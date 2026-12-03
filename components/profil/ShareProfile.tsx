@@ -4,7 +4,7 @@ import { AtSign, Briefcase, Camera, Copy, Download, Gamepad2, Image as ImageIcon
 import { useEffect, useRef, useState } from "react";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
 import { EFFECTS, splitFx } from "@/lib/avatar-fx";
-import { OPEN_AVATAR, peepSrc, PRICES, TIER_NAMES, tierOf } from "@/lib/avatar";
+import { legendOf, LEGENDS, OPEN_AVATAR, peepSrc, PRICES, TIER_NAMES, tierOf } from "@/lib/avatar";
 import { LOGO_SRC } from "@/lib/logo-svg";
 import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
@@ -14,7 +14,7 @@ type Lesson = { chapter: string; topic: string; done: number; total: number };
 type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
 
 // A taste of each effect tier, cheapest first.
-const TEASERS = ["e-0", "e-5", "e-6", "e-8", "e-9", "e-10", "e-11", "peep-11"];
+const TEASERS = ["e-0", "e-5", "e-6", "e-8", "e-10", "e-11", "peep-11", "peep-41"];
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
 function load(src: string) {
@@ -92,14 +92,15 @@ async function drawCard({ name, avatar: worn, url, stats = [], awards = [], less
   const tier = tierOf(avatar);
   if (tier) {
     const ring = g.createConicGradient(0, 540, 575);
-    const colors = tier === 3 ? ["#f5c945", "#fff6cc", "#ff9f45", "#fff6cc", "#f5c945"] : tier === 2 ? ["#96bb45", "#c9dcff", "#f7c9de", "#fbe58c", "#96bb45"] : [MATCHA, "#96bb45", MATCHA];
+    const legend = LEGENDS[legendOf(avatar)];
+    const colors: readonly string[] = tier === 3 ? legend.colors : tier === 2 ? ["#96bb45", "#c9dcff", "#f7c9de", "#fbe58c", "#96bb45"] : [MATCHA, "#96bb45", MATCHA];
     colors.forEach((c, i) => ring.addColorStop(i / (colors.length - 1), c));
     g.beginPath();
     g.arc(540, 575, 262, 0, Math.PI * 2);
     g.lineWidth = 26;
     g.strokeStyle = ring;
     g.stroke();
-    if (tier === 3) for (const [x, y, r] of [[290, 390, 46], [800, 470, 36], [330, 800, 30]]) spark(x, y, r, "#f5c945");
+    if (tier === 3) for (const [x, y, r] of [[290, 390, 46], [800, 470, 36], [330, 800, 30]]) spark(x, y, r, legend.spark);
   }
   // A bought effect: its ring and glyphs, still.
   if (effect !== null) {
@@ -316,7 +317,7 @@ export default function ShareProfile(props: Props) {
                 <li key={part}>
                   <button type="button" onClick={() => tryOn(part)} className="grid cursor-pointer justify-items-center gap-3 rounded-xl p-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-matcha-300">
                     <Avatar value={value} className="size-12" />
-                    <span>{part.startsWith("e-") ? EFFECTS[Number(part.slice(2))].name : TIER_NAMES[tierOf(part)]}</span>
+                    <span>{part.startsWith("e-") ? EFFECTS[Number(part.slice(2))].name : tierOf(part) === 3 ? LEGENDS[legendOf(part)].name : TIER_NAMES[tierOf(part)]}</span>
                     <span className="whitespace-nowrap tabular-nums text-on-noir/60">{PRICES[part].price} poin</span>
                   </button>
                 </li>

@@ -4,7 +4,7 @@ import { Dices, Lock, Pencil, Sparkles, Star, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import ActionForm from "@/components/admin/ActionForm";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
-import { blocker, isOpen, OPEN_AVATAR, PEEPS, POINTS, PRICES, randomRakit, TIER_NAMES, tierOfPrice } from "@/lib/avatar";
+import { blocker, legendOf, LEGENDS, isOpen, OPEN_AVATAR, PEEPS, POINTS, PRICES, randomRakit, TIER_NAMES, tierOfPrice } from "@/lib/avatar";
 import { rpc } from "@/lib/rpc";
 import { EFFECTS, shownAvatar, splitFx, withFx } from "@/lib/avatar-fx";
 import { BACKGROUNDS, parseRakit, SLOTS, toRakit } from "@/lib/avatar-parts";
@@ -168,7 +168,7 @@ export default function AvatarPicker({ saved, photo, badges, ...start }: Props) 
           <div aria-live="polite" className="text-sm text-zinc-400">
             {trying ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p>{nameOf(trying)} terkunci{why && `, ${why}`}.{!trying.startsWith("e-") && !!tierOfPrice(PRICES[trying].price) && ` Efek: ${TIER_NAMES[tierOfPrice(PRICES[trying].price)]}.`}</p>
+                <p>{nameOf(trying)} terkunci{why && `, ${why}`}.{!trying.startsWith("e-") && !!tierOfPrice(PRICES[trying].price) && ` Efek: ${TIER_NAMES[tierOfPrice(PRICES[trying].price)]}${tierOfPrice(PRICES[trying].price) === 3 && trying.startsWith("peep-") ? ` ${LEGENDS[legendOf(trying)].name}` : ""}.`}</p>
                 <button type="button" disabled={!!why || buying} onClick={() => buy(trying)} className={`${primaryButton} disabled:cursor-not-allowed disabled:opacity-50`}>Buka seharga {PRICES[trying].price} poin</button>
               </div>
             ) : (

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { EFFECTS, particleAngles, splitFx } from "@/lib/avatar-fx";
-import { parseAvatar, peepSrc, tierOf } from "@/lib/avatar";
+import { legendOf, LEGENDS, parseAvatar, peepSrc, tierOf } from "@/lib/avatar";
 
 const INK = "#0f100d";
 export const COLORS = ["#c6e59a", "#ffffff", "#ffd3b8", "#fbe58c", "#c9dcff", "#f7c9de"];
@@ -44,8 +44,9 @@ export default function Avatar({ value, className = "size-11", fx = true }: Prop
     );
   const tier = fx ? tierOf(base) : 0;
   if (!tier) return <Face value={base} className={`${className} shrink-0`} />;
+  const legend = tier === 3 ? LEGENDS[legendOf(base)] : undefined;
   return (
-    <span aria-hidden="true" className={`avatar-fx avatar-fx-${tier} shrink-0 ${className}`}>
+    <span aria-hidden="true" className={`avatar-fx avatar-fx-${tier} shrink-0 ${className}${legend ? ` avatar-legend-${legendOf(base)}` : ""}`} style={legend && ({ "--ring": `conic-gradient(${legend.colors.join(", ")})`, "--spark": legend.spark } as CSSProperties)}>
       <Face value={base} className="size-full" />
       {tier === 3 && [0, 1, 2].map((i) => <span key={i} className={`avatar-spark avatar-spark-${i}`} />)}
     </span>
