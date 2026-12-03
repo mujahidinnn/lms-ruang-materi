@@ -11,7 +11,7 @@ import { SITE_URL } from "@/lib/site";
 import Avatar from "./Avatar";
 
 // Two buttons on one line on a phone.
-const compact = "max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs max-sm:whitespace-nowrap";
+const compact = "max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs max-sm:whitespace-nowrap max-[359px]:[&_svg]:hidden";
 
 type Lesson = { chapter: string; topic: string; done: number; total: number };
 // lesson turns the profile card into a "chapter finished" card.
