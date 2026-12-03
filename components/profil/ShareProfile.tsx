@@ -361,7 +361,7 @@ export default function ShareProfile(props: Props) {
               <a key={label} href={href} target="_blank" rel="noopener noreferrer" onClick={() => void (copy ? copyImage() : download())} className={tile}><Mark label={label} />{label}</a>
             ))}
           </div>
-          <p className="text-sm text-zinc-400">Discord: gambar disalin, tinggal tempel. Instagram dan TikTok: gambar diunduh, tinggal unggah.{!props.url && " Isi alamat profil publik supaya tautannya mengarah ke profilmu."}</p>
+          <p className="text-sm text-zinc-400">Discord: gambar disalin, tinggal tempel. Instagram dan TikTok: gambar diunduh, tinggal unggah.{!props.url && " Aktifkan profil publik supaya tautannya mengarah ke profilmu."}</p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => navigator.clipboard.writeText(url).then(() => setNote("Tautan disalin."), () => setNote(url))} className={`${secondaryButton} justify-center`}><Copy aria-hidden className="size-4" />Salin tautan</button>
             <button type="button" disabled={busy} onClick={download} className={`${secondaryButton} justify-center`}><Download aria-hidden className="size-4" />Unduh</button>
