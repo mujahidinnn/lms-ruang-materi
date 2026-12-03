@@ -19,7 +19,7 @@ T = DT.load("linux")
 INK, GREEN, AMBER, CARD, GREY, WHITE, LINE = T.ink, T.accent, T.amber, T.card, T.grey, C("FFFFFF"), T.line
 TITLE_PT = round(32 * T.scale)
 ASSET = sys.argv[1] if len(sys.argv) > 1 else "."
-OUT = sys.argv[2] if len(sys.argv) > 2 else "public/Linux_dan_Terminal.pptx"
+OUT = sys.argv[2] if len(sys.argv) > 2 else "imports/Linux_dan_Terminal.pptx"
 DECK = "Linux dan Terminal  |  Ruang Materi"
 
 prs = Presentation()

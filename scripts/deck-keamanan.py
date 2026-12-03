@@ -19,7 +19,7 @@ T = DT.load("keamanan")
 INK, GREEN, AMBER, CARD, GREY, WHITE, LINE = T.ink, T.accent, T.amber, T.card, T.grey, C("FFFFFF"), T.line
 TITLE_PT = round(32 * T.scale)
 ASSET = sys.argv[1] if len(sys.argv) > 1 else "."
-OUT = sys.argv[2] if len(sys.argv) > 2 else "public/Keamanan_Siber_Dasar.pptx"
+OUT = sys.argv[2] if len(sys.argv) > 2 else "imports/Keamanan_Siber_Dasar.pptx"
 DECK = "Keamanan Siber Dasar  |  Ruang Materi"
 
 prs = Presentation()

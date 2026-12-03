@@ -19,7 +19,7 @@ T = DT.load("algoritma")
 INK, GREEN, AMBER, CARD, GREY, WHITE, LINE = T.ink, T.accent, T.amber, T.card, T.grey, C("FFFFFF"), T.line
 TITLE_PT = round(32 * T.scale)
 ASSET = sys.argv[1] if len(sys.argv) > 1 else "."
-OUT = sys.argv[2] if len(sys.argv) > 2 else "public/Algoritma_dan_Struktur_Data.pptx"
+OUT = sys.argv[2] if len(sys.argv) > 2 else "imports/Algoritma_dan_Struktur_Data.pptx"
 DECK = "Algoritma dan Struktur Data  |  Python"
 
 prs = Presentation()
