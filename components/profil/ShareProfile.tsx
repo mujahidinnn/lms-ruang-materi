@@ -135,7 +135,7 @@ async function drawCard({ name, avatar: worn, url, stats = [], awards = [], less
   if (effect !== null) {
     g.font = "80px sans-serif";
     g.textAlign = "center";
-    for (const [x, y] of [[300, 400], [790, 390], [250, 640], [835, 650], [540, 300]]) g.fillText(EFFECTS[effect].glyph, x, y);
+    for (let i = 0; i < 5; i++) g.fillText(EFFECTS[effect].glyph, 540 + 295 * Math.sin((i * 2 * Math.PI) / 5), 605 - 295 * Math.cos((i * 2 * Math.PI) / 5)); // on the ring, clear of the face
   }
 
   box(110, 850, 860, 150, PAPER, -2);
