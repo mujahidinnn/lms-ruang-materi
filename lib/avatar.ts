@@ -8,9 +8,9 @@ import { parseRakit, SLOTS, toRakit, BACKGROUNDS } from "./avatar-parts";
 export const OPEN_AVATAR = "rm:avatar";
 export const PARTS = 6;
 export const PEEPS = 100;
-export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9])|r(-(0|[1-9][0-9]?)){6})(~e-([0-9]|1[01]))?$/;
+export const AVATAR_RE = /^(google|[0-5]-[0-5]-[0-5]|peep-([0-9]|[1-9][0-9])|r(-(0|[1-9][0-9]?)){6})(~e-(1[0-7]|[0-9]))?$/;
 // A part: "row-index" (row 0 color, 1 face, 2 accessory) or a character.
-export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9])|[hfgbc]-(0|[1-9][0-9]?)|e-([0-9]|1[01]))$/;
+export const PART_RE = /^([0-2]-[0-5]|peep-([0-9]|[1-9][0-9])|[hfgbc]-(0|[1-9][0-9]?)|e-(1[0-7]|[0-9]))$/;
 // The image of a character or a built avatar, null for anything else.
 export const peepSrc = (v?: string | null) => {
   if (v && /^peep-([0-9]|[1-9][0-9])$/.test(v)) return `/peeps/${v.slice(5)}.svg`;
@@ -133,7 +133,11 @@ export const LEGENDS = [
   { name: "Nebula", colors: ["#7b5cff", "#ff6ad5", "#241353", "#5ce1ff", "#ff6ad5", "#7b5cff"], spark: "#c58bff" },
   { name: "Magma", colors: ["#ff3d2e", "#ffb020", "#5a0f0a", "#ff7a1a", "#ffd34d", "#ff3d2e"], spark: "#ff5a2a" },
 ] as const;
-export const legendOf = (v?: string | null) => Number(splitFx(v)[0].match(/^peep-(\d+)$/)?.[1] ?? 0) % LEGENDS.length;
+// Shifted by one so peep-11, the first legend anyone sees, stays gold.
+export const legendOf = (v?: string | null) => {
+  const n = splitFx(v)[0].match(/^peep-(\d+)$/)?.[1];
+  return n ? (Number(n) + 1) % LEGENDS.length : 0;
+};
 export const tierOfPrice = (price = 0) => (price >= 300 ? 3 : price >= 150 ? 2 : price >= 100 ? 1 : 0);
 export const tierOf = (v?: string | null) => {
   const [base, fx] = splitFx(v);

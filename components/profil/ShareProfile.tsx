@@ -3,6 +3,7 @@
 import { AtSign, Briefcase, Camera, Copy, Download, Gamepad2, Image as ImageIcon, Mail, MessageCircle, MessageSquare, MessagesSquare, Music2, Send, Share2, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
+import { frameOf, frameSvg } from "@/lib/avatar-frames";
 import { EFFECTS, splitFx } from "@/lib/avatar-fx";
 import { legendOf, LEGENDS, OPEN_AVATAR, peepSrc, PRICES, TIER_NAMES, tierOf } from "@/lib/avatar";
 import { LOGO_SRC } from "@/lib/logo-svg";
@@ -14,7 +15,7 @@ type Lesson = { chapter: string; topic: string; done: number; total: number };
 type Props = { name: string; avatar: string | null; balance: number; url: string | null; stats?: [label: string, value: number][]; awards?: string[]; lesson?: Lesson };
 
 // A taste of each effect tier, cheapest first.
-const TEASERS = ["e-0", "e-5", "e-6", "e-8", "e-10", "e-11", "peep-11", "peep-41"];
+const TEASERS = ["e-0", "e-5", "e-6", "e-10", "e-11", "e-14", "e-17", "peep-11", "peep-40", "peep-41", "peep-94"];
 const INK = "#0f100d", MATCHA = "#c6e59a", PAPER = "#ffffff";
 
 function load(src: string) {
@@ -133,6 +134,14 @@ async function drawCard({ name, avatar: worn, url, stats = [], awards = [], less
     g.drawImage(await load(`data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(el))}`), 290, 325, 500, 500);
   }
 
+  const frame = effect === null ? undefined : frameOf(EFFECTS[effect].motion);
+  if (frame) {
+    // The face circle is 500 wide, so the 140-unit frame box is 700.
+    const img = new Image();
+    img.src = `data:image/svg+xml,${encodeURIComponent(frameSvg(frame, 700))}`;
+    await img.decode();
+    g.drawImage(img, 190, 225, 700, 700);
+  }
   if (effect !== null) {
     g.font = "80px sans-serif";
     g.textAlign = "center";

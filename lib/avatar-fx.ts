@@ -1,4 +1,4 @@
-// Particle effects, bought on their own and worn with any avatar. Stored as a
+// Particle and frame effects, bought on their own and worn with any avatar. Stored as a
 // suffix on the avatar value: "peep-3~e-5". Append only: positions are saved.
 export const EFFECTS = [
   { name: "Bintang", glyph: "⭐", motion: "twinkle", ring: "#f5c945", price: 60 },
@@ -13,11 +13,18 @@ export const EFFECTS = [
   { name: "Permata", glyph: "💎", motion: "glint", ring: "#8ee6e0", price: 200 },
   { name: "Api", glyph: "🔥", motion: "fire", ring: "#ff7a3d", price: 300 },
   { name: "Galaksi", glyph: "🪐", motion: "orbit", ring: "#7b5cff", price: 300 },
+  // Shaped frames (lib/avatar-frames.ts): no glyph.
+  { name: "Pelampung", glyph: "", motion: "pelampung", ring: "#bfe3ff", price: 120 },
+  { name: "Roda", glyph: "", motion: "roda", ring: "#9a9c92", price: 150 },
+  { name: "Jaring", glyph: "", motion: "jaring", ring: "#5b6070", price: 200 },
+  { name: "Gerigi", glyph: "", motion: "gerigi", ring: "#c9ccd1", price: 200 },
+  { name: "Kompas", glyph: "", motion: "kompas", ring: "#5fb7a8", price: 250 },
+  { name: "Kemudi", glyph: "", motion: "kemudi", ring: "#7a4a24", price: 300 },
 ] as const;
 
 // The avatar itself and the effect worn with it (null for none).
 export const splitFx = (v?: string | null): [base: string, fx: number | null] => {
-  const m = v?.match(/~e-([0-9]|1[01])$/);
+  const m = v?.match(/~e-(1[0-7]|[0-9])$/);
   return m ? [v!.slice(0, m.index), Number(m[1])] : [v ?? "", null];
 };
 export const withFx = (base: string, fx: number | null) => (fx === null ? base : `${base}~e-${fx}`);

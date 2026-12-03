@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { frameOf } from "@/lib/avatar-frames";
 import { EFFECTS, particleAngles, splitFx } from "@/lib/avatar-fx";
 import { legendOf, LEGENDS, parseAvatar, peepSrc, tierOf } from "@/lib/avatar";
 
@@ -35,11 +36,16 @@ type Props = { value?: string | null; className?: string; fx?: boolean };
 export default function Avatar({ value, className = "size-11", fx = true }: Props) {
   const [base, effect] = splitFx(value);
   const worn = fx && effect !== null ? EFFECTS[effect] : null;
+  const frame = worn && frameOf(worn.motion);
   if (worn)
     return (
       <span aria-hidden="true" className={`avatar-fx avatar-p-${worn.motion} shrink-0 ${className}`} style={{ "--ring": worn.ring } as CSSProperties}>
         <Face value={base} className="size-full" />
-        {particleAngles(worn.motion).map((a, i) => <span key={i} className="avatar-p" style={{ "--i": i, "--a": `${a}deg` } as CSSProperties}>{worn.glyph}</span>)}
+        {frame ? (
+          <svg viewBox="-20 -20 140 140" className="avatar-frame" dangerouslySetInnerHTML={{ __html: frame }} />
+        ) : (
+          particleAngles(worn.motion).map((a, i) => <span key={i} className="avatar-p" style={{ "--i": i, "--a": `${a}deg` } as CSSProperties}>{worn.glyph}</span>)
+        )}
       </span>
     );
   const tier = fx ? tierOf(base) : 0;
