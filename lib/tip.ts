@@ -28,7 +28,7 @@ export function installTips() {
     el.style.top = `${top}px`;
     timer = window.setTimeout(hide, 3000);
   };
-  const tip = (e: Event) => (e.target as Element | null)?.closest<HTMLElement>("[data-tip]") ?? null;
+  const tip = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tip]") : null);
   document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") { const t = tip(e); if (t) show(t); } });
   document.addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && tip(e)) hide(); });
   document.addEventListener("click", (e) => { const t = tip(e); if (t) show(t); else hide(); });
