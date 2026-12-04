@@ -53,7 +53,7 @@ export default function StudioStepEditor({ step }: { step: StepRow }) {
       </div>
 
       <div className="min-w-0">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold text-zinc-300">Arahan (markdown)</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setPreview(false)} aria-pressed={!preview} className={smallButton}><Pencil aria-hidden className="size-4" />Tulis</button>
