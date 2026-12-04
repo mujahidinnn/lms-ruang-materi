@@ -52,7 +52,7 @@ export default function StudioStepEditor({ step }: { step: StepRow }) {
         </label>
       </div>
 
-      <div>
+      <div className="min-w-0">
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm font-semibold text-zinc-300">Arahan (markdown)</p>
           <div className="flex gap-2">
