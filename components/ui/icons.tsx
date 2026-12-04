@@ -403,6 +403,15 @@ export const Peta = (p: P) => (
   </Svg>
 );
 
+export const Siber = (p: P) => (
+  <Svg {...p}>
+    <path d="M24 4l17 6v12c0 11-7 18-17 22C14 40 7 33 7 22V10z" style={paper} />
+    <path d="M24 10.500l11 4V22c0 7.500-4.500 12.500-11 15.500C17.500 34.500 13 29.500 13 22v-7.500z" style={tint} strokeWidth={2.500} />
+    <circle cx="24" cy="20.500" r="4" style={paper} />
+    <path d="M24 24.500V30" strokeWidth={4} />
+  </Svg>
+);
+
 // One icon per roadmap track. A track picks a preset key, or inline <svg> markup
 // (shown through <img>, so scripts in it never run); with neither, a word in
 // its slug decides, and anything else gets the route icon.
@@ -439,11 +448,13 @@ export const TRACK_PRESETS = {
   router: ["Router", Router],
   toko: ["Toko online", Toko],
   peta: ["Peta", Peta],
+  siber: ["Keamanan siber", Siber],
 } as const;
 export type PresetKey = keyof typeof TRACK_PRESETS;
 const BY_SLUG: [RegExp, PresetKey][] = [
   [/webgis|peta/, "peta"],
   [/wordpress|bisnis/, "toko"],
+  [/cyber|siber/, "siber"],
   [/komputer/, "router"],
   [/frontend|web/, "frontend"],
   [/git/, "git"],
