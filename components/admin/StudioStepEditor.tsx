@@ -3,6 +3,7 @@
 import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import MarkdownBase from "@/components/belajar/MarkdownBase";
+import Select from "@/components/ui/Select";
 import { rpc } from "@/lib/rpc";
 import type { Check, Material } from "@/lib/studio/schema";
 import { STAGES } from "@/lib/studio/stages";
@@ -37,9 +38,9 @@ export default function StudioStepEditor({ step }: { step: StepRow }) {
       <input type="hidden" name="checks" value={JSON.stringify(checks)} />
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm text-zinc-400">Tahap
-          <select name="stage" value={stage} onChange={(e) => setStage(e.target.value)} className={`${field} mt-1`}>{STAGES.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.title}</option>)}</select>
-        </label>
+        <div className="text-sm text-zinc-400">Tahap
+          <Select label="Tahap" name="stage" value={stage} onChange={setStage} options={STAGES.map((s, i) => [s.id, `${i + 1}. ${s.title}`] as const)} className="mt-1" />
+        </div>
         <label className="text-sm text-zinc-400">Perkiraan menit
           <input name="est_minutes" type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`${field} mt-1`} />
         </label>

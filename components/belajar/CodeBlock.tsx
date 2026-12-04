@@ -18,7 +18,7 @@ import xml from "shiki/langs/xml.mjs";
 import yaml from "shiki/langs/yaml.mjs";
 import githubDark from "shiki/themes/github-dark.mjs";
 import githubLight from "shiki/themes/github-light.mjs";
-import { Check, Copy } from "lucide-react";
+import CopyButton from "./CopyButton";
 
 // Synchronous, so chapter bodies render in one pass on the server. The
 // languages the decks use; anything else is shown as plain text.
@@ -39,21 +39,12 @@ function highlight(code: string, lang: string): string {
 }
 
 // Highlighted on the server; shiki escapes the code, so the HTML is safe.
-// Both themes are emitted as CSS variables and globals.css picks one. The
-// copy button works through the delegated script in src/components/CopyCode.astro.
+// Both themes are emitted as CSS variables and globals.css picks one.
 export default function CodeBlock({ code, lang }: { code: string; lang: string }) {
   return (
     <div className="relative my-5">
       <div className="scrollbar-thin overflow-x-auto rounded-2xl bg-zinc-900 p-5 text-sm shadow-soft" dangerouslySetInnerHTML={{ __html: highlight(code, lang) }} />
-      <button
-        type="button"
-        data-copy={code}
-        aria-label="Salin kode"
-        className="group absolute top-2 right-2 grid size-9 place-items-center rounded-full bg-zinc-900 text-zinc-400 shadow-soft transition-colors hover:text-zinc-50 focus-visible:outline-2 focus-visible:outline-accent data-[copied]:text-emerald-400"
-      >
-        <Copy aria-hidden className="size-4 group-data-[copied]:hidden" />
-        <Check aria-hidden className="hidden size-4 group-data-[copied]:block" />
-      </button>
+      <CopyButton code={code} />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import Select from "@/components/ui/Select";
 import { type Check, HEADER, encodeJson, hmac, verify } from "../../../lib/sim/jwt";
 import Frame, { simButton, simGhost } from "./Frame";
 
@@ -51,16 +52,12 @@ export default function JwtDecoder({ title }: { title: string }) {
         <label className="grid gap-1 text-sm font-bold">sub (id pengguna)
           <input value={sub} onChange={(e) => edit(setSub)(e.target.value)} className={input} />
         </label>
-        <label className="grid gap-1 text-sm font-bold">role
-          <select value={role} onChange={(e) => edit(setRole)(e.target.value)} className={input}>
-            <option value="user">user</option><option value="editor">editor</option>
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm font-bold">exp (kedaluwarsa)
-          <select value={exp} onChange={(e) => edit(setExp)(+e.target.value)} className={input}>
-            {EXP.map((x, i) => <option key={x.label} value={i}>{x.label}</option>)}
-          </select>
-        </label>
+        <div className="grid gap-1 text-sm font-bold">role
+          <Select label="role" value={role} onChange={edit(setRole)} options={[["user", "user"], ["editor", "editor"]]} />
+        </div>
+        <div className="grid gap-1 text-sm font-bold">exp (kedaluwarsa)
+          <Select label="exp" value={String(exp)} onChange={(v) => edit(setExp)(+v)} options={EXP.map((x, i) => [String(i), x.label] as const)} />
+        </div>
       </div>
       <label className="mt-3 grid gap-1 text-sm font-bold">Secret server
         <input value={secret} onChange={(e) => edit(setSecret)(e.target.value)} className={`${input} font-mono`} spellCheck={false} />

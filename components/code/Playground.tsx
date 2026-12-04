@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { EditorLanguage } from "@/components/code/CodeEditor";
 import MikrotikTerminal from "@/components/code/MikrotikTerminal";
 import { useSandbox, type RunResult } from "@/components/code/useSandbox";
+import Select from "@/components/ui/Select";
 import { primaryButton } from "@/components/ui/styles";
 import { decodeShare, encodeShare, splitDocument } from "@/lib/code/playground";
 import type { ExerciseFiles, SandboxKind } from "@/lib/code/sandbox-doc";
@@ -243,14 +244,11 @@ export default function Playground() {
             <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} onClick={() => load(m.id, read(m.id))} className={`min-h-10 rounded-full px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-accent lg:px-5 ${mode === m.id ? "bg-noir text-on-noir" : "text-zinc-300 hover:bg-zinc-800"}`}>{m.label}</button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-sm text-zinc-400">
+        <div className="flex items-center gap-2 text-sm text-zinc-400">
           Contoh
-          {/* Value stays empty so picking the same example again reloads it. */}
-          <select value="" onChange={(e) => example(cfg.examples[Number(e.target.value)].files)} className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-full border-2 border-noir bg-zinc-900 pr-2 pl-4 text-sm font-semibold text-zinc-100 focus-visible:outline-2 focus-visible:outline-accent md:w-56 md:flex-none">
-            <option value="" disabled>Pilih contoh kode</option>
-            {cfg.examples.map((e, i) => <option key={e.label} value={i}>{e.label}</option>)}
-          </select>
-        </label>
+          {/* Keyed by mode so the label resets; picking the same example again reloads it. */}
+          <Select key={mode} label="Contoh" value="" placeholder="Pilih contoh kode" onChange={(v) => example(cfg.examples[Number(v)].files)} options={cfg.examples.map((e, i) => [String(i), e.label] as const)} className="min-w-0 flex-1 md:w-56 md:flex-none" />
+        </div>
       </div>
 
       <div className={`grid gap-4 lg:grid-cols-2 ${full ? "min-h-0 flex-1 grid-rows-2 lg:grid-rows-1" : ""}`}>

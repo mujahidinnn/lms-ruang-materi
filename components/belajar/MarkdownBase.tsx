@@ -4,6 +4,7 @@ import { diagramSrc, parseDiagramRef, parseSimRef, resolveSlideRef } from "@/lib
 import { mediumSrc, type Slide } from "@/lib/slides";
 import { Children, isValidElement, type ReactNode } from "react";
 import { headingId } from "@/lib/toc";
+import CopyButton from "./CopyButton";
 
 // Plain text of rendered children, for heading ids.
 function textOf(node: ReactNode): string {
@@ -80,7 +81,10 @@ export default function MarkdownBase({
             return renderCode ? (
               renderCode(code, lang ?? "text")
             ) : (
-              <pre className="scrollbar-thin my-5 overflow-x-auto rounded-2xl bg-zinc-900 p-5 text-sm shadow-soft"><code className="font-mono">{code}</code></pre>
+              <div className="relative my-5">
+                <pre className="scrollbar-thin overflow-x-auto rounded-2xl bg-zinc-900 p-5 text-sm shadow-soft"><code className="font-mono">{code}</code></pre>
+                <CopyButton code={code} />
+              </div>
             );
           },
           a: ({ href, children }) => (

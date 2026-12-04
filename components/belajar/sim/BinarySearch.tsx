@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import Select from "@/components/ui/Select";
 import { binarySteps, linearSteps, type SearchStep } from "../../../lib/sim/search";
 import Frame, { G, simGhost } from "./Frame";
 import { Controls, usePlayer } from "./Player";
@@ -49,11 +50,9 @@ export default function BinarySearch({ title }: { title: string }) {
         <Row title="Linear" a={a} s={lin[Math.min(p.i, lin.length - 1)]} target={target} binary={false} />
         <Row title="Biner" a={a} s={bin[Math.min(p.i, bin.length - 1)]} target={target} binary />
       </div>
-      <label className="mt-4 grid gap-1 text-sm font-bold">Angka yang dicari
-        <select value={target} onChange={(e) => { setTarget(+e.target.value); p.reset(); }} aria-label="Angka yang dicari" className="min-h-11 rounded-xl border-2 border-noir bg-zinc-800 px-4 text-sm font-bold">
-          {options.map((v, i) => <option key={v} value={v}>{v}{i === N ? " (tidak ada di list)" : ""}</option>)}
-        </select>
-      </label>
+      <div className="mt-4 grid gap-1 text-sm font-bold">Angka yang dicari
+        <Select label="Angka yang dicari" value={String(target)} onChange={(v) => { setTarget(+v); p.reset(); }} options={options.map((v, i) => [String(v), `${v}${i === N ? " (tidak ada di list)" : ""}`] as const)} />
+      </div>
       <Controls p={p}>
         <button type="button" className={simGhost} onClick={() => { const n = mk(true); setA(n); setTarget(n[Math.floor(Math.random() * N)]); p.reset(); }} aria-label="Buat list terurut baru">Data baru</button>
       </Controls>

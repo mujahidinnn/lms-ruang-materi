@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Select from "@/components/ui/Select";
 import { DEFAULT_RULES, PAKET, TEMPLATE, fmtAddr, proses, teksAturan, type Rule } from "@/lib/sim/firewall-nat";
 import Frame, { simButton, simGhost } from "./Frame";
 import Chips from "./Chips";
@@ -63,9 +64,7 @@ export default function FirewallNat({ title }: { title: string }) {
         {rules.length === 0 && <li className="text-xs text-zinc-400">Tidak ada aturan: semua paket diterima.</li>}
       </ol>
       <div className="mt-2 flex flex-wrap gap-2">
-        <select aria-label="Aturan yang ditambahkan" value={pilih} onChange={(e) => setPilih(+e.target.value)} className="min-h-11 w-full min-w-0 rounded-xl border-2 border-noir bg-zinc-800 px-3 font-mono text-xs sm:w-auto sm:flex-1">
-          {TEMPLATE.map((t, i) => <option key={i} value={i}>{teksAturan(t)}</option>)}
-        </select>
+        <Select label="Aturan yang ditambahkan" value={String(pilih)} onChange={(v) => setPilih(+v)} options={TEMPLATE.map((t, i) => [String(i), teksAturan(t)] as const)} className="w-full min-w-0 font-mono sm:w-auto sm:flex-1" />
         <button type="button" onClick={() => setRules([...rules, TEMPLATE[pilih]])} className={simButton}>Tambah di akhir</button>
         <button type="button" onClick={() => setRules(DEFAULT_RULES)} className={simGhost}>Reset aturan</button>
       </div>

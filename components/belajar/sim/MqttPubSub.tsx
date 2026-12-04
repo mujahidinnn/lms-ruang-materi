@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Select from "@/components/ui/Select";
 import { matches } from "@/lib/sim/mqtt";
 import Frame, { G, Glow, INK, reducedMotion, simButton } from "./Frame";
 
@@ -86,11 +87,9 @@ export default function MqttPubSub({ title }: { title: string }) {
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {subs.map((s, i) => (
           <div key={s.name} className={`rounded-xl bg-zinc-800 p-3 ${last?.hit[i] ? "ring-2 ring-matcha-400" : ""}`}>
-            <label className="grid gap-1 text-xs font-bold">Filter {s.name}
-              <select value={s.filter} onChange={(e) => { setSubs(subs.map((x, k) => (k === i ? { ...x, filter: e.target.value, got: [] } : x))); setLast(null); }} className="min-h-11 rounded-xl border-2 border-noir bg-zinc-900 px-2 font-mono text-sm text-inherit">
-                {FILTERS.map((f) => <option key={f}>{f}</option>)}
-              </select>
-            </label>
+            <div className="grid gap-1 text-xs font-bold">Filter {s.name}
+              <Select label={`Filter ${s.name}`} value={s.filter} onChange={(v) => { setSubs(subs.map((x, k) => (k === i ? { ...x, filter: v, got: [] } : x))); setLast(null); }} options={FILTERS.map((f) => [f, f] as const)} className="font-mono" />
+            </div>
             <p className="mt-2 text-xs text-zinc-400" aria-live="polite">{s.got.length ? `Diterima: ${s.got.join(" · ")}` : "Belum ada pesan yang cocok."}</p>
           </div>
         ))}

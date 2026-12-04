@@ -15,6 +15,8 @@ export default function Select({
   onChange,
   name,
   prefix = false,
+  required = false,
+  placeholder = "",
   className = "",
 }: {
   label: string;
@@ -23,6 +25,8 @@ export default function Select({
   onChange?: (v: string) => void;
   name?: string;
   prefix?: boolean;
+  required?: boolean;
+  placeholder?: string;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -48,14 +52,16 @@ export default function Select({
     };
   }, [open]);
 
-  const text = options.find((o) => o[0] === current)?.[1] ?? "";
+  const text = options.find((o) => o[0] === current)?.[1] ?? placeholder;
   return (
     <div ref={root} className={`relative ${className}`}>
-      {name && <input type="hidden" name={name} value={current} />}
+      {name && !required && <input type="hidden" name={name} value={current} />}
       <button ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${text}`} onClick={() => setOpen((o) => !o)} className={TRIGGER}>
         <span className="truncate">{prefix && <span className="mr-1.5 text-zinc-500">{label}</span>}{text}</span>
         <ChevronDown aria-hidden className={`size-4 shrink-0 text-zinc-400 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
       </button>
+      {/* Hidden inputs skip validation, so a required select posts through an invisible text input. After the button so a wrapping label targets the button. */}
+      {name && required && <input name={name} value={current} onChange={() => {}} onFocus={() => trigger.current?.focus()} required tabIndex={-1} aria-hidden className="pointer-events-none absolute bottom-0 left-1/2 size-px opacity-0" />}
       {open && (
         <ul role="listbox" aria-label={label} className="absolute right-0 z-20 mt-2 max-h-72 w-full min-w-48 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-soft">
           {options.map(([key, optionText]) => (
