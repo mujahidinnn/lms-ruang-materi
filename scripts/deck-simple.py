@@ -4095,7 +4095,570 @@ class Pyramid(St):
         text(s, x + 2.1, y, w - 2.35, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
-STYLES = {"npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
+def chip(s, x, y, w, h, label, fill, color, sz=11, line=None, font=MONO, kind=M.RECTANGLE):  # filled label, centred
+    shape(s, kind, x, y, w, h, fill, line=line, lw=1.25)
+    text(s, x - 0.1, y, w + 0.2, h, label, sz, True, color, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=font)
+
+
+class Sec(St):
+    """Shared by the cyber security themes: code size follows the longest line, so wide logs never wrap."""
+    cut = 0.43
+    half = 16                       # bullet size beside code; wide fonts go smaller
+
+    def bullets(self, s, items, box, size=None):
+        super().bullets(s, items, box, size and self.half)
+
+    def split(self, box):
+        x, y, w, h = box
+        a = w * self.cut
+        return (x, y, a, h), (x + a + 0.25, y, w - a - 0.25, h)
+
+    def src(self, s, code, x, y, w, h, color):  # code text fitted into (x, y, w, h)
+        lines = code.splitlines()
+        sz = min(15, int((w - 0.1) * 72 / (0.61 * max(1, *map(len, lines)))), int(h * 72 / (1.35 * len(lines))))
+        text(s, x, y, w, h, lines, sz, color=color, gap=2, font=MONO)
+
+    def footer(self, s, left, right, lc, rc, x=0.6):
+        text(s, x, 7.03, 6, 0.25, left, 10, color=lc, gap=0, font=self.body)
+        text(s, 6.7, 7.03, 6.0, 0.25, right, 10, True, rc, gap=0, align=PP_ALIGN.RIGHT, font=MONO)
+
+
+def caesar(t, k=3): return "".join(chr((ord(c) - 65 + k) % 26 + 65) if "A" <= c <= "Z" else c for c in t.upper())
+
+
+# ---------- 67. Kriptografi: Caesar cipher disk, plaintext/ciphertext letter strips, wax-brass keys ----------
+class Cipher(Sec):
+    head = "P052"; body = "Carlito"; tsize = 31; size = 19
+    pad, gap = 0.1, 0.8
+
+    @property
+    def bg(self): return T.card
+
+    def disk(self, s, cx, cy, r):
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, T.ink)
+        oval(s, cx - r * 0.76, cy - r * 0.76, r * 1.52, r * 1.52, T.accent)
+        oval(s, cx - r * 0.52, cy - r * 0.52, r * 1.04, r * 1.04, T.card, line=T.ink, lw=2)
+        for k in range(26):
+            a = math.radians(90 - k * 360 / 26)
+            for rr, ch, col in ((0.88, chr(65 + k), WHITE), (0.64, chr(65 + (k + 3) % 26), T.ink)):
+                text(s, cx + r * rr * math.cos(a) - 0.18, cy - r * rr * math.sin(a) - 0.13, 0.36, 0.26, ch, round(r * 5.2), True, col, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        for k in range(26):
+            a = math.radians(90 - (k + 0.5) * 360 / 26)
+            pline(s, [(cx + r * 0.52 * math.cos(a), cy - r * 0.52 * math.sin(a)), (cx + r * math.cos(a), cy - r * math.sin(a))], T.line, 0.5)
+        self.key(s, cx - r * 0.3, cy, r * 0.6, T.ink)
+
+    def key(self, s, x, cy, w, color):
+        d = w * 0.42
+        oval(s, x, cy - d / 2, d, d, None, line=color, lw=max(1.5, w * 4))
+        rect(s, x + d, cy - w * 0.045, w - d, w * 0.09, color)
+        for f in (0.78, 0.92): rect(s, x + w * f, cy, w * 0.07, w * 0.19, color)
+
+    def strip(self, s, x, y, word, d, fill, color):
+        for k, ch in enumerate(word):
+            chip(s, x + k * (d + 0.05), y, d, d, ch, fill, color, round(d * 34), line=T.ink)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        self.disk(s, 9.9, 3.75, 2.85)
+        text(s, 0.9, 0.8, 5.8, 0.35, "C = Enc(K, P)   ·   " + spec.get("kicker", "KELAS").upper(), 13, True, T.accent, gap=0, font=MONO)
+        text(s, 0.9, 1.5, 5.8, 2.8, sl["title"], fit(sl["title"], 50, 40), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.35, 5.4, 1.1, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        self.strip(s, 0.9, 5.65, "RAHASIA", 0.42, WHITE, T.ink)
+        self.strip(s, 0.9, 6.2, caesar("RAHASIA"), 0.42, T.ink, WHITE)
+        text(s, 4.35, 5.9, 1.6, 0.4, "geser +3", 12, True, T.accent, gap=0, font=MONO)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 0.14, T.ink)
+        k = kick(sl).upper()
+        text(s, 0.6, 0.38, 10.5, 0.3, f"{k}   →   {caesar(k)}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.76, 10.6, sl["title"])
+        oval(s, 11.7, 0.38, 1.1, 1.1, T.ink); oval(s, 11.86, 0.54, 0.78, 0.78, T.accent); oval(s, 12.02, 0.7, 0.46, 0.46, T.card)
+        text(s, 12.02, 0.7, 0.46, 0.46, chr(65 + (n - 2) % 26), 14, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        for j in range(55):  # perforated tape
+            oval(s, 0.62 + j * 0.222, 1.68 + (0.05 if (j * 7 + n) % 3 == 0 else 0), 0.07, 0.07, T.ink if (j * 5 + n) % 4 else T.line)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"K = {n:02d}  ·  {n} / {N}", T.grey, T.accent)
+
+    def mark(self, s, x, cy, i):
+        chip(s, x, cy - 0.27, 0.5, 0.54, chr(65 + i), T.ink, WHITE, 15, kind=M.ROUNDED_RECTANGLE)
+        chip(s, x + 0.34, cy + 0.07, 0.27, 0.27, chr(68 + i), T.accent, WHITE, 8)
+
+    def rowbg(self, s, x, y, w, h, i): pline(s, [(x + 0.8, y + h - 0.01), (x + w, y + h - 0.01)], T.line, 1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.ink, lw=1.5)
+        rect(s, x + 0.08, y + 0.08, w - 0.16, h - 0.16, None, line=T.accent, lw=0.75)
+        self.key(s, x + w - 0.85, y + 0.36, 0.6, T.accent)
+        self.src(s, code, x + 0.3, y + 0.62, w - 0.55, h - 0.8, T.ink)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        self.key(s, x + 0.3, y + h / 2, 0.85, T.accent)
+        text(s, x + 1.45, y, w - 1.7, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 68. Ethical hacking: engagement rail (kill chain phases), target reticle, scope tape ----------
+class Reticle(Sec):
+    head = "Ubuntu"; body = "Ubuntu"; tsize = 29; size = 18
+    pad, gap = 0.1, 0.65; cut = 0.4; half = 15
+    PHASES = ("SCOPE", "RECON", "SCAN", "EXPLOIT", "POST", "REPORT")
+
+    def target(self, s, cx, cy, r, color, hot):
+        for f, lw in ((1, 3), (0.68, 1.5), (0.36, 1.5)):
+            oval(s, cx - r * f, cy - r * f, 2 * r * f, 2 * r * f, None, line=color, lw=lw)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            pline(s, [(cx + dx * r * 0.2, cy + dy * r * 0.2), (cx + dx * r * 1.18, cy + dy * r * 1.18)], color, 2)
+        oval(s, cx - r * 0.09, cy - r * 0.09, r * 0.18, r * 0.18, hot)
+
+    def tape(self, s, y, h):
+        rect(s, 0, y, W, h, T.accent)
+        for k in range(30):
+            fpoly(s, [(k * 0.46, y + h), (k * 0.46 + 0.2, y), (k * 0.46 + 0.38, y), (k * 0.46 + 0.18, y + h)], T.ink)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.target(s, 10.1, 3.2, 2.1, T.mid, T.accent)
+        for x, y, lb in ((8.55, 1.6, "10.10.10.5"), (11.15, 4.55, "lab.local")):
+            rect(s, x, y, 0.14, 0.14, T.accent); text(s, x + 0.2, y - 0.05, 1.6, 0.25, lb, 10, True, WHITE, gap=0, font=MONO)
+        text(s, 0.9, 0.75, 7, 0.35, "ENGAGEMENT  ·  " + spec.get("kicker", "KELAS").upper(), 13, True, T.accent, gap=0, font=MONO)
+        text(s, 0.9, 1.35, 6.5, 2.8, sl["title"], fit(sl["title"], 46, 38), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.25, 6.3, 1.1, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        for k, p in enumerate(self.PHASES):
+            fpoly(s, [(0.9 + k * 1.93, 5.55), (2.6 + k * 1.93, 5.55), (2.82 + k * 1.93, 5.8), (2.6 + k * 1.93, 6.05), (0.9 + k * 1.93, 6.05), (1.12 + k * 1.93, 5.8)], T.accent if k == 0 else T.deep)
+            text(s, 1.05 + k * 1.93, 5.55, 1.6, 0.5, p, 11, True, T.ink if k == 0 else WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        self.tape(s, 6.7, 0.28)
+        text(s, 0.9, 7.04, 11.5, 0.3, "HANYA PADA TARGET BERIZIN / LAB SENDIRI", 11, True, T.accent, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 1.75, H, T.ink)
+        act = min(5, (n - 2) * 6 // max(1, N - 1))
+        pline(s, [(0.28, 1.0), (0.28, 6.0)], T.mid, 2)
+        for k, p in enumerate(self.PHASES):
+            y = 1.0 + k
+            fpoly(s, [(0.28, y - 0.15), (0.43, y), (0.28, y + 0.15), (0.13, y)], T.accent if k <= act else T.ink, line=T.accent, lw=1.5)
+            text(s, 0.55, y - 0.15, 1.15, 0.3, p, 11, True, T.accent if k == act else WHITE if k < act else T.grey, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 2.15, 0.38, 8.5, 0.3, f"[+] {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 2.15, 0.76, 9.4, sl["title"])
+        self.target(s, 12.2, 0.85, 0.48, T.ink, T.accent)
+        pline(s, [(2.15, 1.65), (12.75, 1.65)], T.line, 1.5)
+        return (2.15, 1.9, 10.6, 4.9)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"lab berizin  ·  {n} / {N}", T.grey, T.accent, 2.15)
+
+    def mark(self, s, x, cy, i): self.target(s, x + 0.2, cy, 0.17, T.ink, T.accent)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.05, w, h - 0.1, T.card)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        fpoly(s, [(x, y), (x + w - 0.35, y), (x + w, y + 0.35), (x + w, y + h), (x, y + h)], T.ink)
+        rect(s, x, y, 0.09, h, T.accent)
+        text(s, x + 0.3, y + 0.12, w - 1, 0.3, "payload  //  lab", 10, True, T.accent, gap=0, font=MONO)
+        self.src(s, code, x + 0.3, y + 0.55, w - 0.5, h - 0.7, C("F3E9E3"))
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light, line=T.accent, lw=1.5)
+        chip(s, x + 0.2, y + h / 2 - 0.18, 0.9, 0.36, "SCOPE", T.accent, T.ink)
+        text(s, x + 1.35, y, w - 1.6, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 69. SOC: SIEM alert queue, event-rate histogram with spike, severity column ----------
+class Siem(Sec):
+    head = "Noto Sans"; body = "Noto Sans"; tsize = 28; size = 17
+    pad, gap = 0.1, 1.0; cut = 0.42; half = 15
+    dark = True
+    SEV = (("CRIT", C("F43F5E")), ("HIGH", C("FB923C")), ("MED", C("FACC15")), ("LOW", C("4ADE80")), ("INFO", C("94A3B8")))
+
+    @property
+    def bg(self): return T.ink
+    @property
+    def panel(self): return mix(T.ink, WHITE, 0.07)
+
+    def histo(self, s, x, y, w, h, bars, spike):
+        step = w / bars
+        for k in range(bars):
+            v = 1.0 if k == spike else 0.62 if abs(k - spike) == 1 else 0.14 + 0.28 * abs(math.sin(k * 1.9) * math.cos(k * 0.7))
+            rect(s, x + k * step, y + h * (1 - v), step * 0.7, h * v, self.SEV[0][1] if k == spike else self.SEV[1][1] if abs(k - spike) == 1 else T.accent)
+        rect(s, x, y + h + 0.03, w, 0.02, T.mid)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        text(s, 0.9, 0.75, 7, 0.35, "● LIVE  ·  " + spec.get("kicker", "KELAS").upper(), 13, True, T.accent, gap=0, font=MONO)
+        text(s, 0.9, 1.35, 6.4, 2.6, sl["title"], fit(sl["title"], 48, 40), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 3.95, 6.2, 1.1, spec.get("subtitle", ""), 16, color=SLATE, gap=0, font=self.body)
+        rect(s, 7.65, 0.7, 5.1, 4.2, self.panel, line=T.mid, lw=1)
+        text(s, 7.85, 0.82, 3, 0.3, "ALERT QUEUE", 11, True, WHITE, gap=0, font=MONO)
+        for k, (sv, ev) in enumerate(((0, "log security dihapus"), (1, "brute force SSH"), (1, "proses anak ganjil"), (2, "login luar jam kerja"), (3, "port scan internal"), (4, "update agen selesai"))):
+            y = 1.3 + k * 0.57
+            rect(s, 7.85, y, 4.7, 0.47, T.ink)
+            chip(s, 7.95, y + 0.08, 0.68, 0.31, self.SEV[sv][0], self.SEV[sv][1], T.ink, 9)
+            text(s, 8.8, y, 3.7, 0.47, ev, 11, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, 0.9, 5.2, 3, 0.25, "events / menit", 10, color=SLATE, gap=0, font=MONO)
+        self.histo(s, 0.9, 5.5, 11.85, 1.3, 72, 51)
+
+    def chrome(self, s, n, sl):
+        sv, col = self.SEV[(n - 2) % 5]
+        rect(s, 0, 0, W, 1.62, self.panel)
+        rect(s, 0, 0, 0.14, 1.62, col)
+        chip(s, 0.6, 0.3, 0.75, 0.32, sv, col, T.ink, 10)
+        text(s, 1.55, 0.31, 6.8, 0.3, f"SOC-{n:04d}  ·  {kick(sl).upper()}", 12, True, SLATE, gap=0, font=MONO)
+        self.title(s, 0.6, 0.78, 9.0, sl["title"], color=WHITE)
+        self.histo(s, 9.85, 0.4, 2.85, 0.85, 20, (n * 7) % 16 + 2)
+        return (0.6, 1.9, 12.1, 4.9)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"event {n} / {N}", SLATE, T.accent)
+
+    def mark(self, s, x, cy, i):
+        col = self.SEV[i % 5][1]
+        rect(s, x - 0.1, cy - 0.22, 0.07, 0.44, col)
+        text(s, x + 0.08, cy - 0.15, 0.85, 0.3, f"09:{14 + i * 7:02d}", 11, True, col, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.035, w, h - 0.07, self.panel)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(T.ink, BLACK, 0.45), line=T.mid, lw=1)
+        rect(s, x, y, w, 0.4, self.panel)
+        text(s, x + 0.2, y, w - 0.4, 0.4, "search  ›  raw events", 10, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        self.src(s, code, x + 0.25, y + 0.55, w - 0.4, h - 0.65, C("DCEBFA"))
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, self.panel, line=T.accent, lw=1.25)
+        chip(s, x + 0.2, y + h / 2 - 0.18, 1.0, 0.36, "TRIASE", T.accent, T.ink)
+        text(s, x + 1.45, y, w - 1.7, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 70. Forensik: manila case folder, evidence tape, fingerprint, numbered evidence tents ----------
+class Evidence(Sec):
+    head = "Nimbus Mono PS"; body = "Carlito"; tsize = 28; size = 19
+    pad, gap = 0.2, 0.8
+    TAPE = C("F5C518")
+
+    @property
+    def bg(self): return T.card
+    PAPER = C("FFFDF7")
+
+    def tape(self, s, x, y, w, label, rot=0, h=0.42):
+        rect(s, x, y, w, h, self.TAPE, rot=rot)
+        text(s, x, y, w, h, label, 12, True, BLACK, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO).rotation = rot
+
+    def finger(self, s, cx, cy, r, color):
+        for k in range(8):
+            f = r * (k + 1) / 8
+            a0 = -35 + (k * 53) % 70
+            for p, q in ((a0, a0 + 150), (a0 + 168, a0 + 318)):
+                pts = [(cx + f * 0.78 * math.cos(math.radians(p + (q - p) * t / 18)), cy - f * math.sin(math.radians(p + (q - p) * t / 18))) for t in range(19)]
+                pline(s, pts, color, max(1, r * 1.6))
+
+    def tent(self, s, x, cy, label, w=0.52, h=0.46):
+        fpoly(s, [(x + w * 0.2, cy - h / 2), (x + w * 0.8, cy - h / 2), (x + w, cy + h / 2), (x, cy + h / 2)], self.TAPE, line=T.ink, lw=1)
+        text(s, x - 0.1, cy - h / 2, w + 0.2, h, label, 13, True, BLACK, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.line)
+        rrect(s, 0.5, 0.55, 3.4, 0.7, T.card, adj=0.25)
+        rect(s, 0.5, 0.95, 12.35, 6.1, T.card)
+        text(s, 0.75, 0.64, 3.0, 0.3, "BERKAS KASUS", 13, True, T.ink, gap=0, font=MONO)
+        rect(s, 8.45, 1.4, 3.9, 4.7, self.PAPER, line=T.line, lw=1, rot=3)
+        self.finger(s, 10.4, 3.45, 1.55, T.ink)
+        text(s, 8.8, 5.25, 3.3, 0.6, ["BB-01  sidik digital", "sha256: 9f86d081…0a08"], 11, True, T.ink, gap=2, font=MONO, align=PP_ALIGN.CENTER).rotation = 3
+        text(s, 1.0, 1.4, 6.5, 0.35, spec.get("kicker", "KELAS").upper() + "  ·  CHAIN OF CUSTODY", 12, True, T.accent, gap=0, font=MONO)
+        text(s, 1.0, 1.95, 6.9, 2.5, sl["title"], fit(sl["title"], 42, 36), True, T.ink, gap=0, font=self.head)
+        text(s, 1.0, 4.45, 6.5, 1.1, spec.get("subtitle", ""), 17, color=T.ink, gap=0, font=self.body)
+        self.tape(s, -0.2, 6.15, 13.8, "BARANG BUKTI  ·  JANGAN DIUBAH  ·  BARANG BUKTI  ·  JANGAN DIUBAH", -2, 0.5)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 0.62, T.line)
+        k = kick(sl).upper()
+        rrect(s, 0.45, 0.2, 0.5 + len(k) * 0.11, 0.7, T.card, adj=0.2)
+        text(s, 0.65, 0.3, 0.4 + len(k) * 0.11, 0.3, k, 11, True, T.accent, gap=0, font=MONO)
+        rect(s, 0.3, 0.62, 12.73, 6.35, self.PAPER)
+        self.title(s, 0.65, 0.92, 9.9, sl["title"])
+        self.tape(s, 10.85, 0.92, 2.35, f"BUKTI #{n - 1:03d}", 4)
+        pline(s, [(0.65, 1.74), (12.7, 1.74)], T.ink, 1.5)
+        return (0.65, 1.95, 12.05, 4.85)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"hal. {n} / {N}  ·  paraf: ______", T.ink, T.accent)
+
+    def mark(self, s, x, cy, i): self.tent(s, x - 0.1, cy, str(i + 1))
+
+    def rowbg(self, s, x, y, w, h, i): pline(s, [(x + 0.8, y + h - 0.01), (x + w, y + h - 0.01)], T.line, 1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.ink)
+        text(s, x + 0.25, y + 0.14, w - 0.5, 0.3, "salinan kerja (read-only)", 10, True, self.TAPE, gap=0, font=MONO)
+        self.src(s, code, x + 0.25, y + 0.58, w - 0.4, h - 0.72, C("F4EEDC"))
+        for px in (x - 0.15, x + w - 0.45): rect(s, px, y - 0.06, 0.6, 0.18, self.TAPE, rot=-35 if px < x else 35)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light, line=T.ink, lw=1)
+        oval(s, x + 0.18, y + h / 2 - 0.09, 0.18, 0.18, self.PAPER, line=T.ink, lw=1.25)  # tag eyelet
+        text(s, x + 0.52, y, 1.0, h, "CATATAN", 12, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, x + 1.7, y, w - 1.9, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 71. Python untuk security: port-scan matrix, indentation guides, two-tone blocks ----------
+class PortScan(Sec):
+    head = "Ubuntu"; body = "Carlito"; tsize = 30; size = 19
+    pad, gap = 0.45, 0.62
+    YEL = C("FFD43B")
+    OPEN = (2, 9, 16, 23, 31)
+
+    def blocks(self, s, x, y, d):  # two overlapping blocks, blue + yellow
+        rrect(s, x, y, 1.5 * d, 1.5 * d, T.accent, adj=0.2)
+        rrect(s, x + 0.7 * d, y + 0.7 * d, 1.5 * d, 1.5 * d, self.YEL, adj=0.2)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.blocks(s, 0.9, 0.7, 0.32)
+        text(s, 1.9, 0.9, 6, 0.35, "import socket  # " + spec.get("kicker", "KELAS").lower(), 13, True, self.YEL, gap=0, font=MONO)
+        text(s, 0.9, 1.75, 6.3, 2.7, sl["title"], fit(sl["title"], 48, 40), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.5, 6.0, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0, font=self.body)
+        ports = (21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 389, 443, 445, 587, 636, 993, 995, 1433, 1521, 2049, 3000, 3306, 3389, 4444, 5000, 5432, 5900, 6379, 8000, 8080, 8443, 9000, 9200, 11211, 27017, 50000)
+        for k, p in enumerate(ports):
+            on = k in (1, 5, 11, 21, 29)
+            chip(s, 7.55 + (k % 6) * 0.87, 1.0 + (k // 6) * 0.75, 0.78, 0.65, str(p), self.YEL if on else T.deep, T.ink if on else SLATE, 11)
+        rect(s, 7.55, 5.7, 0.22, 0.22, self.YEL); text(s, 7.85, 5.7, 1, 0.22, "open", 11, color=WHITE, gap=0, font=MONO)
+        rect(s, 8.9, 5.7, 0.22, 0.22, T.deep); text(s, 9.2, 5.7, 1, 0.22, "closed", 11, color=WHITE, gap=0, font=MONO)
+        text(s, 0.9, 6.35, 11.8, 0.35, ">>> s.connect_ex((host, 443))  # 0", 14, color=SLATE, gap=0, font=MONO)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W / 2, 0.16, T.accent); rect(s, W / 2, 0, W / 2, 0.16, self.YEL)
+        text(s, 0.6, 0.42, 9, 0.3, f"def {re.sub(r'[^a-z0-9]+', '_', kick(sl).lower()).strip('_')}(target):", 13, True, T.accent, gap=0, font=MONO)
+        rect(s, 0.68, 0.82, 0.02, 5.98, T.line)  # indentation guide
+        self.title(s, 0.98, 0.84, 9.6, sl["title"])
+        for k in range(12):
+            rect(s, 11.0 + (k % 6) * 0.3, 0.48 + (k // 6) * 0.3, 0.25, 0.25, self.YEL if k == (n * 5) % 12 else T.accent if k == (n * 7 + 3) % 12 else T.line)
+        return (0.98, 1.85, 11.75, 4.95)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"return {n}  # dari {N}", T.grey, T.accent, 0.98)
+
+    def mark(self, s, x, cy, i):
+        chip(s, x - 0.45, cy - 0.18, 0.72, 0.36, (":22", ":53", ":80", ":443", ":8080")[i % 5], T.accent, WHITE, 11)
+        rect(s, x + 0.27, cy - 0.18, 0.1, 0.36, self.YEL)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.05, w, h - 0.1, T.card)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.ink, adj=0.03)
+        rect(s, x + 0.25, y, 1.5, 0.09, T.accent); rect(s, x + 1.75, y, 0.7, 0.09, self.YEL)
+        text(s, x + 0.25, y + 0.2, w - 0.5, 0.3, "tool.py", 10, True, self.YEL, gap=0, font=MONO)
+        self.src(s, code, x + 0.25, y + 0.62, w - 0.4, h - 0.75, C("E6EEF7"))
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(self.YEL, WHITE, 0.72))
+        rect(s, x, y, 0.1, h, self.YEL)
+        text(s, x + 0.3, y, 1.5, h, "# NOTE:", 13, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, x + 1.65, y, w - 1.9, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 72. OSINT: magnifying lens over an entity link chart, pivot trail, source grading ----------
+class Lens(Sec):
+    head = "URW Bookman"; body = "Carlito"; tsize = 28; size = 19
+    pad, gap = 0.15, 0.75
+    PIVOT = ("domain", "email", "username", "foto", "lokasi")
+
+    def glass(self, s, cx, cy, r, ring, fill=None):
+        pline(s, [(cx + r * 0.72, cy + r * 0.72), (cx + r * 1.55, cy + r * 1.55)], ring, max(3, r * 13))
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, fill, line=ring, lw=max(2, r * 6))
+
+    def entity(self, s, cx, cy, kind, label):
+        rrect(s, cx - 0.78, cy - 0.28, 1.56, 0.56, WHITE, line=T.ink, lw=1.25, adj=0.5)
+        oval(s, cx - 0.71, cy - 0.21, 0.42, 0.42, T.accent)
+        text(s, cx - 0.71, cy - 0.21, 0.42, 0.42, kind, 12, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, cx - 0.23, cy - 0.28, 0.98, 0.56, label, 10, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        c = (10.0, 3.2)
+        nodes = ((8.2, 1.1, "@", "email"), (11.8, 1.0, "W", "whois"), (7.85, 5.6, "#", "akun"), (11.9, 5.9, "P", "lokasi"), (10.1, 6.6, "F", "metadata"))
+        for x, y, _, _ in nodes: pline(s, [c, (x, y)], T.grey, 1.25)
+        self.glass(s, *c, 1.4, T.ink, WHITE)
+        self.entity(s, c[0], c[1], "D", "contoh.id")
+        text(s, c[0] - 1, c[1] + 0.45, 2, 0.3, "target fiktif", 10, color=T.grey, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        for nd in nodes: self.entity(s, *nd)
+        text(s, 0.9, 0.8, 5.8, 0.35, "SUMBER TERBUKA  ·  " + spec.get("kicker", "KELAS").upper(), 13, True, T.accent, gap=0, font=MONO)
+        text(s, 0.9, 1.55, 5.9, 2.8, sl["title"], fit(sl["title"], 44, 36), True, T.ink, gap=0, font=self.head)
+        text(s, 0.9, 4.45, 5.4, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        rrect(s, 0.9, 6.05, 5.4, 0.5, WHITE, line=T.ink, lw=1.5, adj=0.5)
+        text(s, 1.2, 6.05, 4.4, 0.5, "site:contoh.id filetype:pdf", 12, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        self.glass(s, 5.9, 6.27, 0.1, T.accent)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 1.75, T.card)
+        text(s, 0.6, 0.35, 8, 0.3, kick(sl).upper(), 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.6, 0.82, 10.5, sl["title"])
+        self.glass(s, 12.0, 0.72, 0.38, T.ink, WHITE)
+        text(s, 11.62, 0.34, 0.76, 0.76, f"{n:02d}", 13, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        pline(s, [(0.6, 1.75), (12.7, 1.75)], T.ink, 1.5)
+        act = (n - 2) % 5
+        for k in range(5): oval(s, 0.6 + k * 2.99 - 0.08 + (0.08 if k == 0 else -0.08 if k == 4 else 0), 1.67, 0.16, 0.16, T.accent if k == act else WHITE, line=T.ink, lw=1.25)
+        return (0.6, 2.05, 12.1, 4.75)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"pivot: {self.PIVOT[(n - 2) % 5]} → {self.PIVOT[(n - 1) % 5]}  ·  {n} / {N}", T.grey, T.accent)
+
+    def mark(self, s, x, cy, i): self.glass(s, x + 0.17, cy - 0.04, 0.15, T.accent, T.light)
+
+    def rowbg(self, s, x, y, w, h, i): pline(s, [(x + 0.8, y + h - 0.01), (x + w, y + h - 0.01)], T.line, 1)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.card, line=T.ink, lw=1.5, adj=0.04)
+        rrect(s, x + 0.18, y + 0.14, w - 0.36, 0.42, WHITE, line=T.line, adj=0.5)
+        text(s, x + 0.42, y + 0.14, w - 1.2, 0.42, "query", 11, True, T.grey, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        self.glass(s, x + w - 0.55, y + 0.32, 0.09, T.accent)
+        self.src(s, code, x + 0.3, y + 0.75, w - 0.45, h - 0.9, T.ink)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rrect(s, x, y, w, h, T.ink, adj=0.5)
+        chip(s, x + 0.22, y + h / 2 - 0.25, 0.5, 0.5, "A1", T.accent, WHITE, 12, kind=M.OVAL)
+        text(s, x + 0.95, y, w - 1.3, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 73. Analisis malware: specimen under containment, hex dump gutter, biohazard rings ----------
+class Specimen(Sec):
+    head = "DejaVu Sans"; body = "DejaVu Sans"; tsize = 26; size = 16
+    pad, gap = 0.2, 0.75; cut = 0.41; half = 14
+    dark = True
+
+    @property
+    def bg(self): return T.ink
+
+    def hazard(self, s, cx, cy, r, color, back):
+        pts = [(cx + r * 0.46 * math.cos(math.radians(a)), cy - r * 0.46 * math.sin(math.radians(a))) for a in (90, 210, 330)]
+        for px, py in pts: oval(s, px - r * 0.54, py - r * 0.54, r * 1.08, r * 1.08, None, line=color, lw=max(1.5, r * 9))
+        oval(s, cx - r * 0.34, cy - r * 0.34, r * 0.68, r * 0.68, back, line=color, lw=max(1.5, r * 7))
+        oval(s, cx - r * 0.11, cy - r * 0.11, r * 0.22, r * 0.22, color)
+
+    def dump(self, s, x, y, rows, n, w, sz, color):
+        lines = [f"{(n * 16 + r) * 16:06x}  " + " ".join(f"{(n * 31 + r * 17 + k * 73) % 256:02x}" for k in range(w)) for r in range(rows)]
+        text(s, x, y, w * 0.32 + 1.2, rows * 0.27, lines, sz, color=color, gap=3, font=MONO)
+
+    def contain(self, s, x, y, w, h, color):
+        r = rect(s, x, y, w, h, None, line=color, lw=1.5)
+        r.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.dump(s, 0.9, 5.55, 5, 3, 16, 11, T.mid)
+        self.contain(s, 8.3, 0.7, 4.35, 5.9, T.accent)
+        oval(s, 8.7, 1.25, 3.55, 3.55, T.deep, line=SLATE, lw=2)
+        oval(s, 8.88, 1.43, 3.19, 3.19, None, line=T.mid, lw=1)
+        self.hazard(s, 10.48, 2.95, 1.15, T.accent, T.deep)
+        text(s, 8.5, 5.05, 4.0, 1.0, ["SAMPLE-001.bin", "status: KARANTINA", "jaringan: terisolasi"], 12, True, WHITE, gap=3, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, 0.9, 0.8, 7, 0.35, "SANDBOX  ·  " + spec.get("kicker", "KELAS").upper(), 13, True, T.accent, gap=0, font=MONO)
+        text(s, 0.9, 1.45, 6.9, 2.6, sl["title"], fit(sl["title"], 42, 34), True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 4.05, 6.6, 1.2, spec.get("subtitle", ""), 16, color=SLATE, gap=0, font=self.body)
+
+    def chrome(self, s, n, sl):
+        self.hazard(s, 0.95, 0.9, 0.46, T.accent, T.ink)
+        text(s, 1.75, 0.4, 7.5, 0.3, f"SAMPLE-{n:03d}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 1.75, 0.8, 8.2, sl["title"], color=WHITE)
+        self.dump(s, 10.15, 0.38, 4, n, 4, 9, T.mid)
+        self.contain(s, 0.45, 1.65, 12.4, 5.27, T.mid)
+        return (0.7, 1.87, 11.9, 4.85)
+
+    def foot(self, s, n, sl): self.footer(s, spec["deck"], f"offset 0x{n * 16:04x}  ·  {n} / {N}", SLATE, T.accent)
+
+    def mark(self, s, x, cy, i):
+        chip(s, x - 0.08, cy - 0.17, 0.58, 0.34, ("4D", "5A", "90", "E8", "CC")[i % 5], T.deep, T.accent, 11, line=T.accent)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + h - 0.015, w, 0.012, T.deep)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, mix(T.ink, BLACK, 0.5), line=T.accent, lw=1)
+        rect(s, x, y, w, 0.38, T.accent)
+        text(s, x + 0.22, y, w - 0.4, 0.38, "analisis statis  ·  jangan dieksekusi di host", 10, True, T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        self.src(s, code, x + 0.22, y + 0.55, w - 0.35, h - 0.65, C("F5E6FA"))
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.deep)
+        self.hazard(s, x + 0.5, y + h / 2 + 0.02, 0.27, T.accent, T.deep)
+        text(s, x + 1.0, y, w - 1.2, h, note, 14, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- 74. GRC: policy manual with numbered clauses, 5x5 risk matrix, approval stamp ----------
+class Matrix(Sec):
+    head = "C059"; body = "Carlito"; tsize = 29; size = 19
+    pad, gap = 0.15, 0.95
+    RISK = (C("4C9A5B"), C("E8C13A"), C("E07B2F"), C("C23B32"))
+
+    def heat(self, s, x, y, d, hot=None, labels=False):
+        for r in range(5):
+            for c in range(5):
+                v = (5 - r) * (c + 1)
+                col = self.RISK[0 if v <= 4 else 1 if v <= 9 else 2 if v <= 14 else 3]
+                if labels: chip(s, x + c * d, y + r * d, d - 0.05, d - 0.05, str(v), col, WHITE, 13)
+                else: rect(s, x + c * d, y + r * d, d - 0.025, d - 0.025, col if (r, c) == hot else mix(col, WHITE, 0.62))
+        if hot: rect(s, x + hot[1] * d - 0.02, y + hot[0] * d - 0.02, d + 0.015, d + 0.015, None, line=T.ink, lw=1.75)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.card)
+        rect(s, 0, 0, 0.42, H, T.ink); rect(s, 0.52, 0, 0.05, H, T.accent)
+        text(s, 1.15, 0.8, 6.5, 0.35, "DOKUMEN KEBIJAKAN  ·  " + spec.get("kicker", "KELAS").upper(), 13, True, T.accent, gap=0, font=MONO)
+        text(s, 1.15, 1.5, 6.4, 2.8, sl["title"], fit(sl["title"], 44, 36), True, T.ink, gap=0, font=self.head)
+        rect(s, 1.15, 4.4, 1.6, 0.06, T.accent)
+        text(s, 1.15, 4.65, 6.0, 1.2, spec.get("subtitle", ""), 17, color=T.grey, gap=0, font=self.body)
+        for k, (a, b) in enumerate((("Versi", "1.0"), ("Pemilik", "CISO"), ("Tinjauan", "tahunan"))):
+            rect(s, 1.15 + k * 1.9, 6.0, 1.9, 0.75, WHITE, line=T.ink, lw=1)
+            text(s, 1.25 + k * 1.9, 6.07, 1.7, 0.65, [a.upper(), b], 11, True, T.ink, gap=3, font=MONO)
+        self.heat(s, 8.4, 1.1, 0.82, labels=True)
+        text(s, 8.4, 5.3, 4.1, 0.3, "DAMPAK →", 11, True, T.ink, gap=0, align=PP_ALIGN.CENTER, font=MONO)
+        text(s, 5.95, 2.95, 4.1, 0.3, "KEMUNGKINAN →", 11, True, T.ink, gap=0, align=PP_ALIGN.CENTER, font=MONO).rotation = -90
+        oval(s, 10.85, 5.55, 1.45, 1.45, None, line=T.accent, lw=3, rot=-12)
+        oval(s, 10.97, 5.67, 1.21, 1.21, None, line=T.accent, lw=1)
+        text(s, 10.85, 5.55, 1.45, 1.45, "DISAHKAN", 12, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO).rotation = -12
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 0.18, H, T.ink); rect(s, 0.24, 0, 0.03, H, T.accent)
+        text(s, 0.65, 0.4, 9.5, 0.3, f"KLAUSUL {n - 1}  ·  {kick(sl).upper()}", 12, True, T.accent, gap=0, font=MONO)
+        self.title(s, 0.65, 0.8, 10.4, sl["title"])
+        self.heat(s, 11.7, 0.38, 0.21, hot=((n * 3) % 5, (n * 2) % 5))
+        rect(s, 0.65, 1.68, 12.05, 0.03, T.ink); rect(s, 0.65, 1.75, 12.05, 0.012, T.ink)
+        return (0.65, 1.98, 12.05, 4.82)
+
+    def foot(self, s, n, sl):
+        self.footer(s, spec["deck"], f"Hal. {n} dari {N}  ·  v1.0", T.grey, T.accent, 0.65)
+
+    def mark(self, s, x, cy, i):
+        text(s, x - 0.1, cy - 0.17, 0.75, 0.34, f"{self.num}.{i + 1}", 13, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.RIGHT, font=MONO)
+        rect(s, x + 0.76, cy - 0.2, 0.025, 0.4, T.ink)
+
+    def bullets(self, s, items, box, size=None):
+        self.num = len(prs.slides) - 1
+        super().bullets(s, items, box, size)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.05, w, h - 0.1, T.card if i % 2 == 0 else WHITE)
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, WHITE, line=T.ink, lw=1.25)
+        rect(s, x, y, w, 0.42, T.ink)
+        text(s, x + 0.22, y, w - 0.4, 0.42, "LAMPIRAN  ·  REGISTER", 10, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        self.src(s, code, x + 0.22, y + 0.6, w - 0.35, h - 0.72, T.ink)
+
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, T.light)
+        for k, c in enumerate(self.RISK): rect(s, x, y + k * h / 4, 0.12, h / 4, c)
+        text(s, x + 0.35, y, 1.4, h, "KONTROL", 12, True, T.accent, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        text(s, x + 1.7, y, w - 1.9, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+STYLES = {"kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
+          "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
           "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip,

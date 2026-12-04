@@ -1,0 +1,396 @@
+{
+ "theme": "pysec",
+ "deck": "Python untuk Security",
+ "kicker": "KELAS",
+ "subtitle": "Log, integritas file, HMAC, IOC, audit lokal, laporan, dan alat CLI yang teruji",
+ "slides": [
+  {
+   "title": "Python untuk Security"
+  },
+  {
+   "title": "Python di meja kerja defender",
+   "kicker": "FONDASI",
+   "bullets": [
+    "Membaca ribuan baris log tanpa mata lelah",
+    "Memeriksa apakah file berubah diam-diam",
+    "Mengaudit konfigurasi milik sendiri secara berulang",
+    "Mengubah temuan menjadi laporan yang bisa dibaca tim"
+   ]
+  },
+  {
+   "title": "Aturan main: izin dan lingkup",
+   "kicker": "FONDASI",
+   "bullets": [
+    "Uji hanya sistem milikmu atau yang tertulis diizinkan",
+    "Latihan jaringan di kelas ini hanya ke localhost",
+    "Data log bisa berisi data pribadi: ambil seperlunya",
+    "Catat apa yang dijalankan, kapan, dan pada apa"
+   ],
+   "note": "Tidak yakin boleh? Anggap tidak boleh sampai ada izin tertulis."
+  },
+  {
+   "title": "Lingkungan proyek yang rapi",
+   "kicker": "FONDASI",
+   "bullets": [
+    "Satu proyek, satu virtual environment",
+    "Pustaka bawaan dulu, pustaka luar bila perlu",
+    "Kunci versi di requirements.txt",
+    "Data contoh dipisah dari kode"
+   ],
+   "code": "python3 -m venv .venv\nsource .venv/bin/activate\n# Windows: .venv\\Scripts\\activate\npython -m pip install requests\npython -m pip freeze > requirements.txt"
+  },
+  {
+   "title": "Pagar pengaman di dalam kode",
+   "kicker": "FONDASI",
+   "bullets": [
+    "Validasi target sebelum aksi jaringan apa pun",
+    "ipaddress mengenali alamat loopback",
+    "Tolak secara bawaan, izinkan secara eksplisit"
+   ],
+   "code": "import ipaddress\n\ndef hanya_lokal(host):\n    if host == \"localhost\":\n        return True\n    try:\n        return ipaddress.ip_address(host).is_loopback\n    except ValueError:\n        return False"
+  },
+  {
+   "title": "Baca file besar baris demi baris",
+   "kicker": "PARSING LOG",
+   "bullets": [
+    "Iterasi file object: memori tetap kecil",
+    "errors=\"replace\" agar byte rusak tidak menghentikan",
+    "Generator menyaring tanpa menyimpan semua"
+   ],
+   "code": "def baca(path):\n    with open(path, encoding=\"utf-8\",\n              errors=\"replace\") as f:\n        for baris in f:\n            yield baris.rstrip(\"\\n\")"
+  },
+  {
+   "title": "Dari teks ke data terstruktur",
+   "kicker": "PARSING LOG",
+   "bullets": [
+    "Named group memberi nama tiap bagian",
+    "Baris yang tidak cocok dihitung, bukan dibuang diam-diam",
+    "Hasil parse berupa dict yang konsisten"
+   ],
+   "code": "POLA = re.compile(\n  r\"Failed password for (invalid user )?\"\n  r\"(?P<user>\\S+) from (?P<ip>\\S+) port\")\nm = POLA.search(baris)\nif m:\n    print(m[\"user\"], m[\"ip\"])"
+  },
+  {
+   "title": "Hitung dan urutkan dengan Counter",
+   "kicker": "PARSING LOG",
+   "bullets": [
+    "Counter menghitung nilai yang sama",
+    "most_common(n) memberi peringkat teratas",
+    "defaultdict(set) mengumpulkan nilai unik per kunci"
+   ],
+   "code": "from collections import Counter\nc = Counter(e[\"ip\"] for e in kejadian)\nfor ip, n in c.most_common(3):\n    print(ip, n)"
+  },
+  {
+   "title": "Waktu dan jendela geser",
+   "kicker": "PARSING LOG",
+   "bullets": [
+    "Parse waktu menjadi datetime, jangan bandingkan teks sembarangan",
+    "Simpan zona waktu; gabungkan sumber dalam UTC",
+    "Ambang: N kejadian dalam rentang T detik",
+    "Alert adalah petunjuk, bukan vonis"
+   ],
+   "note": "Jam server yang meleset membuat urutan kejadian ikut salah. Aktifkan NTP."
+  },
+  {
+   "title": "Hash sebagai sidik jari file",
+   "kicker": "HASH DAN INTEGRITAS",
+   "bullets": [
+    "Input sama selalu menghasilkan digest sama",
+    "Satu bit berubah, digest berubah total",
+    "SHA-256: 256 bit atau 64 karakter hex",
+    "MD5 dan SHA-1 sudah tidak aman untuk integritas dari penyerang"
+   ],
+   "code": "import hashlib\nhashlib.sha256(b\"halo\").hexdigest()"
+  },
+  {
+   "title": "Menghitung hash file besar",
+   "kicker": "HASH DAN INTEGRITAS",
+   "bullets": [
+    "Buka dalam mode biner",
+    "Baca per potongan, panggil update",
+    "Python 3.11+: hashlib.file_digest"
+   ],
+   "code": "def sha256_file(path):\n    h = hashlib.sha256()\n    with open(path, \"rb\") as f:\n        while potong := f.read(65536):\n            h.update(potong)\n    return h.hexdigest()"
+  },
+  {
+   "title": "Manifest dan perbandingan",
+   "kicker": "HASH DAN INTEGRITAS",
+   "bullets": [
+    "Manifest: pemetaan path ke digest",
+    "Tiga temuan: ditambah, dihapus, berubah",
+    "Pakai path relatif agar bisa dipindah",
+    "Urutkan hasil supaya laporan stabil"
+   ],
+   "code": "tambah = baru.keys() - lama.keys()\nhapus  = lama.keys() - baru.keys()\nubah   = [p for p in lama.keys() & baru.keys()\n          if lama[p] != baru[p]]"
+  },
+  {
+   "title": "Batas kemampuan hash polos",
+   "kicker": "HASH DAN INTEGRITAS",
+   "bullets": [
+    "Penyerang yang mengubah file bisa mengubah manifest juga",
+    "Simpan manifest di tempat terpisah dan hanya-baca",
+    "Atau beri HMAC dengan kunci yang tidak ada di server itu",
+    "Password butuh fungsi khusus yang lambat, bukan SHA-256 polos"
+   ],
+   "note": "Hash membuktikan file sama dengan acuan, bukan bahwa acuannya jujur."
+  },
+  {
+   "title": "Acak yang tidak bisa ditebak",
+   "kicker": "SECRETS DAN HMAC",
+   "bullets": [
+    "Modul random untuk simulasi, bukan rahasia",
+    "secrets memakai sumber acak sistem operasi",
+    "token_hex(16) menghasilkan 32 karakter hex",
+    "secrets.choice untuk memilih karakter"
+   ],
+   "code": "import secrets\nsecrets.token_hex(16)\nsecrets.token_urlsafe(32)\nsecrets.randbelow(1_000_000)"
+  },
+  {
+   "title": "Rahasia di luar kode",
+   "kicker": "SECRETS DAN HMAC",
+   "bullets": [
+    "Ambil dari environment variable atau secret manager",
+    "Masukkan .env ke .gitignore",
+    "Gagal keras bila rahasia kosong",
+    "Bocor di Git berarti ganti kuncinya"
+   ],
+   "code": "import os\nkunci = os.environ.get(\"KUNCI_LAPORAN\")\nif not kunci:\n    raise SystemExit(\"KUNCI_LAPORAN belum diset\")"
+  },
+  {
+   "title": "HMAC: hash dengan kunci",
+   "kicker": "SECRETS DAN HMAC",
+   "bullets": [
+    "Membuktikan isi utuh dan dibuat pemegang kunci",
+    "Didefinisikan di RFC 2104",
+    "Pakai modul hmac, jangan merakit sendiri",
+    "Bukan enkripsi: isi pesan tetap terbaca"
+   ],
+   "code": "import hmac, hashlib\ntag = hmac.new(kunci, pesan,\n               hashlib.sha256).hexdigest()"
+  },
+  {
+   "title": "Verifikasi yang benar",
+   "kicker": "SECRETS DAN HMAC",
+   "bullets": [
+    "Bandingkan dengan hmac.compare_digest",
+    "== berhenti di perbedaan pertama: bocor lewat waktu",
+    "Sertakan waktu dalam pesan untuk menolak replay",
+    "Hitung tag dari byte mentah yang diterima"
+   ],
+   "code": "def sah(kunci, pesan, tag):\n    benar = hmac.new(kunci, pesan,\n        hashlib.sha256).hexdigest()\n    return hmac.compare_digest(benar, tag)"
+  },
+  {
+   "title": "IOC: jejak yang bisa dicari",
+   "kicker": "REGEX IOC",
+   "bullets": [
+    "IP, domain, URL, hash file, alamat email",
+    "Sumber: laporan insiden dan umpan intelijen",
+    "IOC punya umur: cek tanggal dan konteks",
+    "Cocok dengan IOC memicu pemeriksaan, bukan hukuman"
+   ]
+  },
+  {
+   "title": "Pola dasar yang masuk akal",
+   "kicker": "REGEX IOC",
+   "bullets": [
+    "Regex mencari kandidat, kode memvalidasi",
+    "\\b membatasi agar tidak memotong token",
+    "SHA-256 adalah tepat 64 karakter hex"
+   ],
+   "code": "IP  = r\"\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b\"\nSHA = r\"\\b[a-fA-F0-9]{64}\\b\"\nMD5 = r\"\\b[a-fA-F0-9]{32}\\b\""
+  },
+  {
+   "title": "Validasi dan defang",
+   "kicker": "REGEX IOC",
+   "bullets": [
+    "999.1.1.1 lolos regex tetapi bukan IP",
+    "ipaddress.ip_address menyaring yang tidak sah",
+    "Defang agar tautan berbahaya tidak bisa diklik",
+    "Refang sebelum dicocokkan dengan log"
+   ],
+   "code": "def defang(s):\n    return (s.replace(\"http\", \"hxxp\")\n             .replace(\".\", \"[.]\"))"
+  },
+  {
+   "title": "Jebakan regex",
+   "kicker": "REGEX IOC",
+   "bullets": [
+    "Titik tanpa backslash cocok dengan karakter apa pun",
+    "Kuantifier bersarang bisa memicu backtracking parah",
+    "fullmatch untuk validasi, finditer untuk mencari",
+    "Uji pola dengan contoh yang harus gagal"
+   ],
+   "note": "(a+)+$ pada teks panjang yang tidak cocok bisa membekukan program."
+  },
+  {
+   "title": "Menjalankan perintah dengan daftar",
+   "kicker": "SUBPROCESS AMAN",
+   "bullets": [
+    "Argumen berupa list, tanpa shell",
+    "timeout mencegah proses menggantung",
+    "check=True melempar error saat gagal",
+    "capture_output dan text untuk membaca hasil"
+   ],
+   "code": "r = subprocess.run(\n    [\"ss\", \"-tln\"],\n    capture_output=True, text=True,\n    timeout=10, check=True)\nprint(r.stdout)"
+  },
+  {
+   "title": "Command injection",
+   "kicker": "SUBPROCESS AMAN",
+   "bullets": [
+    "shell=True + input pengguna = perintah tambahan bisa jalan",
+    "Karakter ; | & $() punya arti bagi shell",
+    "Tanpa shell, karakter itu hanya teks biasa",
+    "shlex.quote bila shell benar-benar tidak terhindarkan"
+   ],
+   "code": "# JANGAN\nsubprocess.run(f\"ping -c 1 {host}\", shell=True)\n# LAKUKAN\nsubprocess.run([\"ping\", \"-c\", \"1\", host])"
+  },
+  {
+   "title": "Validasi argumen dan error",
+   "kicker": "SUBPROCESS AMAN",
+   "bullets": [
+    "Input diawali - bisa dibaca sebagai opsi",
+    "Pakai daftar izin untuk nilai yang boleh",
+    "Tangani FileNotFoundError, TimeoutExpired, CalledProcessError",
+    "Jalankan dengan hak akses sekecil mungkin"
+   ]
+  },
+  {
+   "title": "Socket dalam satu halaman",
+   "kicker": "SOCKET DAN PORT",
+   "bullets": [
+    "Alamat IP + port menunjuk satu layanan",
+    "127.0.0.1 dan ::1 adalah loopback",
+    "Bind 0.0.0.0 membuka ke semua antarmuka IPv4",
+    "Selalu pasang timeout"
+   ],
+   "code": "srv = socket.socket()\nsrv.bind((\"127.0.0.1\", 0))  # port bebas\nsrv.listen()\nprint(srv.getsockname()[1])"
+  },
+  {
+   "title": "Memeriksa port di mesin sendiri",
+   "kicker": "SOCKET DAN PORT",
+   "bullets": [
+    "connect_ex mengembalikan 0 bila tersambung",
+    "Selain 0 berarti gagal: tertutup atau terhalang",
+    "Kode ini menolak target selain loopback"
+   ],
+   "code": "def terbuka(port, host=\"127.0.0.1\"):\n    if not hanya_lokal(host):\n        raise ValueError(\"hanya localhost\")\n    with socket.socket() as s:\n        s.settimeout(0.5)\n        return s.connect_ex((host, port)) == 0"
+  },
+  {
+   "title": "Audit: kenyataan vs harapan",
+   "kicker": "SOCKET DAN PORT",
+   "bullets": [
+    "Tulis daftar port yang memang kamu izinkan",
+    "Port terbuka di luar daftar perlu dijelaskan",
+    "Port wajib yang mati juga temuan",
+    "Cocokkan dengan ss -tlnp di Linux"
+   ],
+   "note": "Terbuka di localhost belum tentu terbuka dari luar. Cek juga alamat bind-nya."
+  },
+  {
+   "title": "requests dengan disiplin",
+   "kicker": "AUDIT HTTP",
+   "bullets": [
+    "Selalu isi timeout: tanpa itu bisa menunggu selamanya",
+    "Verifikasi TLS biarkan aktif",
+    "raise_for_status untuk status 4xx dan 5xx",
+    "Hanya situs milikmu atau yang mengizinkan"
+   ],
+   "code": "r = requests.get(\"https://situsmu.example\",\n                 timeout=10)\nr.raise_for_status()\nprint(r.status_code, r.headers.get(\n      \"content-security-policy\"))"
+  },
+  {
+   "title": "Header keamanan utama",
+   "kicker": "AUDIT HTTP",
+   "bullets": [
+    "Strict-Transport-Security: paksa HTTPS di kunjungan berikut",
+    "Content-Security-Policy: batasi sumber skrip dan konten",
+    "X-Content-Type-Options: nosniff",
+    "Referrer-Policy: batasi URL yang ikut terkirim",
+    "frame-ancestors atau X-Frame-Options: cegah clickjacking"
+   ]
+  },
+  {
+   "title": "Menilai, bukan sekadar mencentang",
+   "kicker": "AUDIT HTTP",
+   "bullets": [
+    "Nama header tidak peka huruf besar-kecil",
+    "Periksa nilainya, bukan hanya keberadaannya",
+    "Cookie sesi: Secure, HttpOnly, SameSite",
+    "Header lengkap tidak berarti aplikasi aman"
+   ],
+   "code": "h = {k.lower(): v for k, v in headers.items()}\nif h.get(\"x-content-type-options\",\n         \"\").lower() != \"nosniff\":\n    temuan.append(\"nosniff belum ada\")"
+  },
+  {
+   "title": "CSV dengan modul csv",
+   "kicker": "CSV, PCAP, LAPORAN",
+   "bullets": [
+    "Jangan split(\",\"): koma bisa ada di dalam kutip",
+    "DictReader membaca baris sebagai dict",
+    "newline=\"\" saat membuka file CSV",
+    "Semua nilai terbaca sebagai teks"
+   ],
+   "code": "with open(\"alur.csv\", newline=\"\") as f:\n    for r in csv.DictReader(f):\n        total[r[\"src\"]] += int(r[\"bytes\"])"
+  },
+  {
+   "title": "Struktur file pcap klasik",
+   "kicker": "CSV, PCAP, LAPORAN",
+   "bullets": [
+    "Header file 24 byte, diawali magic number",
+    "Tiap paket: header 16 byte lalu datanya",
+    "struct.unpack membaca angka biner",
+    "pcapng berbeda format; analisis hanya capture yang sah"
+   ],
+   "code": "magic = data[:4]\nif magic == b\"\\xd4\\xc3\\xb2\\xa1\":\n    e = \"<\"   # little endian\nsec, usec, n, asli = struct.unpack(\n    e + \"IIII\", data[24:40])"
+  },
+  {
+   "title": "Dari byte ke alamat IP",
+   "kicker": "CSV, PCAP, LAPORAN",
+   "bullets": [
+    "Ethernet: header 14 byte, EtherType 0x0800 = IPv4",
+    "IHL menunjukkan panjang header IPv4",
+    "Protokol 6 = TCP, 17 = UDP, 1 = ICMP",
+    "Alamat asal byte 12-15, tujuan 16-19 header IP"
+   ],
+   "note": "Untuk kerja harian pakai Wireshark atau tshark. Parser sendiri untuk memahami isinya."
+  },
+  {
+   "title": "Laporan otomatis yang aman",
+   "kicker": "CSV, PCAP, LAPORAN",
+   "bullets": [
+    "Ringkasan dulu, bukti sesudahnya",
+    "JSON untuk mesin, Markdown atau CSV untuk manusia",
+    "Sel CSV diawali = + - @ bisa dibaca sebagai rumus",
+    "Sertakan waktu, sumber data, dan versi alat"
+   ],
+   "code": "def aman_csv(v):\n    s = str(v)\n    if s.startswith((\"=\", \"+\", \"-\", \"@\",\n                     \"\\t\", \"\\r\", \"\\n\")):\n        return \"'\" + s\n    return s"
+  },
+  {
+   "title": "Antarmuka dengan argparse",
+   "kicker": "CLI DAN PENGUJIAN",
+   "bullets": [
+    "Argumen posisi dan opsi, bantuan otomatis",
+    "type dan choices memvalidasi sejak awal",
+    "Subcommand untuk beberapa tugas"
+   ],
+   "code": "p = argparse.ArgumentParser(prog=\"audit\")\np.add_argument(\"log\")\np.add_argument(\"--ambang\", type=int, default=5)\np.add_argument(\"--format\",\n    choices=[\"teks\", \"json\"], default=\"teks\")\nargs = p.parse_args()"
+  },
+  {
+   "title": "main yang bisa diuji",
+   "kicker": "CLI DAN PENGUJIAN",
+   "bullets": [
+    "main(argv) menerima daftar argumen",
+    "Logika murni dipisah dari baca file dan cetak",
+    "Exit code: 0 bersih, 1 ada temuan, 2 salah pakai",
+    "Pesan error ke stderr, hasil ke stdout"
+   ],
+   "code": "def main(argv=None):\n    args = buat_parser().parse_args(argv)\n    temuan = analisis(args.log, args.ambang)\n    cetak(temuan, args.format)\n    return 1 if temuan else 0\n\nif __name__ == \"__main__\":\n    sys.exit(main())"
+  },
+  {
+   "title": "Uji otomatis",
+   "kicker": "CLI DAN PENGUJIAN",
+   "bullets": [
+    "unittest bawaan; pytest populer dan ringkas",
+    "Uji kasus normal, kosong, rusak, dan batas",
+    "Data uji buatan, bukan log asli pengguna",
+    "Bug yang diperbaiki mendapat satu uji baru"
+   ],
+   "code": "class UjiAudit(unittest.TestCase):\n    def test_kosong(self):\n        self.assertEqual(hitung_gagal([]), {})\n\n    def test_ip_tidak_sah(self):\n        self.assertEqual(\n            cari_ip(\"999.1.1.1\"), [])"
+  }
+ ]
+}

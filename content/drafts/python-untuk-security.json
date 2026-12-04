@@ -1,0 +1,1868 @@
+{
+ "title": "Python untuk Security",
+ "description": "Bangun alat pertahanan dengan Python: parsing log, integritas file, HMAC, ekstraksi IOC, audit port dan header milik sendiri, pcap, laporan, dan CLI yang teruji.",
+ "summary": "Kelas ini melanjutkan Python dan Keamanan Siber Dasar ke pekerjaan nyata seorang defender. Kamu memulai dari aturan main (izin, lingkup, data buatan) lalu mengolah log, menghitung hash dan manifest file, membuat token serta HMAC, dan mengekstrak indikator dari teks.\n\nBagian berikutnya membahas cara memanggil perintah sistem tanpa membuka celah, memeriksa port di mesin sendiri, mengaudit header keamanan situs milikmu, membaca CSV dan pcap, serta menyusun laporan otomatis yang aman dibuka.\n\nDi akhir kelas semuanya dibungkus menjadi alat baris perintah dengan argparse dan uji otomatis. Seluruh materi bersifat defensif, memakai data buatan, localhost, dan sistem sendiri.",
+ "tips": [
+  "Uji hanya sistem milikmu atau yang tertulis diizinkan, dan tulis batas itu juga di dalam kode.",
+  "Pisahkan logika murni dari file, jaringan, dan layar supaya bisa diuji dengan data buatan.",
+  "Anggap semua isi log, file, dan paket sebagai input tidak tepercaya.",
+  "Hitung dan tampilkan baris yang gagal di-parse; nol temuan belum tentu berarti aman.",
+  "Pakai pustaka bawaan dulu: hashlib, hmac, secrets, re, csv, dan argparse sudah menutup banyak kebutuhan."
+ ],
+ "prerequisites": [
+  "python",
+  "keamanan-siber-dasar"
+ ],
+ "flashcards": [
+  {
+   "front": "Lingkup (scope)",
+   "back": "Batas tertulis tentang sistem, kegiatan, dan waktu yang diizinkan untuk diuji."
+  },
+  {
+   "front": "Allowlist",
+   "back": "Daftar nilai yang diizinkan; semua di luar daftar ditolak."
+  },
+  {
+   "front": "Virtual environment",
+   "back": "Folder berisi interpreter dan pustaka khusus satu proyek, dibuat dengan python -m venv."
+  },
+  {
+   "front": "Loopback",
+   "back": "Alamat yang menunjuk mesin sendiri: 127.0.0.0/8 pada IPv4 dan ::1 pada IPv6."
+  },
+  {
+   "front": "errors=\"replace\"",
+   "back": "Pengaturan open agar byte yang tidak bisa didekode diganti karakter pengganti, bukan melempar error."
+  },
+  {
+   "front": "Named group",
+   "back": "Grup regex bernama, ditulis (?P<nama>...), diambil lewat m[\"nama\"] atau groupdict()."
+  },
+  {
+   "front": "Counter.most_common(n)",
+   "back": "Mengembalikan n pasangan (nilai, jumlah) terbanyak."
+  },
+  {
+   "front": "Jendela geser",
+   "back": "Teknik menghitung kejadian dalam rentang waktu terakhir yang terus bergerak."
+  },
+  {
+   "front": "Manifest integritas",
+   "back": "Pemetaan path file ke digest sebagai acuan perubahan."
+  },
+  {
+   "front": "hexdigest SHA-256",
+   "back": "Teks 64 karakter heksadesimal yang mewakili 256 bit."
+  },
+  {
+   "front": "secrets.token_hex(n)",
+   "back": "Token acak aman dari n byte, menghasilkan 2n karakter hex."
+  },
+  {
+   "front": "HMAC",
+   "back": "Tag keaslian yang dihitung dari pesan dan kunci rahasia memakai fungsi hash (RFC 2104)."
+  },
+  {
+   "front": "hmac.compare_digest",
+   "back": "Membandingkan nilai rahasia dengan waktu yang tidak bergantung letak perbedaan."
+  },
+  {
+   "front": "IOC",
+   "back": "Indicator of Compromise: jejak seperti IP, domain, URL, atau hash yang terkait insiden."
+  },
+  {
+   "front": "Defang",
+   "back": "Menulis indikator agar tidak bisa diklik, misalnya hxxp dan [.]."
+  },
+  {
+   "front": "ReDoS",
+   "back": "Gangguan layanan akibat pola regex yang backtracking-nya meledak pada input tertentu."
+  },
+  {
+   "front": "Command injection",
+   "back": "Input luar ditafsirkan shell sehingga perintah tambahan ikut dijalankan."
+  },
+  {
+   "front": "subprocess.run yang aman",
+   "back": "List argumen, tanpa shell, dengan timeout dan pemeriksaan kode keluar."
+  },
+  {
+   "front": "connect_ex",
+   "back": "Metode socket yang mengembalikan 0 bila tersambung dan kode error bila gagal."
+  },
+  {
+   "front": "Bind 0.0.0.0",
+   "back": "Layanan mendengarkan di semua antarmuka IPv4."
+  },
+  {
+   "front": "HSTS",
+   "back": "Header yang menyuruh browser hanya memakai HTTPS untuk host itu selama max-age."
+  },
+  {
+   "front": "nosniff",
+   "back": "Nilai X-Content-Type-Options yang melarang browser menebak tipe konten."
+  },
+  {
+   "front": "Header pcap",
+   "back": "Header file 24 byte, lalu tiap paket punya header 16 byte."
+  },
+  {
+   "front": "CSV injection",
+   "back": "Sel yang diawali karakter seperti = atau @ ditafsirkan lembar kerja sebagai rumus."
+  },
+  {
+   "front": "argparse store_true",
+   "back": "Opsi tanpa nilai yang menjadi True bila ditulis."
+  },
+  {
+   "front": "Exit code 2 argparse",
+   "back": "Kode keluar saat argumen yang diberikan tidak sah."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mana data contoh yang paling aman dipakai di dokumentasi?",
+   "code": "",
+   "options": [
+    "Alamat IP server sekolah",
+    "Alamat rumah temanmu",
+    "Alamat publik acak dari internet",
+    "Alamat dari blok 192.0.2.0/24"
+   ],
+   "answer": 3,
+   "explanation": "RFC 5737 menyediakan blok itu khusus untuk dokumentasi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa fungsi `yield` pada pembaca log?",
+   "code": "",
+   "options": [
+    "Menutup file lebih awal",
+    "Mengenkripsi baris",
+    "Menghasilkan baris satu per satu",
+    "Mengurutkan seluruh baris"
+   ],
+   "answer": 2,
+   "explanation": "yield membuat generator yang menghasilkan nilai saat diminta."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Teks apa yang dicetak pencarian ini?",
+   "code": "import re\nm = re.search(r\"from (?P<ip>\\S+) port\", \"x from 192.0.2.7 port 22\")\nprint(m[\"ip\"])",
+   "options": [
+    "192.0.2.7",
+    "None",
+    "22",
+    "from 192.0.2.7 port"
+   ],
+   "answer": 0,
+   "explanation": "Named group ip hanya menangkap teks di antara from dan port."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "File dibuka dengan mode apa saat menghitung hash isinya?",
+   "code": "",
+   "options": [
+    "\"a\"",
+    "\"w\"",
+    "\"r\"",
+    "\"rb\""
+   ],
+   "answer": 3,
+   "explanation": "Mode biner membaca byte apa adanya. Mode w malah mengosongkan file."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "MD5 masih layak dipakai untuk membuat acuan integritas baru terhadap penyerang.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Tabrakan MD5 bisa dibuat secara sengaja. Pakai SHA-256 atau lebih baru."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang sebaiknya dilakukan bila kunci API terlanjur masuk riwayat Git?",
+   "code": "",
+   "options": [
+    "Ubah nama file yang memuatnya",
+    "Ganti kuncinya",
+    "Tambahkan komentar peringatan",
+    "Hapus barisnya di commit baru saja"
+   ],
+   "answer": 1,
+   "explanation": "Riwayat masih menyimpan kunci lama, jadi anggap bocor dan putar kunci."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang dibuktikan HMAC yang cocok?",
+   "code": "",
+   "options": [
+    "Isi utuh dan pembuat tahu kuncinya",
+    "Isi pesan tidak terbaca pihak lain",
+    "Pesan belum pernah dikirim ulang",
+    "Identitas pengirim di depan pengadilan"
+   ],
+   "answer": 0,
+   "explanation": "HMAC memberi keutuhan dan keaslian terhadap kunci, tanpa kerahasiaan."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Cabang mana yang dicetak?",
+   "code": "import ipaddress\ntry:\n    ipaddress.ip_address(\"256.1.1.1\")\n    print(\"sah\")\nexcept ValueError:\n    print(\"tidak sah\")",
+   "options": [
+    "256.1.1.1",
+    "None",
+    "sah",
+    "tidak sah"
+   ],
+   "answer": 3,
+   "explanation": "Oktet IPv4 maksimal 255."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi mana yang membungkus nilai agar aman bagi shell POSIX?",
+   "code": "",
+   "options": [
+    "shlex.quote",
+    "str.strip",
+    "json.dumps",
+    "re.escape"
+   ],
+   "answer": 0,
+   "explanation": "shlex.quote dibuat untuk shell POSIX. re.escape untuk pola regex."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Exception apa yang muncul bila program yang dipanggil subprocess tidak terpasang?",
+   "code": "",
+   "options": [
+    "TimeoutExpired",
+    "FileNotFoundError",
+    "KeyError",
+    "CalledProcessError"
+   ],
+   "answer": 1,
+   "explanation": "Sistem tidak menemukan file program yang diminta."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Port yang tersambung lewat 127.0.0.1 pasti juga bisa dijangkau dari komputer lain.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Layanan yang hanya bind ke loopback tidak terjangkau dari luar."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang dilakukan `r.raise_for_status()` pada balasan 404?",
+   "code": "",
+   "options": [
+    "Melempar HTTPError",
+    "Mengembalikan None",
+    "Mengubah status jadi 200",
+    "Mengulang request"
+   ],
+   "answer": 0,
+   "explanation": "Status 4xx dan 5xx diubah menjadi exception HTTPError."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Atribut cookie mana yang mencegah JavaScript membaca cookie sesi?",
+   "code": "",
+   "options": [
+    "Secure",
+    "SameSite",
+    "HttpOnly",
+    "Max-Age"
+   ],
+   "answer": 2,
+   "explanation": "HttpOnly menyembunyikan cookie dari document.cookie."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa `split(\",\")` tidak cukup untuk membaca CSV?",
+   "code": "",
+   "options": [
+    "Hasil split berupa integer",
+    "CSV selalu memakai tab",
+    "Koma bisa berada di dalam kutip",
+    "split hanya membaca baris pertama"
+   ],
+   "answer": 2,
+   "explanation": "Aturan kutip CSV ditangani oleh modul csv."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kasus uji mana yang paling sering menyingkap salah tulis > dan >=?",
+   "code": "",
+   "options": [
+    "Nama file yang panjang",
+    "Nilai tepat di ambang",
+    "Opsi bantuan -h",
+    "Nilai jauh di atas ambang"
+   ],
+   "answer": 1,
+   "explanation": "Perbedaan dua operator itu hanya terlihat saat nilai sama dengan ambang."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Syarat apa yang membuat pengujian keamanan terhadap sistem orang lain sah?",
+   "code": "",
+   "options": [
+    "Izin tertulis dengan lingkup jelas",
+    "Alat yang dipakai gratis dan sumbernya terbuka",
+    "Sistemnya bisa diakses publik",
+    "Niat baik dari penguji"
+   ],
+   "answer": 0,
+   "explanation": "Akses publik dan niat baik bukan izin."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Log yang memuat nama pengguna dan alamat IP perlu diperlakukan sebagai data yang harus dilindungi.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Informasi tersebut bisa mengenali orang, jadi akses dan penyimpanannya perlu dibatasi."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apakah alamat ini anggota jaringannya?",
+   "code": "import ipaddress\nprint(ipaddress.ip_address(\"192.0.2.20\")\n      in ipaddress.ip_network(\"192.0.2.0/28\"))",
+   "options": [
+    "False",
+    "None",
+    "ValueError",
+    "True"
+   ],
+   "answer": 0,
+   "explanation": "/28 mencakup .0 sampai .15."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah mana yang membuat virtual environment bernama .venv?",
+   "code": "",
+   "options": [
+    "pip freeze > .venv/activate",
+    "python3 --venv .venv",
+    "python3 -m venv .venv",
+    "pip install .venv"
+   ],
+   "answer": 2,
+   "explanation": "Modul venv dijalankan dengan opsi -m."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa sifat alat audit yang disarankan?",
+   "code": "",
+   "options": [
+    "Diam saat file gagal dibaca",
+    "Memperbaiki semua temuan otomatis",
+    "Mencetak token agar mudah dicek",
+    "Hanya membaca bila memungkinkan"
+   ],
+   "answer": 3,
+   "explanation": "Alat yang hanya membaca kecil risikonya merusak sistem."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa kegunaan `errors=\"replace\"` saat membaca log?",
+   "code": "",
+   "options": [
+    "Alamat IP di dalam log disamarkan otomatis",
+    "Byte rusak tidak menghentikan analisis",
+    "Baris duplikat diganti satu",
+    "Waktu diubah ke UTC"
+   ],
+   "answer": 1,
+   "explanation": "Byte yang gagal didekode diganti karakter pengganti."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berapa akun unik yang terhitung?",
+   "code": "from collections import defaultdict\nd = defaultdict(set)\nfor u in [\"a\", \"b\", \"a\"]:\n    d[\"x\"].add(u)\nprint(len(d[\"x\"]))",
+   "options": [
+    "3",
+    "1",
+    "2",
+    "0"
+   ],
+   "answer": 2,
+   "explanation": "set hanya menyimpan nilai unik, yaitu a dan b."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Satu alamat mencoba masuk sekali pada masing-masing 40 akun. Penghitungan apa yang menyingkapnya?",
+   "code": "",
+   "options": [
+    "Jumlah gagal per akun dalam satu hari",
+    "Jumlah baris yang berhasil",
+    "Jumlah akun unik per alamat",
+    "Panjang rata-rata baris"
+   ],
+   "answer": 2,
+   "explanation": "Per akun hanya terlihat satu kegagalan; per alamat terlihat banyak akun."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Informasi apa yang tidak ada pada stempel waktu syslog tradisional seperti `Nov 30 02:14:07`?",
+   "code": "",
+   "options": [
+    "Tahun dan zona waktu",
+    "Bulan serta tanggal kejadian",
+    "Jam dan menit",
+    "Detik"
+   ],
+   "answer": 0,
+   "explanation": "Tahun dan zona harus diketahui dari konteks."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "re.match hanya mencari kecocokan yang dimulai dari awal string.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Untuk mencari di mana saja gunakan re.search."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa `deque` cocok untuk jendela geser?",
+   "code": "",
+   "options": [
+    "Membuang elemen depan murah",
+    "Elemennya otomatis terurut menurut waktu",
+    "Menolak nilai duplikat",
+    "Menyimpan data ke disk"
+   ],
+   "answer": 0,
+   "explanation": "popleft pada deque tidak perlu menggeser semua elemen seperti list.pop(0)."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa tipe data yang diterima `hashlib.sha256()`?",
+   "code": "",
+   "options": [
+    "int",
+    "dict",
+    "str",
+    "bytes"
+   ],
+   "answer": 3,
+   "explanation": "Teks perlu di-encode lebih dulu."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa yang sebenarnya di-hash kode ini?",
+   "code": "path = \"data.bin\"\nh = hashlib.sha256(path.encode()).hexdigest()",
+   "options": [
+    "Teks nama file",
+    "Isi file data.bin",
+    "Waktu ubah file",
+    "Ukuran file"
+   ],
+   "answer": 0,
+   "explanation": "Yang di-encode hanya string path. File tidak pernah dibuka."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "File diganti nama tanpa diubah isinya. Bagaimana muncul pada perbandingan manifest sederhana?",
+   "code": "",
+   "options": [
+    "Tidak muncul sebagai temuan sama sekali",
+    "Satu dihapus dan satu ditambah",
+    "Satu berubah",
+    "Dua berubah"
+   ],
+   "answer": 1,
+   "explanation": "Kunci manifest adalah path, jadi path lama hilang dan path baru muncul."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa acuan integritas tidak diperbarui otomatis tiap malam?",
+   "code": "",
+   "options": [
+    "Digest akan memanjang terus",
+    "File JSON acuan tidak bisa ditimpa setelah dibuat",
+    "SHA-256 hanya bisa dihitung sekali",
+    "Perubahan tidak sah ikut dianggap normal"
+   ],
+   "answer": 3,
+   "explanation": "Pembaruan acuan harus mengikuti perubahan yang disetujui."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "SHA-256 polos adalah pilihan yang tepat untuk menyimpan password.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Password butuh fungsi lambat bergaram seperti Argon2id, scrypt, bcrypt, atau PBKDF2."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa `random` tidak dipakai untuk token keamanan?",
+   "code": "",
+   "options": [
+    "Keluarannya bisa diprediksi",
+    "Ia tidak bisa menghasilkan huruf",
+    "Ia hanya jalan di Linux",
+    "Ia terlalu lambat"
+   ],
+   "answer": 0,
+   "explanation": "random adalah generator pseudo-acak untuk simulasi, bukan untuk rahasia."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa `sha256(kunci + pesan)` tidak dianjurkan sebagai tag keaslian?",
+   "code": "",
+   "options": [
+    "Rentan length extension",
+    "Hasilnya tidak tetap",
+    "Panjangnya hanya 8 karakter",
+    "Tidak bisa memakai bytes"
+   ],
+   "answer": 0,
+   "explanation": "HMAC dirancang untuk menutup kelemahan tersebut."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Dari data apa tag sebaiknya diverifikasi?",
+   "code": "",
+   "options": [
+    "JSON yang disusun ulang",
+    "Byte mentah yang diterima",
+    "Teks yang spasinya sudah dirapikan",
+    "Nama file pengirim"
+   ],
+   "answer": 1,
+   "explanation": "Menyusun ulang bisa mengubah byte sehingga tag tidak cocok."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Waktu pengiriman harus ikut dalam data yang ditandai agar pemeriksaan kedaluwarsa bermakna.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Bila tidak ditandai, waktu bisa diganti tanpa merusak tag."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa hasil pencarian pola tanpa escape ini?",
+   "code": "import re\nprint(bool(re.search(r\"192.0.2.1\", \"192x0y2z1\")))",
+   "options": [
+    "None",
+    "ValueError",
+    "False",
+    "True"
+   ],
+   "answer": 3,
+   "explanation": "Titik tanpa backslash cocok dengan karakter apa pun."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pemeriksaan mana yang benar untuk mencocokkan subdomain dari `jahat.example`?",
+   "code": "",
+   "options": [
+    "host.startswith(\"jahat\")",
+    "host.endswith(\".jahat.example\")",
+    "\"jahat\" in host",
+    "host.endswith(\"jahat.example\")"
+   ],
+   "answer": 1,
+   "explanation": "Titik di depan mencegah bukanjahat.example ikut cocok. Domain induknya diperiksa dengan kesetaraan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang dilakukan pada indikator `hxxp://a[.]example` sebelum dicocokkan dengan log?",
+   "code": "",
+   "options": [
+    "Hash MD5",
+    "Defang ulang",
+    "Base64",
+    "Refang"
+   ],
+   "answer": 3,
+   "explanation": "Refang mengembalikan bentuk asli agar bisa dibandingkan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pola mana yang berpotensi memicu backtracking parah?",
+   "code": "",
+   "options": [
+    "\\d{1,3}",
+    "(a+)+$",
+    "^a{3}$",
+    "a+b"
+   ],
+   "answer": 1,
+   "explanation": "Pengulangan bersarang pada karakter yang sama memunculkan sangat banyak kombinasi."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa yang terjadi pada `subprocess.run([\"echo\", \"a; id\"])` di Linux?",
+   "code": "",
+   "options": [
+    "Hanya perintah id yang dijalankan",
+    "Muncul SyntaxError",
+    "Teks a; id tercetak utuh",
+    "echo lalu id dijalankan"
+   ],
+   "answer": 2,
+   "explanation": "Tanpa shell, titik koma tidak punya arti khusus."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa guna parameter `timeout` pada subprocess.run?",
+   "code": "",
+   "options": [
+    "Mengulang saat gagal",
+    "Mengatur zona waktu",
+    "Menghentikan proses yang terlalu lama",
+    "Menunda awal eksekusi"
+   ],
+   "answer": 2,
+   "explanation": "Bila batas terlampaui, TimeoutExpired dilempar."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "shlex.quote dirancang untuk shell POSIX, bukan untuk cmd.exe.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Dokumentasi Python membatasinya pada shell gaya POSIX."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa nilai `port`?",
+   "code": "alamat = \"[::1]:631\"\nhost, port = alamat.rsplit(\":\", 1)",
+   "options": [
+    "631",
+    "\"1]\"",
+    "\"631\"",
+    "\":1]:631\""
+   ],
+   "answer": 2,
+   "explanation": "rsplit memisah pada titik dua terakhir dan hasilnya tetap string."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa pembatas localhost ditaruh di dalam fungsi pemeriksa port?",
+   "code": "",
+   "options": [
+    "Port 0 jadi bisa dipindai",
+    "Tidak bisa terlewat oleh pemanggil",
+    "Koneksi jadi lebih cepat",
+    "Timeout pada socket tidak diperlukan lagi"
+   ],
+   "answer": 1,
+   "explanation": "Semua jalur pemanggilan melewati penjaga yang sama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Audit menemukan layanan wajib tidak mendengarkan. Bagaimana menyikapinya?",
+   "code": "",
+   "options": [
+    "Ubah bind ke 0.0.0.0",
+    "Catat sebagai temuan",
+    "Hapus dari daftar harapan",
+    "Abaikan karena port tertutup aman"
+   ],
+   "answer": 1,
+   "explanation": "Layanan yang mati diam-diam, misalnya agen log, adalah masalah."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa risiko `verify=False` pada requests?",
+   "code": "",
+   "options": [
+    "Setiap request otomatis dikirim dua kali",
+    "Penyadap di tengah tidak terdeteksi",
+    "Timeout menjadi nol",
+    "Header respons hilang"
+   ],
+   "answer": 1,
+   "explanation": "Sertifikat server tidak lagi diperiksa."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Header mana yang membatasi dari mana skrip boleh dimuat?",
+   "code": "",
+   "options": [
+    "Cache-Control",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Content-Security-Policy"
+   ],
+   "answer": 3,
+   "explanation": "CSP mengatur sumber konten yang diizinkan."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "CSP dalam header Content-Security-Policy-Report-Only memblokir pelanggaran.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Mode report-only hanya melaporkan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Magic `d4 c3 b2 a1` di awal file pcap menandakan apa?",
+   "code": "",
+   "options": [
+    "Ditulis little endian",
+    "Format pcapng",
+    "File terenkripsi",
+    "Waktu nanodetik"
+   ],
+   "answer": 0,
+   "explanation": "Itu 0xA1B2C3D4 yang ditulis dengan byte terendah lebih dulu."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berapa panjang header IPv4 ini dalam byte?",
+   "code": "byte_pertama = 0x46\nprint((byte_pertama & 0x0F) * 4)",
+   "options": [
+    "20",
+    "6",
+    "64",
+    "24"
+   ],
+   "answer": 3,
+   "explanation": "IHL 6 dikali 4 byte menghasilkan 24."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "EtherType `0x0800` menunjukkan muatan apa?",
+   "code": "",
+   "options": [
+    "ARP",
+    "IPv4",
+    "VLAN",
+    "IPv6"
+   ],
+   "answer": 1,
+   "explanation": "0x0806 adalah ARP, 0x86DD IPv6, dan 0x8100 tag VLAN."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Kenapa parser pcap memeriksa panjang data sebelum memakainya?",
+   "code": "",
+   "options": [
+    "Panjang paket selalu meleset satu byte",
+    "IP asal berubah tiap dibaca",
+    "File bisa terpotong atau sengaja rusak",
+    "struct hanya menerima teks"
+   ],
+   "answer": 2,
+   "explanation": "Angka panjang berasal dari file yang tidak bisa dipercaya begitu saja."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa arti `action=\"store_true\"`?",
+   "code": "",
+   "options": [
+    "Opsi menjadi True bila ditulis",
+    "Opsi wajib ditulis lengkap dengan nilai True",
+    "Argumen diubah jadi teks",
+    "Nilai disimpan ke file"
+   ],
+   "answer": 0,
+   "explanation": "Opsi tersebut tidak menerima nilai."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Apa yang terjadi?",
+   "code": "p = argparse.ArgumentParser()\np.add_argument(\"--format\", choices=[\"teks\", \"json\"])\np.parse_args([\"--format\", \"xml\"])",
+   "options": [
+    "format menjadi \"xml\"",
+    "format menjadi \"teks\"",
+    "Keluar dengan pesan error",
+    "format menjadi None"
+   ],
+   "answer": 2,
+   "explanation": "Nilai di luar choices ditolak dan parser keluar dengan kode 2."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa fungsi blok `if __name__ == \"__main__\":`?",
+   "code": "",
+   "options": [
+    "Menyembunyikan isi file dari modul uji lain",
+    "Mempercepat import modul",
+    "Menjalankan semua unit test",
+    "File bisa diimpor tanpa langsung jalan"
+   ],
+   "answer": 3,
+   "explanation": "Kode di dalamnya hanya berjalan saat file dieksekusi langsung."
+  }
+ ],
+ "chapters": [
+  {
+   "slug": "fondasi-dan-aturan-main",
+   "title": "Aturan Main dan Lingkungan Kerja",
+   "est_minutes": 25,
+   "slide_from": 2,
+   "slide_to": 5,
+   "body": "## Tujuan\n\n- Menjelaskan peran Python dalam pekerjaan pertahanan sehari-hari.\n- Menentukan batas yang sah sebelum menjalankan alat apa pun.\n- Menyiapkan proyek dengan virtual environment dan struktur yang rapi.\n- Menulis pagar pengaman di kode supaya alat jaringan tidak salah sasaran.\n\n## Kenapa Defender Menulis Kode\n\nDi kelas Keamanan Siber Dasar kamu sudah mengenal ancaman dan cara bertahan. Di kelas Python kamu sudah bisa menulis fungsi, mengolah list dan dictionary, serta menangani error. Sekarang keduanya digabung untuk satu hal: mengerjakan tugas pertahanan yang berulang tanpa kehabisan tenaga.\n\nContohnya nyata. Satu server web kecil bisa menulis puluhan ribu baris log sehari. Membaca itu dengan mata tidak realistis. Memeriksa apakah ada file konfigurasi yang berubah sejak kemarin juga membosankan bila dilakukan manual, dan pekerjaan membosankan biasanya dilewati. Skrip pendek mengerjakannya dengan cara yang sama setiap kali, bisa dijadwalkan, dan hasilnya bisa diperiksa orang lain.\n\nYang akan kamu bangun sepanjang kelas:\n\n| Tugas | Modul utama |\n|---|---|\n| Parsing log autentikasi dan web | `re`, `collections`, `datetime` |\n| Memeriksa integritas file | `hashlib`, `pathlib` |\n| Token dan tanda keaslian pesan | `secrets`, `hmac` |\n| Mengekstrak indikator dari teks | `re`, `ipaddress` |\n| Memanggil alat sistem dengan aman | `subprocess`, `shlex` |\n| Memeriksa port di mesin sendiri | `socket` |\n| Audit header keamanan situs sendiri | `requests` |\n| Membaca CSV dan pcap, membuat laporan | `csv`, `struct`, `json` |\n| Membungkus semuanya jadi alat CLI teruji | `argparse`, `unittest` |\n\nHampir semuanya pustaka bawaan. Itu keuntungan besar: tidak ada instalasi tambahan, dan kode yang kamu baca ulang enam bulan lagi masih jalan.\n\n## Aturan Main: Izin dan Lingkup\n\nAlat pertahanan dan alat serangan kadang terlihat mirip. Program yang mencoba tersambung ke sebuah port bisa dipakai untuk mengaudit laptopmu sendiri, bisa juga dipakai untuk mengintai milik orang lain. Pembedanya adalah **izin** dan **lingkup**.\n\nPegang empat aturan ini:\n\n1. Jalankan hanya pada sistem milikmu, atau yang pemiliknya memberi izin tertulis dengan batas yang jelas.\n2. Izin punya lingkup: sistem mana, kegiatan apa, kapan, dan siapa yang dihubungi bila ada masalah. Di luar itu berarti tidak diizinkan.\n3. Log sering berisi data pribadi seperti nama pengguna, alamat IP, dan alamat email. Ambil seperlunya, simpan seaman sumbernya, hapus bila tidak dipakai lagi.\n4. Catat apa yang kamu jalankan. Kalau ada gangguan, catatan itu yang membantu tim memahami apa yang terjadi.\n\nDi Indonesia, mengakses sistem elektronik milik orang lain tanpa hak dapat dijerat Undang-Undang ITE, dan pemrosesan data pribadi diatur Undang-Undang Pelindungan Data Pribadi. Kelas ini sengaja hanya berlatih pada data buatan, mesin sendiri, dan situs sendiri.\n\nUntuk data contoh, pakai alamat yang memang disediakan untuk dokumentasi: `192.0.2.0/24`, `198.51.100.0/24`, dan `203.0.113.0/24` (RFC 5737), serta domain seperti `example.com` atau yang berakhiran `.example`. Contohmu jadi tidak menunjuk siapa pun.\n\n## Menyiapkan Proyek\n\nSatu proyek sebaiknya punya satu *virtual environment*, yaitu folder berisi interpreter dan pustaka khusus proyek itu. Pustaka proyek A tidak mengganggu proyek B, dan kamu tahu persis apa yang terpasang.\n\n```bash\nmkdir alat-audit && cd alat-audit\npython3 -m venv .venv\nsource .venv/bin/activate        # Windows: .venv\\Scripts\\activate\npython -m pip install requests\npython -m pip freeze > requirements.txt\n```\n\nMemasang pustaka juga keputusan keamanan. Periksa ejaan nama paket sebelum menekan Enter, karena paket tiruan dengan nama mirip memang pernah beredar. Makin sedikit ketergantungan, makin sedikit yang perlu kamu percayai.\n\nStruktur sederhana yang cukup untuk semua latihan di sini:\n\n```text\nalat-audit/\n  audit/            kode alat\n  tests/            uji otomatis\n  contoh/           log dan CSV buatan, aman dibagikan\n  hasil/            keluaran laporan, masuk .gitignore\n  requirements.txt\n  .gitignore\n```\n\nFolder `hasil/` dikeluarkan dari Git karena laporan keamanan biasanya memuat detail yang tidak boleh tersebar.\n\n## Pagar Pengaman di Dalam Kode\n\nAturan tertulis mudah dilupakan saat jam dua pagi. Karena itu batas penting sebaiknya juga ditulis sebagai kode. Contoh paling sederhana: alat yang hanya boleh menyentuh mesin sendiri.\n\n```python\nimport ipaddress\n\ndef hanya_lokal(host):\n    if host == \"localhost\":\n        return True\n    try:\n        return ipaddress.ip_address(host).is_loopback\n    except ValueError:\n        return False\n\nprint(hanya_lokal(\"127.0.0.1\"))   # True\nprint(hanya_lokal(\"::1\"))         # True\nprint(hanya_lokal(\"192.0.2.10\"))  # False\nprint(hanya_lokal(\"127.0.0.1.example.com\"))  # False\n```\n\nPerhatikan tiga keputusan di sini. Pertama, `ipaddress` yang memeriksa alamat, bukan `startswith(\"127.\")`. Nama domain seperti `127.0.0.1.example.com` diawali teks yang sama tetapi bisa menunjuk ke mana saja. Kedua, nama host lain ditolak, bahkan bila mungkin saja menunjuk ke mesin sendiri, karena hasil DNS bisa berubah. Ketiga, fungsi menolak secara bawaan: hanya yang jelas diizinkan yang lolos. Pola ini disebut *allowlist*, dan akan sering muncul lagi.\n\nSeluruh blok `127.0.0.0/8` adalah loopback pada IPv4, jadi `127.5.5.5` juga lolos. Pada IPv6 loopback hanya `::1`.\n\n## Kebiasaan Alat yang Baik\n\nSebelum menulis alat apa pun, tanyakan: apakah ia hanya membaca, atau juga mengubah? Alat audit sebaiknya hanya membaca. Kalau harus mengubah, sediakan mode *dry run* yang menampilkan rencana tanpa mengerjakannya. Jangan pernah mencetak password atau token utuh ke layar maupun log. Bila gagal, gagal dengan jelas. Skrip yang diam saja saat file log tidak bisa dibaca akan membuat orang mengira semuanya aman.\n\nKesalahan yang sering terjadi pada pemula: menulis alamat target langsung di tengah kode, lalu lupa menggantinya saat skrip disalin ke tempat lain. Jadikan target sebagai argumen, lalu validasi.\n\n## Rangkuman\n\n- Python membantu defender mengerjakan pemeriksaan berulang secara konsisten, sebagian besar cukup dengan pustaka bawaan.\n- Izin tertulis dan lingkup yang jelas menentukan sah tidaknya sebuah pengujian.\n- Pakai data buatan, alamat dokumentasi, dan virtual environment per proyek.\n- Tulis batas penting sebagai kode, dengan prinsip tolak secara bawaan dan `ipaddress` untuk memeriksa alamat.\n- Alat yang baik hanya membaca bila bisa, tidak membocorkan rahasia, dan gagal dengan jelas.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kamu menemukan server sekolah tetangga yang tampaknya salah konfigurasi. Apa langkah yang tepat?",
+     "code": "",
+     "options": [
+      "Uji satu port saja sebagai bukti",
+      "Jangan diuji, beri tahu pengelolanya",
+      "Unduh satu file untuk memastikan",
+      "Pindai pelan-pelan agar tidak membebani"
+     ],
+     "answer": 1,
+     "explanation": "Tanpa izin tidak ada pengujian, sekecil apa pun. Cukup sampaikan kepada pengelola."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa keluaran kode ini?",
+     "code": "import ipaddress\nprint(ipaddress.ip_address(\"127.8.8.8\").is_loopback)",
+     "options": [
+      "None",
+      "False",
+      "True",
+      "ValueError"
+     ],
+     "answer": 2,
+     "explanation": "Seluruh 127.0.0.0/8 adalah loopback pada IPv4."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Memeriksa host.startswith(\"127.\") sudah cukup untuk memastikan sebuah target adalah mesin sendiri.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Nama seperti 127.0.0.1.example.com lolos pemeriksaan itu padahal bisa menunjuk ke mana saja."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa manfaat utama virtual environment?",
+     "code": "",
+     "options": [
+      "Pustaka tiap proyek terpisah",
+      "Paket tiruan otomatis diblokir",
+      "File sumber otomatis terenkripsi",
+      "Kode berjalan lebih cepat"
+     ],
+     "answer": 0,
+     "explanation": "Venv memisahkan interpreter dan pustaka per proyek. Ia tidak memeriksa keaslian paket."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Penjaga lingkup target",
+     "prompt": "Lengkapi `boleh_diuji(host, izin)`. Kembalikan `True` bila `host` adalah `\"localhost\"`, alamat loopback, atau alamat IP yang berada di salah satu jaringan CIDR pada list `izin` (misalnya `[\"192.0.2.0/28\"]`). Selain itu, termasuk nama domain dan teks ngawur, kembalikan `False`.",
+     "starter": {
+      "code": "import ipaddress\n\n\ndef boleh_diuji(host, izin):\n    # TODO: localhost, loopback, atau anggota salah satu CIDR di izin\n    return host.startswith(\"127.\")\n"
+     },
+     "solution": {
+      "code": "import ipaddress\n\n\ndef boleh_diuji(host, izin):\n    if host == \"localhost\":\n        return True\n    try:\n        ip = ipaddress.ip_address(host)\n    except ValueError:\n        return False\n    return ip.is_loopback or any(ip in ipaddress.ip_network(n) for n in izin)\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "localhost dan loopback diizinkan",
+       "check": "boleh_diuji('localhost', []) and boleh_diuji('127.0.0.1', []) and boleh_diuji('::1', [])"
+      },
+      {
+       "name": "Alamat dalam CIDR diizinkan",
+       "check": "boleh_diuji('192.0.2.14', ['192.0.2.0/28'])"
+      },
+      {
+       "name": "Alamat di luar CIDR ditolak",
+       "check": "boleh_diuji('192.0.2.16', ['192.0.2.0/28']) is False"
+      },
+      {
+       "name": "Nama domain yang menipu ditolak",
+       "check": "boleh_diuji('127.0.0.1.example.com', []) is False and boleh_diuji('', []) is False"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "parsing-log",
+   "title": "Parsing Log: dari Teks ke Temuan",
+   "est_minutes": 35,
+   "slide_from": 6,
+   "slide_to": 9,
+   "body": "## Tujuan\n\n- Membaca file log besar tanpa memuat seluruhnya ke memori.\n- Mengubah baris teks menjadi data terstruktur dengan named group.\n- Menghitung dan mengelompokkan kejadian dengan `Counter` dan `defaultdict`.\n- Menerapkan ambang berbasis jendela waktu.\n\n## Membaca dengan Hemat\n\nKamu sudah mengenal jenis log di kelas dasar. Di sini fokusnya cara mengolahnya. Kesalahan pertama yang umum adalah `f.read()` atau `f.readlines()` pada file berukuran beberapa gigabyte. Keduanya memuat semua isi ke memori. File object bisa diiterasi langsung, satu baris setiap putaran.\n\n```python\ndef baca(path):\n    with open(path, encoding=\"utf-8\", errors=\"replace\") as f:\n        for baris in f:\n            yield baris.rstrip(\"\\n\")\n```\n\n`yield` membuat fungsi ini menjadi *generator*: baris dihasilkan saat diminta. Argumen `errors=\"replace\"` penting untuk log. Isi log sebagian berasal dari orang luar, misalnya nama pengguna atau User-Agent, sehingga byte yang bukan UTF-8 bisa muncul. Tanpa pengaturan itu satu byte aneh melempar `UnicodeDecodeError` dan analisismu berhenti di tengah.\n\nFile log lama biasanya dikompresi. Modul `gzip` menyediakan `gzip.open(path, \"rt\")` yang bisa diiterasi dengan cara yang sama, jadi fungsi pemroses tidak perlu tahu bedanya.\n\n## Dari Baris ke Struktur\n\nContoh baris dari log SSH di Linux:\n\n```text\nNov 30 02:14:07 web1 sshd[811]: Failed password for invalid user admin from 203.0.113.50 port 51122 ssh2\nNov 30 02:14:09 web1 sshd[811]: Failed password for budi from 198.51.100.7 port 40210 ssh2\nNov 30 02:15:41 web1 sshd[902]: Accepted password for budi from 198.51.100.7 port 40388 ssh2\n```\n\nRegex dengan *named group* membuat kode lebih mudah dibaca dibanding nomor grup.\n\n```python\nimport re\n\nGAGAL = re.compile(\n    r\"Failed password for (?:invalid user )?\"\n    r\"(?P<user>\\S+) from (?P<ip>\\S+) port \\d+\"\n)\n\ndef urai(baris):\n    m = GAGAL.search(baris)\n    return m.groupdict() if m else None\n```\n\nBagian `(?:invalid user )?` adalah grup yang tidak ditangkap dan boleh tidak ada. `\\S+` berarti satu atau lebih karakter bukan spasi. `groupdict()` langsung mengembalikan `{\"user\": ..., \"ip\": ...}`.\n\nDua hal yang sering dilupakan. Pertama, `re.match` hanya mencocokkan dari awal teks, sedangkan `re.search` mencari di mana saja. Kedua, baris yang tidak cocok jangan dibuang tanpa jejak. Hitung jumlahnya. Kalau format log berubah setelah pembaruan, parsermu akan menghasilkan nol temuan, dan nol itu tampak seperti kabar baik.\n\n### Log injection\n\nKarena nama pengguna dikirim oleh klien, isinya bisa dibuat menyerupai bagian log lain. Jangan menganggap teks di dalam log pasti jujur. Pola yang spesifik, dikaitkan ke bagian akhir yang ditulis server seperti `from ... port ... ssh2`, lebih tahan dibanding sekadar mengambil alamat IP pertama yang terlihat.\n\n## Menghitung dan Mengelompokkan\n\n`collections.Counter` adalah dictionary yang pandai menghitung.\n\n```python\nfrom collections import Counter, defaultdict\n\nkejadian = [e for e in map(urai, baca(\"contoh/auth.log\")) if e]\nper_ip = Counter(e[\"ip\"] for e in kejadian)\nfor ip, n in per_ip.most_common(3):\n    print(f\"{ip:<16} {n}\")\n\nuser_per_ip = defaultdict(set)\nfor e in kejadian:\n    user_per_ip[e[\"ip\"]].add(e[\"user\"])\n```\n\nJumlah saja belum cukup. Satu alamat yang gagal 40 kali pada satu akun berbeda ceritanya dengan satu alamat yang gagal masing-masing sekali pada 40 akun. Pola kedua dikenal sebagai *password spraying* dan lolos dari ambang yang hanya melihat per akun. `defaultdict(set)` menyimpan akun unik per alamat sehingga pola itu terlihat.\n\n## Waktu dan Jendela Geser\n\nLima kegagalan dalam satu menit lebih mencurigakan daripada lima kegagalan sepanjang minggu. Untuk itu waktu harus diubah menjadi `datetime`.\n\n```python\nfrom datetime import datetime, timedelta\n\nt = datetime.fromisoformat(\"2026-11-30T02:14:07+07:00\")\n```\n\nFormat syslog tradisional seperti `Nov 30 02:14:07` tidak memuat tahun maupun zona waktu. Kamu harus menambahkannya dari konteks. Bila menggabungkan beberapa sumber, ubah semuanya ke UTC supaya urutan kejadian benar.\n\nJendela geser sederhana: urutkan waktu, lalu untuk setiap kejadian buang yang sudah lebih tua dari rentang.\n\n```python\nfrom collections import deque\n\ndef ada_lonjakan(waktu, ambang=5, detik=60):\n    jendela = deque()\n    for t in sorted(waktu):\n        jendela.append(t)\n        while t - jendela[0] > detik:\n            jendela.popleft()\n        if len(jendela) >= ambang:\n            return True\n    return False\n```\n\nContoh di atas memakai waktu berupa angka detik. Dengan `datetime`, ganti `detik` menjadi `timedelta(seconds=detik)`. `deque` dipakai karena membuang elemen dari depan jauh lebih murah dibanding `list.pop(0)`.\n\n## Log Web Server\n\nFormat *combined* yang umum pada Nginx dan Apache memuat alamat klien, waktu, baris request dalam tanda kutip, status, ukuran, referer, dan User-Agent.\n\n```text\n203.0.113.9 - - [30/Nov/2026:09:00:01 +0700] \"GET /login HTTP/1.1\" 401 512 \"-\" \"curl/8.5.0\"\n```\n\nPertanyaan yang berguna: alamat mana yang menghasilkan banyak status 404 pada path berbeda, atau banyak 401 pada halaman login. Parsingnya sama: satu pola dengan named group, lalu `Counter`.\n\n## Menafsirkan Hasil\n\nAmbang menghasilkan petunjuk, bukan vonis. Banyak kegagalan dari satu alamat bisa berasal dari skrip cadangan dengan password kedaluwarsa, atau puluhan siswa di balik satu alamat NAT. Tampilkan bukti pendukung: akun yang terlibat, rentang waktu, dan apakah ada login berhasil sesudah rentetan gagal. Keputusan memblokir tetap diambil manusia atau prosedur yang sudah disepakati.\n\n## Contoh Alur Lengkap\n\nGabungkan potongan di atas menjadi satu alur: baca, urai, kelompokkan, lalu laporkan dengan bukti.\n\n```python\ndef ringkas(path, ambang=5):\n    per_ip = defaultdict(list)\n    tak_dikenal = 0\n    for b in baca(path):\n        data = urai(b)\n        if data is None:\n            tak_dikenal += 1\n            continue\n        per_ip[data[\"ip\"]].append(data[\"user\"])\n    for ip, users in sorted(per_ip.items(), key=lambda x: -len(x[1])):\n        if len(users) >= ambang:\n            print(f\"{ip}: {len(users)} gagal, {len(set(users))} akun\")\n    print(f\"baris di luar pola: {tak_dikenal}\")\n```\n\n```text\n203.0.113.50: 41 gagal, 1 akun\n198.51.100.23: 12 gagal, 12 akun\nbaris di luar pola: 380\n```\n\nDua baris pertama menunjukkan dua perilaku berbeda: satu akun yang dihantam berulang, dan satu alamat yang mencoba banyak akun. Angka baris di luar pola wajar besar karena log yang sama memuat jenis kejadian lain. Yang perlu diwaspadai adalah perubahannya yang tiba-tiba.\n\nSebelum menjalankannya pada data nyata, uji dengan file contoh kecil yang jawabannya sudah kamu hitung dengan tangan.\n\n## Rangkuman\n\n- Iterasi file object atau generator menjaga memori tetap kecil, dan `errors=\"replace\"` mencegah byte rusak menghentikan analisis.\n- Named group membuat hasil parse langsung berbentuk dictionary, dan baris yang tidak cocok perlu dihitung.\n- `Counter` untuk peringkat, `defaultdict(set)` untuk nilai unik per kelompok.\n- Ubah waktu menjadi tipe waktu, samakan zona, lalu pakai jendela geser untuk ambang.\n- Isi log bisa dipengaruhi pihak luar, dan alert perlu konteks sebelum disimpulkan.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa iterasi `for baris in f` lebih baik daripada `f.readlines()` untuk log besar?",
+     "code": "",
+     "options": [
+      "Memori tidak memuat seluruh file",
+      "File dibaca dari baris terakhir",
+      "Hasilnya otomatis terurut waktu",
+      "Regex dijalankan lebih dulu"
+     ],
+     "answer": 0,
+     "explanation": "readlines membuat list berisi semua baris, sedangkan iterasi mengambil satu per satu."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa yang dicetak?",
+     "code": "from collections import Counter\nc = Counter([\"a\", \"b\", \"a\", \"c\", \"a\", \"b\"])\nprint(c.most_common(1))",
+     "options": [
+      "['a']",
+      "{'a': 3}",
+      "[('a', 3)]",
+      "('a', 3)"
+     ],
+     "answer": 2,
+     "explanation": "most_common mengembalikan list berisi tuple (nilai, jumlah)."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Parser yang biasanya menemukan ratusan kejadian tiba-tiba menghasilkan nol. Apa yang pertama diperiksa?",
+     "code": "",
+     "options": [
+      "Apakah Counter perlu diganti list",
+      "Apakah serangan sudah berhenti total",
+      "Apakah layar terminal terlalu sempit",
+      "Apakah format baris log berubah"
+     ],
+     "answer": 3,
+     "explanation": "Nol mendadak sering berarti pola tidak lagi cocok. Menghitung baris tak cocok membuatnya terlihat."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "re.match dan re.search memberi hasil yang sama untuk pola yang berada di tengah baris.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "re.match hanya mencocokkan dari awal teks, re.search mencari di seluruh teks."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Rangkum login gagal",
+     "prompt": "Lengkapi `rangkum(baris)`. Masukan adalah list baris log SSH. Kembalikan dict `{\"per_ip\": {ip: jumlah_gagal}, \"user_per_ip\": {ip: list user unik terurut}, \"tak_dikenal\": n}`. `tak_dikenal` adalah jumlah baris yang bukan `Failed password`.",
+     "starter": {
+      "code": "import re\n\nGAGAL = re.compile(r\"Failed password for (?:invalid user )?(?P<user>\\S+) from (?P<ip>\\S+) port\")\n\n\ndef rangkum(baris):\n    # TODO: hitung per ip, kumpulkan user unik, hitung baris yang tidak cocok\n    return {\"per_ip\": {}, \"user_per_ip\": {}, \"tak_dikenal\": 0}\n"
+     },
+     "solution": {
+      "code": "import re\nfrom collections import Counter, defaultdict\n\nGAGAL = re.compile(r\"Failed password for (?:invalid user )?(?P<user>\\S+) from (?P<ip>\\S+) port\")\n\n\ndef rangkum(baris):\n    per_ip, users, lain = Counter(), defaultdict(set), 0\n    for b in baris:\n        m = GAGAL.search(b)\n        if not m:\n            lain += 1\n            continue\n        per_ip[m[\"ip\"]] += 1\n        users[m[\"ip\"]].add(m[\"user\"])\n    return {\"per_ip\": dict(per_ip), \"user_per_ip\": {k: sorted(v) for k, v in users.items()}, \"tak_dikenal\": lain}\n"
+     },
+     "setup": "LOG = [\n 'sshd[1]: Failed password for invalid user admin from 203.0.113.50 port 5 ssh2',\n 'sshd[1]: Failed password for budi from 203.0.113.50 port 6 ssh2',\n 'sshd[1]: Failed password for budi from 203.0.113.50 port 7 ssh2',\n 'sshd[2]: Failed password for sari from 198.51.100.7 port 8 ssh2',\n 'sshd[3]: Accepted password for sari from 198.51.100.7 port 9 ssh2',\n]\n",
+     "tests": [
+      {
+       "name": "Jumlah gagal per IP",
+       "check": "rangkum(LOG)['per_ip'] == {'203.0.113.50': 3, '198.51.100.7': 1}"
+      },
+      {
+       "name": "User unik terurut, termasuk invalid user",
+       "check": "rangkum(LOG)['user_per_ip']['203.0.113.50'] == ['admin', 'budi']"
+      },
+      {
+       "name": "Baris lain dihitung",
+       "check": "rangkum(LOG)['tak_dikenal'] == 1"
+      },
+      {
+       "name": "Masukan kosong aman",
+       "check": "rangkum([]) == {'per_ip': {}, 'user_per_ip': {}, 'tak_dikenal': 0}"
+      }
+     ]
+    },
+    {
+     "kind": "python",
+     "title": "Jendela geser",
+     "prompt": "Lengkapi `ada_lonjakan(waktu, ambang, detik)`. `waktu` adalah list angka detik yang belum tentu terurut. Kembalikan `True` bila ada minimal `ambang` kejadian yang selisih pertama dan terakhirnya tidak lebih dari `detik`.",
+     "starter": {
+      "code": "def ada_lonjakan(waktu, ambang, detik):\n    # TODO: urutkan, lalu geser jendela\n    return len(waktu) >= ambang\n"
+     },
+     "solution": {
+      "code": "from collections import deque\n\n\ndef ada_lonjakan(waktu, ambang, detik):\n    jendela = deque()\n    for t in sorted(waktu):\n        jendela.append(t)\n        while t - jendela[0] > detik:\n            jendela.popleft()\n        if len(jendela) >= ambang:\n            return True\n    return False\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Rentetan cepat terdeteksi",
+       "check": "ada_lonjakan([100, 110, 120], 3, 60) is True"
+      },
+      {
+       "name": "Kejadian yang tersebar tidak",
+       "check": "ada_lonjakan([0, 100, 200, 300], 3, 60) is False"
+      },
+      {
+       "name": "Tepat di batas rentang dihitung",
+       "check": "ada_lonjakan([60, 0, 30], 3, 60) is True"
+      },
+      {
+       "name": "Urutan masukan acak tetap benar",
+       "check": "ada_lonjakan([500, 0, 510, 900, 505], 3, 20) is True"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "hash-dan-integritas-file",
+   "title": "Hash dan Integritas File",
+   "est_minutes": 30,
+   "slide_from": 10,
+   "slide_to": 13,
+   "body": "## Tujuan\n\n- Menghitung hash teks dan file besar dengan `hashlib`.\n- Membuat manifest sebuah folder dan membandingkannya dengan acuan.\n- Menjelaskan batas hash polos sebagai bukti keaslian.\n- Menghindari pemakaian algoritma dan fungsi yang salah tempat.\n\n## Mengingat Sebentar, lalu Praktik\n\nKonsep hash sudah kamu temui di Keamanan Siber Dasar. Yang dipakai di bab ini: fungsi hash mengubah data sepanjang apa pun menjadi *digest* berukuran tetap, input yang sama selalu menghasilkan digest yang sama, dan perubahan sekecil apa pun mengubah digest secara total.\n\n```python\nimport hashlib\n\nprint(hashlib.sha256(b\"halo\").hexdigest())\nprint(len(hashlib.sha256(b\"halo\").hexdigest()))  # 64\n```\n\n`hashlib` bekerja pada **bytes**, bukan string. Teks harus diubah dulu dengan `.encode(\"utf-8\")`. SHA-256 menghasilkan 256 bit, ditulis sebagai 64 karakter heksadesimal. MD5 menghasilkan 32 karakter dan SHA-1 40 karakter, tetapi keduanya sudah bisa dibuat bertabrakan secara sengaja. Untuk pemeriksaan integritas, pakai SHA-256 atau yang lebih baru. MD5 dan SHA-1 masih muncul di daftar indikator lama, jadi kamu perlu mengenalinya, bukan memakainya untuk membuat acuan baru.\n\n## Hash File Besar\n\nFile dibuka dalam mode biner (`\"rb\"`). Mode teks akan menafsirkan encoding dan akhir baris, sehingga hasilnya bisa berbeda atau gagal pada file biner.\n\n```python\ndef sha256_file(path):\n    h = hashlib.sha256()\n    with open(path, \"rb\") as f:\n        while potong := f.read(65536):\n            h.update(potong)\n    return h.hexdigest()\n```\n\nMemanggil `update` berkali-kali setara dengan menghitung hash dari gabungan semua potongan. Memori yang dipakai tetap sekitar 64 KB, berapa pun ukuran filenya. Operator `:=` mengisi `potong` sekaligus memeriksanya; potongan kosong berarti akhir file.\n\nMulai Python 3.11 ada jalan pintas:\n\n```python\nwith open(path, \"rb\") as f:\n    digest = hashlib.file_digest(f, \"sha256\").hexdigest()\n```\n\nUntuk membandingkan unduhan dengan nilai yang diterbitkan pembuatnya, samakan huruf besar-kecil dan buang spasi: `digest == resmi.strip().lower()`. Bandingkan seluruh 64 karakter, bukan hanya beberapa karakter depan.\n\n## Manifest Folder\n\n*Manifest* adalah pemetaan path ke digest. Ia menjadi foto kondisi folder pada satu waktu.\n\n```python\nfrom pathlib import Path\n\ndef buat_manifest(folder):\n    akar = Path(folder)\n    hasil = {}\n    for p in sorted(akar.rglob(\"*\")):\n        if p.is_file() and not p.is_symlink():\n            hasil[p.relative_to(akar).as_posix()] = sha256_file(p)\n    return hasil\n```\n\nPilihan desainnya punya alasan. Path dibuat **relatif** supaya manifest tetap berlaku ketika folder dipindah. `as_posix()` memakai garis miring sehingga manifest dari Windows dan Linux bisa dibandingkan. Symlink dilewati agar alat tidak ikut membaca file di luar folder yang diminta. Hasil diurutkan supaya dua laporan dari kondisi sama terlihat identik.\n\nMembandingkan dua manifest cukup dengan operasi himpunan pada kunci dictionary.\n\n```python\ndef bandingkan(lama, baru):\n    return {\n        \"ditambah\": sorted(baru.keys() - lama.keys()),\n        \"dihapus\": sorted(lama.keys() - baru.keys()),\n        \"berubah\": sorted(p for p in lama.keys() & baru.keys()\n                          if lama[p] != baru[p]),\n    }\n```\n\nContoh hasil pada folder konfigurasi:\n\n```text\nditambah : conf.d/rahasia.conf\ndihapus  : -\nberubah  : nginx.conf\n```\n\nFile yang diganti namanya muncul sebagai satu \"dihapus\" dan satu \"ditambah\" dengan digest sama. Kamu bisa menambah pemeriksaan itu bila perlu.\n\n## Menyimpan dan Memakai Acuan\n\nSimpan manifest sebagai JSON dengan `json.dump(manifest, f, indent=2, sort_keys=True)`. Buat acuan saat sistem diyakini bersih, misalnya setelah instalasi atau setelah perubahan yang disetujui. Setiap kali ada perubahan resmi, acuan diperbarui secara sadar. Kalau acuan diperbarui otomatis setiap malam, perubahan tidak sah ikut menjadi \"normal\".\n\nPilih folder yang memang jarang berubah: konfigurasi, skrip, dan berkas program. Folder log atau cache akan membanjiri laporan dengan perubahan wajar sampai orang berhenti membacanya.\n\n## Batas Hash Polos\n\nHash menjawab \"apakah file ini sama dengan acuan\", bukan \"apakah acuan ini jujur\". Penyerang yang bisa mengubah file biasanya juga bisa menghitung ulang manifest yang tersimpan di mesin yang sama. Pertahanannya:\n\n- Simpan acuan di mesin atau media lain, idealnya hanya-baca dari sudut pandang server yang diperiksa.\n- Beri tanda dengan HMAC memakai kunci yang tidak disimpan di server itu (bab berikutnya).\n- Untuk distribusi ke banyak pihak, pakai tanda tangan digital.\n\nSitus yang menaruh file dan checksum di halaman yang sama juga punya batas serupa: checksum itu menangkap unduhan rusak, tetapi tidak melindungi bila situsnya sendiri diambil alih.\n\nAlat pemantau integritas matang seperti AIDE atau modul *file integrity monitoring* pada Wazuh mengerjakan ide yang sama dengan fitur lebih lengkap, termasuk memantau izin dan pemilik file. Memahami versi kecil buatanmu membuat konfigurasi alat itu lebih mudah dimengerti.\n\n### Jangan dipakai untuk password\n\nSHA-256 dirancang cepat. Untuk menyimpan password justru dibutuhkan fungsi yang sengaja lambat dan bergaram, seperti Argon2id, scrypt, bcrypt, atau PBKDF2. Alat integritas file dan penyimpanan password adalah dua masalah berbeda.\n\n## Kesalahan yang Sering Terjadi\n\nMemanggil `hashlib.sha256(path.encode())` menghitung hash dari **nama** file, bukan isinya. Hasilnya terlihat meyakinkan dan tidak pernah berubah walau isi file diganti. Uji alatmu dengan sengaja mengubah satu karakter, lalu pastikan ia melapor.\n\n## Menangani Error Saat Memindai\n\nDi folder nyata, sebagian file tidak bisa dibaca karena izin, atau hilang di tengah pemindaian. Jangan biarkan satu file menggagalkan semuanya, dan jangan juga menyembunyikannya.\n\n```python\ndef pindai(daftar):\n    hasil, gagal = {}, []\n    for p in daftar:\n        try:\n            hasil[p.as_posix()] = sha256_file(p)\n        except OSError as e:\n            gagal.append((p.as_posix(), type(e).__name__))\n    return hasil, gagal\n```\n\n`OSError` mencakup `PermissionError` dan `FileNotFoundError`. Daftar `gagal` harus muncul di laporan. File yang tiba-tiba tidak bisa dibaca bisa berarti izinnya diubah, dan itu informasi yang berharga.\n\nPerhatikan juga waktu pemeriksaan. Digest menggambarkan isi pada saat file dibaca. Perubahan yang dibuat lalu dikembalikan di antara dua pemeriksaan tidak terlihat. Karena itu alat pemantau yang lebih lengkap mengawasi kejadian perubahan secara langsung. Untuk audit harian, jadwal yang konsisten dan laporan yang benar-benar dibaca sudah menjadi peningkatan besar.\n\nWaktu ubah (`mtime`) boleh dicatat sebagai konteks, tetapi jangan dijadikan satu-satunya penentu karena nilainya mudah diatur ulang.\n\n## Rangkuman\n\n- `hashlib` bekerja pada bytes; file dibaca dalam mode biner dan per potongan.\n- SHA-256 menghasilkan 64 karakter heksadesimal; MD5 dan SHA-1 tidak layak untuk acuan baru.\n- Manifest path relatif ke digest memungkinkan deteksi file ditambah, dihapus, dan berubah.\n- Acuan harus disimpan terpisah atau diberi tanda keaslian, dan diperbarui secara sadar.\n- Hash cepat tidak cocok untuk menyimpan password.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa panjang hexdigest SHA-256?",
+     "code": "",
+     "options": [
+      "40 karakter",
+      "32 karakter",
+      "256 karakter",
+      "64 karakter"
+     ],
+     "answer": 3,
+     "explanation": "256 bit dibagi 4 bit per karakter heksadesimal menghasilkan 64 karakter."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa hasil perbandingan ini?",
+     "code": "import hashlib\na = hashlib.sha256()\na.update(b\"ab\")\na.update(b\"cd\")\nprint(a.hexdigest() == hashlib.sha256(b\"abcd\").hexdigest())",
+     "options": [
+      "None",
+      "False",
+      "TypeError",
+      "True"
+     ],
+     "answer": 3,
+     "explanation": "update bertahap setara dengan hash dari gabungan potongan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa path pada manifest dibuat relatif terhadap folder akar?",
+     "code": "",
+     "options": [
+      "Manifest tetap berlaku saat folder dipindah",
+      "File biner jadi bisa dibaca",
+      "Symlink otomatis diperbaiki",
+      "Digest menjadi lebih sulit dipalsukan"
+     ],
+     "answer": 0,
+     "explanation": "Path absolut berbeda antar mesin, sedangkan path relatif tetap sama."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Manifest yang disimpan di folder yang sama dan bisa ditulis penyerang tetap menjadi bukti yang kuat.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Penyerang bisa menghitung ulang manifest. Acuan perlu dipisah atau diberi HMAC atau tanda tangan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Pembanding manifest",
+     "prompt": "Lengkapi `sidik(data)` yang mengembalikan SHA-256 hex dari bytes, lalu `bandingkan(lama, files)`. `lama` adalah manifest `{path: digest}`, `files` adalah `{path: isi_bytes}` kondisi sekarang. Kembalikan dict dengan kunci `ditambah`, `dihapus`, `berubah`, masing-masing list path terurut.",
+     "starter": {
+      "code": "import hashlib\n\n\ndef sidik(data):\n    # TODO\n    return \"\"\n\n\ndef bandingkan(lama, files):\n    # TODO\n    return {\"ditambah\": [], \"dihapus\": [], \"berubah\": []}\n"
+     },
+     "solution": {
+      "code": "import hashlib\n\n\ndef sidik(data):\n    return hashlib.sha256(data).hexdigest()\n\n\ndef bandingkan(lama, files):\n    baru = {p: sidik(isi) for p, isi in files.items()}\n    return {\n        \"ditambah\": sorted(baru.keys() - lama.keys()),\n        \"dihapus\": sorted(lama.keys() - baru.keys()),\n        \"berubah\": sorted(p for p in lama.keys() & baru.keys() if lama[p] != baru[p]),\n    }\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "sidik memakai SHA-256",
+       "check": "sidik(b'abc') == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'"
+      },
+      {
+       "name": "Tanpa perubahan, semua kosong",
+       "check": "bandingkan({'a': sidik(b'1')}, {'a': b'1'}) == {'ditambah': [], 'dihapus': [], 'berubah': []}"
+      },
+      {
+       "name": "Tambah, hapus, dan ubah terdeteksi",
+       "check": "bandingkan({'a': sidik(b'1'), 'b': sidik(b'2')}, {'a': b'9', 'c': b'3'}) == {'ditambah': ['c'], 'dihapus': ['b'], 'berubah': ['a']}"
+      },
+      {
+       "name": "Hasil terurut",
+       "check": "bandingkan({}, {'z': b'', 'a': b''})['ditambah'] == ['a', 'z']"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "secrets-dan-hmac",
+   "title": "Secrets, HMAC, dan Perbandingan Aman",
+   "est_minutes": 30,
+   "slide_from": 14,
+   "slide_to": 17,
+   "body": "## Tujuan\n\n- Membuat token dan kode acak yang layak dipakai untuk keamanan.\n- Menjaga rahasia tetap di luar kode sumber.\n- Membuat dan memverifikasi HMAC dengan modul `hmac`.\n- Menolak pesan lama yang dikirim ulang.\n\n## random Bukan untuk Rahasia\n\nModul `random` memakai generator pseudo-acak yang bisa direproduksi. Itu bagus untuk simulasi dan pengujian, dan buruk untuk token: bila cukup banyak keluarannya diamati, keluaran berikutnya bisa diperkirakan. Dokumentasi Python sendiri menyarankan `secrets` untuk keperluan keamanan.\n\n```python\nimport secrets\nimport string\n\nprint(secrets.token_hex(16))       # 16 byte acak, 32 karakter hex\nprint(secrets.token_urlsafe(32))   # 32 byte acak, aman ditaruh di URL\nprint(f\"{secrets.randbelow(1_000_000):06d}\")  # kode 6 digit\n\nhuruf = string.ascii_letters + string.digits\nsandi = \"\".join(secrets.choice(huruf) for _ in range(20))\n```\n\nAngka pada `token_hex` dan `token_urlsafe` adalah jumlah **byte**, bukan panjang teks. Untuk token akses, 32 byte adalah pilihan yang lapang. Kode 6 digit hanya punya sejuta kemungkinan, jadi ia wajib berumur pendek dan jumlah percobaannya dibatasi.\n\n## Rahasia di Luar Kode\n\nKunci yang ditulis di dalam file `.py` ikut tersalin ke Git, ke cadangan, dan ke setiap orang yang menerima kodenya. Ambil dari lingkungan atau dari *secret manager*.\n\n```python\nimport os\n\ndef ambil_kunci(nama=\"KUNCI_LAPORAN\"):\n    nilai = os.environ.get(nama)\n    if not nilai:\n        raise SystemExit(f\"{nama} belum diset\")\n    return nilai.encode()\n```\n\nProgram berhenti dengan jelas bila kunci kosong. Jangan sediakan nilai cadangan seperti `\"rahasia123\"`, karena nilai itu pada akhirnya akan terpakai di sistem sungguhan. Kalau memakai file `.env`, masukkan ke `.gitignore`. Kalau kunci sudah terlanjur masuk riwayat Git, menghapus barisnya tidak cukup: anggap bocor dan ganti kuncinya.\n\nSaat menulis log, tampilkan paling banyak potongan kecil untuk identifikasi, atau tidak sama sekali.\n\n## HMAC\n\nHash polos bisa dihitung siapa saja. **HMAC** (RFC 2104) mencampurkan kunci rahasia ke dalam perhitungan dengan konstruksi yang sudah dikaji. Hasilnya membuktikan dua hal kepada pemegang kunci: isi tidak berubah, dan pembuat tag mengetahui kunci.\n\n```python\nimport hashlib\nimport hmac\n\ndef tanda(kunci: bytes, pesan: bytes) -> str:\n    return hmac.new(kunci, pesan, hashlib.sha256).hexdigest()\n```\n\nJangan merakit sendiri dengan `sha256(kunci + pesan)`. Untuk SHA-256, susunan itu rentan terhadap *length extension*: pihak tanpa kunci bisa menambahkan data dan menghasilkan digest yang sah untuk pesan yang diperpanjang. HMAC tidak punya kelemahan itu.\n\nHMAC **bukan enkripsi**. Pesan tetap terbaca. HMAC juga tidak bisa membuktikan siapa di antara dua pemegang kunci yang membuat pesan, karena keduanya punya kemampuan sama.\n\n## Verifikasi\n\n```python\ndef sah(kunci, pesan, tag):\n    return hmac.compare_digest(tanda(kunci, pesan), tag)\n```\n\nOperator `==` pada teks bisa berhenti begitu menemukan karakter berbeda. Selisih waktunya sangat kecil, tetapi secara teori membocorkan seberapa banyak awalan yang sudah benar. `hmac.compare_digest` dirancang agar waktunya tidak bergantung pada letak perbedaan. Pakai untuk membandingkan tag, token, dan nilai rahasia lain. Untuk `str`, fungsi ini hanya menerima karakter ASCII, yang pas untuk hexdigest.\n\nSatu aturan penting saat menerima data: hitung tag dari **byte mentah** yang diterima. JSON yang di-parse lalu disusun ulang bisa berubah spasi atau urutan kuncinya, dan tag tidak lagi cocok walau maknanya sama.\n\n## Menolak Kiriman Ulang\n\nPesan sah yang disadap bisa dikirim lagi. Sertakan waktu ke dalam data yang ditandai, lalu tolak yang terlalu tua.\n\n```python\nimport time\n\ndef terima(kunci, waktu, isi: bytes, tag, sekarang=None):\n    sekarang = time.time() if sekarang is None else sekarang\n    pesan = f\"{waktu}.\".encode() + isi\n    if not sah(kunci, pesan, tag):\n        return False\n    return abs(sekarang - waktu) <= 300\n```\n\nWaktu harus ikut ditandai. Kalau tidak, penyerang tinggal mengganti angkanya. Jendela lima menit memberi toleransi pada selisih jam. Untuk menolak kiriman ulang di dalam jendela itu, simpan ID pesan yang sudah diproses.\n\nParameter `sekarang` membuat fungsi bisa diuji tanpa menunggu lima menit. Pola menyuntikkan waktu seperti ini akan berguna di bab pengujian.\n\n## Memakai HMAC untuk Manifest\n\nGabungkan dengan bab sebelumnya: susun manifest sebagai JSON dengan `sort_keys=True`, ubah ke bytes, lalu simpan tag di sampingnya. Saat memeriksa, verifikasi tag file manifest **sebelum** mempercayai isinya. Kunci disimpan di mesin pemeriksa, bukan di server yang diperiksa. Bila kuncinya ada di server yang sama, penyerang yang menguasai server bisa menandai ulang manifest palsunya.\n\n## Contoh Pemakaian: Webhook Milikmu\n\nBayangkan server cadanganmu mengirim status ke aplikasi pemantau buatanmu. Pengirim menaruh waktu dan tag di header, isi pesan di badan request. Penerima menghitung ulang tag dari badan mentah.\n\n```python\nisi = b'{\"status\": \"ok\", \"ukuran\": 1024}'\nwaktu = int(time.time())\ntag = tanda(kunci, f\"{waktu}.\".encode() + isi)\n\n# di sisi penerima\nif not terima(kunci, waktu, isi, tag):\n    print(\"ditolak\")\n```\n\nBeberapa keputusan yang perlu diambil sebelum dipakai sungguhan:\n\n- **Satu kunci per pasangan.** Bila satu kunci bocor, dampaknya tidak merembet ke semua pengirim.\n- **Rotasi.** Siapkan cara menerima kunci lama dan baru selama masa pergantian, lalu cabut yang lama.\n- **Jawaban penolakan yang seragam.** Cukup balas \"tidak sah\" tanpa memberi tahu bagian mana yang salah. Detailnya catat di log internal, tanpa menyertakan kunci atau tag yang benar.\n- **Header yang hilang.** Perlakukan sebagai penolakan, bukan sebagai pengecualian yang membuat server membalas error panjang.\n\nHMAC melengkapi HTTPS, bukan menggantikannya. HTTPS melindungi isi selama perjalanan, sedangkan HMAC memastikan pengirimnya memegang kunci yang kamu bagikan.\n\n## Memilih Panjang dan Bentuk Token\n\n`token_urlsafe` cocok untuk tautan karena hanya memakai huruf, angka, tanda hubung, dan garis bawah. `token_hex` lebih mudah dibaca dan dibandingkan dengan mata. Di database, simpan hash dari token akses, bukan token aslinya, supaya kebocoran tabel tidak langsung memberi akses. Token acak yang panjang tidak bisa ditebak, sehingga SHA-256 sudah memadai untuk keperluan ini, berbeda dengan password buatan manusia.\n\n## Rangkuman\n\n- Pakai `secrets`, bukan `random`, untuk token, kode, dan password acak.\n- Rahasia diambil dari lingkungan, tanpa nilai cadangan, dan diganti bila pernah bocor.\n- HMAC membuktikan keutuhan dan kepemilikan kunci, tetapi tidak menyembunyikan isi.\n- Verifikasi dengan `hmac.compare_digest` atas byte mentah.\n- Ikutkan waktu dalam pesan yang ditandai untuk menolak kiriman ulang.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa karakter hasil `secrets.token_hex(16)`?",
+     "code": "",
+     "options": [
+      "16",
+      "64",
+      "32",
+      "8"
+     ],
+     "answer": 2,
+     "explanation": "Argumennya jumlah byte, dan tiap byte ditulis dua karakter heksadesimal."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Modul mana yang tepat untuk membuat token reset password?",
+     "code": "",
+     "options": [
+      "time",
+      "secrets",
+      "hashlib",
+      "random"
+     ],
+     "answer": 1,
+     "explanation": "secrets memakai sumber acak yang aman secara kriptografis."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "HMAC menyembunyikan isi pesan dari pihak yang menyadap.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "HMAC hanya menambah tag keaslian. Isi pesan tetap terbaca."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Kenapa fungsi verifikasi ini kurang baik?",
+     "code": "def sah(kunci, pesan, tag):\n    return tanda(kunci, pesan) == tag",
+     "options": [
+      "Perbandingan bisa bocor lewat waktu",
+      "Operator == selalu bernilai False",
+      "Kunci ikut tercetak ke layar",
+      "Hexdigest tidak bisa dibandingkan"
+     ],
+     "answer": 0,
+     "explanation": "Gunakan hmac.compare_digest untuk membandingkan nilai rahasia."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Verifikasi pesan bertanda",
+     "prompt": "Lengkapi `tanda(kunci, waktu, isi)` yang mengembalikan HMAC-SHA256 hex dari bytes `b\"<waktu>.\" + isi`, dan `terima(kunci, waktu, isi, tag, sekarang)` yang mengembalikan `True` hanya bila tag cocok (pakai `hmac.compare_digest`) dan selisih `sekarang` dengan `waktu` tidak lebih dari 300 detik.",
+     "starter": {
+      "code": "import hashlib\nimport hmac\n\n\ndef tanda(kunci, waktu, isi):\n    # TODO\n    return hashlib.sha256(isi).hexdigest()\n\n\ndef terima(kunci, waktu, isi, tag, sekarang):\n    # TODO\n    return True\n"
+     },
+     "solution": {
+      "code": "import hashlib\nimport hmac\n\n\ndef tanda(kunci, waktu, isi):\n    return hmac.new(kunci, f\"{waktu}.\".encode() + isi, hashlib.sha256).hexdigest()\n\n\ndef terima(kunci, waktu, isi, tag, sekarang):\n    if not hmac.compare_digest(tanda(kunci, waktu, isi), tag):\n        return False\n    return abs(sekarang - waktu) <= 300\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Tag sesuai HMAC atas waktu dan isi",
+       "check": "tanda(b'k', 1000, b'halo') == __import__('hmac').new(b'k', b'1000.halo', 'sha256').hexdigest()"
+      },
+      {
+       "name": "Pesan sah dan baru diterima",
+       "check": "terima(b'k', 1000, b'x', tanda(b'k', 1000, b'x'), 1300) is True"
+      },
+      {
+       "name": "Pesan kedaluwarsa ditolak",
+       "check": "terima(b'k', 1000, b'x', tanda(b'k', 1000, b'x'), 1301) is False"
+      },
+      {
+       "name": "Isi diubah atau kunci salah ditolak",
+       "check": "terima(b'k', 1000, b'y', tanda(b'k', 1000, b'x'), 1000) is False and terima(b'k', 1000, b'x', tanda(b'z', 1000, b'x'), 1000) is False"
+      },
+      {
+       "name": "Waktu diganti ditolak",
+       "check": "terima(b'k', 5000, b'x', tanda(b'k', 1000, b'x'), 5000) is False"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "regex-ioc",
+   "title": "Regex untuk Mengekstrak IOC",
+   "est_minutes": 30,
+   "slide_from": 18,
+   "slide_to": 21,
+   "body": "## Tujuan\n\n- Menyebutkan jenis indikator yang umum dicari dalam teks dan log.\n- Menulis pola regex untuk IP, hash, domain, dan URL.\n- Memvalidasi kandidat dengan kode setelah regex menemukannya.\n- Melakukan defang dan refang, serta menghindari jebakan regex.\n\n## Indikator sebagai Bahan Pencarian\n\n*Indicator of Compromise* (IOC) adalah jejak yang bisa dicari: alamat IP, domain, URL, hash file, atau alamat email yang terkait suatu insiden. Sumbernya laporan insiden internal, buletin keamanan, dan umpan intelijen ancaman. Sering kali bentuknya paragraf atau email, bukan tabel rapi. Tugasmu mengekstraknya menjadi daftar yang bisa dicocokkan dengan log sendiri.\n\nIndikator punya umur. Alamat IP yang bulan lalu dipakai pelaku bisa hari ini dipakai pelanggan layanan cloud biasa. Simpan bersama sumber dan tanggalnya.\n\n## Pola Dasar\n\n```python\nimport re\n\nIP  = re.compile(r\"\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b\")\nSHA = re.compile(r\"\\b[a-fA-F0-9]{64}\\b\")\nMD5 = re.compile(r\"\\b[a-fA-F0-9]{32}\\b\")\nURL = re.compile(r\"\\bhttps?://[^\\s\\\"'<>]+\")\n```\n\nBeberapa bagian penting:\n\n| Potongan | Arti |\n|---|---|\n| `\\b` | batas kata, antara karakter kata dan bukan karakter kata |\n| `\\d{1,3}` | satu sampai tiga digit |\n| `\\.` | titik harfiah |\n| `(?: ... ){3}` | grup tanpa tangkapan, diulang tiga kali |\n| `[^\\s\"'<>]+` | satu atau lebih karakter selain yang disebut |\n\n`\\b` pada pola hash mencegah 64 karakter pertama dari digest SHA-512 ikut terambil. Selalu tulis pola sebagai *raw string* (`r\"...\"`) supaya backslash tidak ditafsirkan Python.\n\nGunakan `finditer` atau `findall` untuk mencari banyak kemunculan. Ingat bahwa `findall` mengembalikan isi grup bila pola punya grup tangkapan, itu sebabnya contoh di atas memakai `(?:...)`.\n\n```python\nteks = \"Koneksi ke 203.0.113.9 dan 999.1.1.1 terlihat.\"\nprint(IP.findall(teks))   # ['203.0.113.9', '999.1.1.1']\n```\n\n## Validasi Setelah Menemukan\n\n`999.1.1.1` lolos regex tetapi bukan alamat IP. Memaksa regex memeriksa rentang 0 sampai 255 membuat pola panjang dan sulit dibaca. Bagi tugas: regex mencari kandidat, kode memvalidasi.\n\n```python\nimport ipaddress\n\ndef cari_ip(teks):\n    hasil = set()\n    for calon in IP.findall(teks):\n        try:\n            hasil.add(str(ipaddress.ip_address(calon)))\n        except ValueError:\n            pass\n    return sorted(hasil)\n```\n\n`set` membuang duplikat. Pengurutan di atas berbasis teks; untuk urutan numerik pakai `key=ipaddress.ip_address`. Perlu diketahui, `ipaddress` pada Python modern menolak oktet dengan nol di depan seperti `010.0.0.1`, karena penafsirannya ambigu.\n\nAlamat internal biasanya tidak berguna sebagai indikator luar. Kamu bisa menyaringnya terhadap blok privat RFC 1918:\n\n```python\nPRIVAT = [ipaddress.ip_network(n) for n in\n          (\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\")]\n\ndef internal(ip):\n    return any(ipaddress.ip_address(ip) in n for n in PRIVAT)\n```\n\nProperti `is_private` pada `ipaddress` cakupannya lebih luas daripada tiga blok itu, termasuk loopback dan rentang dokumentasi. Pilih sesuai maksudmu.\n\n## Domain dan Nama File yang Mirip\n\nPola domain sederhana seperti `\\b(?:[a-z0-9-]+\\.)+[a-z]{2,}\\b` juga akan menangkap `laporan.pdf` dan `config.php`. Cara mengurangi salah tangkap: buang akhiran yang jelas ekstensi file, atau cocokkan dengan daftar domain tingkat atas yang kamu terima. Normalisasi dengan huruf kecil dan buang titik di akhir.\n\nSaat mencocokkan domain di log, bandingkan dengan batas yang benar:\n\n```python\ndef kena(host, domain_ioc):\n    host = host.lower().rstrip(\".\")\n    return host == domain_ioc or host.endswith(\".\" + domain_ioc)\n```\n\nTanpa titik pada `endswith`, domain `bukanjahat.example` akan dianggap cocok dengan `jahat.example`.\n\n## Defang dan Refang\n\nLaporan keamanan biasa menuliskan indikator dalam bentuk yang tidak bisa diklik, misalnya `hxxp://jahat[.]example/a`. Ini disebut *defang*.\n\n```python\ndef refang(s):\n    return s.replace(\"[.]\", \".\").replace(\"hxxp\", \"http\")\n\ndef defang(s):\n    return s.replace(\"http\", \"hxxp\").replace(\".\", \"[.]\")\n```\n\nUrutan kerjanya: refang sebelum ekstraksi dan pencocokan, defang saat menulis laporan yang akan dibaca manusia. Fungsi sederhana ini mengganti semua titik, yang cukup untuk satu indikator, bukan untuk satu paragraf penuh.\n\nJangan membuka URL temuan di browser untuk \"memastikan\". Mengaksesnya bisa memberi tahu pelaku bahwa jejaknya sudah ditemukan, atau membahayakan perangkatmu.\n\n## Jebakan Regex\n\nTitik tanpa backslash cocok dengan karakter apa pun (kecuali baris baru), sehingga `192.0.2.1` sebagai pola juga cocok dengan `192x0y2z1`. Bila mencari teks harfiah dari luar, bungkus dengan `re.escape`.\n\nUntuk **memvalidasi** seluruh input, pakai `fullmatch`. `search` akan menerima `abc123; hapus` hanya karena sebagian cocok.\n\nKuantifier bersarang seperti `(a+)+$` bisa membuat mesin regex mencoba kombinasi yang jumlahnya meledak ketika teks panjang tidak cocok. Ini dikenal sebagai *ReDoS*. Hindari pengulangan di dalam pengulangan yang bisa mencocokkan teks sama, batasi panjang input, dan uji pola dengan contoh yang seharusnya gagal.\n\n## Mencocokkan dengan Log\n\nEkstraksi baru setengah pekerjaan. Setengah lainnya adalah mencari indikator itu di log milikmu dan menampilkan bukti.\n\n```python\ndef cari_di_log(baris, ip_ioc):\n    ip_ioc = set(ip_ioc)\n    for nomor, b in enumerate(baris, 1):\n        kena = ip_ioc.intersection(IP.findall(b))\n        if kena:\n            yield nomor, sorted(kena), b.strip()\n```\n\nMencocokkan lewat hasil `findall` lebih aman daripada `if ip in baris`. Dengan operator `in`, indikator `192.0.2.1` juga cocok dengan `192.0.2.100`. Nomor baris dan teks asli membuat analis bisa memeriksa konteksnya.\n\nArah koneksi juga menentukan arti. Alamat mencurigakan yang muncul pada koneksi masuk yang ditolak firewall berbeda bobotnya dengan koneksi keluar dari server kamu ke alamat itu. Yang kedua jauh lebih mendesak untuk diperiksa.\n\nSimpan daftar IOC sebagai file data terpisah, misalnya CSV dengan kolom `nilai`, `jenis`, `sumber`, dan `tanggal`, sehingga bisa diperbarui tanpa menyentuh kode.\n\n## Menguji Ekstraktor\n\nSiapkan satu paragraf contoh yang sengaja memuat jebakan: IP sah, IP dengan oktet 999, indikator yang sudah di-defang, nomor versi seperti `2.4.58`, nama file `laporan.pdf`, dan digest yang terlalu panjang. Tulis dulu daftar hasil yang kamu harapkan, baru jalankan ekstraktornya. Nomor versi empat bagian seperti `10.0.19041.1` bisa tampak mirip alamat IP; pola kita melewatinya karena 19041 lebih dari tiga digit, tetapi versi dengan angka kecil akan lolos regex dan validasi. Regex tidak memahami konteks, jadi analis tetap meninjau hasil sebelum daftar itu dipakai untuk memblokir sesuatu.\n\nBiasakan juga mencatat dari kalimat atau dokumen mana setiap indikator diambil. Saat muncul salah tangkap, kamu bisa menelusuri sebabnya dan memperbaiki pola dengan contoh nyata.\n\n## Rangkuman\n\n- IOC mencakup IP, domain, URL, hash, dan email; catat sumber serta tanggalnya.\n- Regex mencari kandidat, kode seperti `ipaddress` memvalidasinya.\n- Cocokkan domain dengan memperhatikan batas titik.\n- Refang sebelum mencocokkan, defang sebelum membagikan laporan.\n- Pakai raw string, `fullmatch` untuk validasi, dan hindari pola yang memicu backtracking parah.\n",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Apa keluaran kode ini?",
+     "code": "import re\nprint(re.findall(r\"(\\d+)\\.(\\d+)\", \"10.5 dan 7.1\"))",
+     "options": [
+      "[('10', '5'), ('7', '1')]",
+      "[('10.5',), ('7.1',)]",
+      "['10.5', '7.1']",
+      "['10', '7']"
+     ],
+     "answer": 0,
+     "explanation": "findall mengembalikan isi grup tangkapan. Dengan dua grup hasilnya tuple."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa pembagian tugas yang disarankan untuk mencari alamat IP?",
+     "code": "",
+     "options": [
+      "Regex saja dengan pola sependek mungkin",
+      "Regex mencari, ipaddress memvalidasi",
+      "split mencari, int memvalidasi",
+      "ipaddress mencari, regex memvalidasi"
+     ],
+     "answer": 1,
+     "explanation": "Pola sederhana menemukan kandidat dan ipaddress menolak yang tidak sah."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa tujuan defang pada URL berbahaya?",
+     "code": "",
+     "options": [
+      "Agar URL terenkripsi",
+      "Agar hash URL tidak berubah",
+      "Agar server pelaku mati",
+      "Agar tidak terklik tanpa sengaja"
+     ],
+     "answer": 3,
+     "explanation": "Bentuk hxxp dan [.] mencegah aplikasi menjadikannya tautan aktif."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "re.search cocok untuk memvalidasi bahwa seluruh input hanya berisi digit dengan pola \\d+.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "search menerima kecocokan sebagian. Pakai fullmatch."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Ekstraktor IOC",
+     "prompt": "Lengkapi `ekstrak(teks)` yang mengembalikan `{\"ip\": [...], \"sha256\": [...]}`. Refang dulu `[.]` menjadi `.`. `ip`: hanya IPv4 sah, unik, urut secara numerik. `sha256`: tepat 64 karakter hex berdiri sendiri, huruf kecil, unik, terurut.",
+     "starter": {
+      "code": "import ipaddress\nimport re\n\n\ndef ekstrak(teks):\n    # TODO: refang, cari kandidat, validasi\n    return {\"ip\": re.findall(r\"(?:\\d{1,3}\\.){3}\\d{1,3}\", teks), \"sha256\": []}\n"
+     },
+     "solution": {
+      "code": "import ipaddress\nimport re\n\n\ndef ekstrak(teks):\n    teks = teks.replace(\"[.]\", \".\")\n    ip = set()\n    for calon in re.findall(r\"\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b\", teks):\n        try:\n            ip.add(str(ipaddress.ip_address(calon)))\n        except ValueError:\n            pass\n    sha = {s.lower() for s in re.findall(r\"\\b[a-fA-F0-9]{64}\\b\", teks)}\n    return {\"ip\": sorted(ip, key=ipaddress.ip_address), \"sha256\": sorted(sha)}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "IP yang di-defang terbaca",
+       "check": "ekstrak('ke 203.0.113[.]9 ya')['ip'] == ['203.0.113.9']"
+      },
+      {
+       "name": "IP tidak sah dibuang",
+       "check": "ekstrak('999.1.1.1 dan 192.0.2.5')['ip'] == ['192.0.2.5']"
+      },
+      {
+       "name": "Unik dan urut numerik",
+       "check": "ekstrak('192.0.2.10 192.0.2.9 192.0.2.10')['ip'] == ['192.0.2.9', '192.0.2.10']"
+      },
+      {
+       "name": "SHA-256 huruf kecil dan unik",
+       "check": "ekstrak('A'*64 + ' ' + 'a'*64)['sha256'] == ['a'*64]"
+      },
+      {
+       "name": "Hex yang lebih panjang tidak dipotong",
+       "check": "ekstrak('b'*128)['sha256'] == []"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "subprocess-aman",
+   "title": "Menjalankan Perintah dengan subprocess secara Aman",
+   "est_minutes": 25,
+   "slide_from": 22,
+   "slide_to": 24,
+   "body": "## Tujuan\n\n- Menjalankan perintah sistem dengan daftar argumen, timeout, dan penanganan error.\n- Menjelaskan bagaimana command injection terjadi.\n- Memvalidasi input sebelum menjadi argumen perintah.\n- Memisahkan penyusunan perintah dari pengolahan hasil agar mudah diuji.\n\n## Kapan Memanggil Program Lain\n\nKadang informasi yang kamu butuhkan sudah disediakan alat sistem: `ss` untuk daftar port yang mendengarkan, `journalctl` untuk log systemd, atau `git` untuk memeriksa perubahan. Modul `subprocess` menjalankan program itu dari Python. Sebelum memakainya, cek dulu apakah pustaka bawaan sudah cukup. Menghitung hash tidak perlu memanggil `sha256sum`.\n\n## Bentuk yang Benar\n\n```python\nimport subprocess\n\nr = subprocess.run(\n    [\"ss\", \"-tln\"],\n    capture_output=True,\n    text=True,\n    timeout=10,\n    check=True,\n)\nprint(r.stdout)\n```\n\n| Argumen | Fungsi |\n|---|---|\n| list perintah | setiap elemen menjadi satu argumen, tanpa penafsiran shell |\n| `capture_output=True` | stdout dan stderr ditampung, bukan langsung tampil |\n| `text=True` | hasil berupa `str`, bukan `bytes` |\n| `timeout=10` | proses dihentikan bila terlalu lama, lalu `TimeoutExpired` dilempar |\n| `check=True` | kode keluar selain 0 melempar `CalledProcessError` |\n\nTanpa `check=True`, perintah yang gagal tetap terlihat \"selesai\" dan skripmu mungkin mengolah keluaran kosong sebagai hasil sah.\n\n## Command Injection\n\nDengan `shell=True`, seluruh string diserahkan ke shell. Shell memberi arti khusus pada `;`, `|`, `&`, `$()`, backtick, dan tanda pengalihan.\n\n```python\n# JANGAN\nhost = input(\"Host: \")\nsubprocess.run(f\"ping -c 1 {host}\", shell=True)\n```\n\nBila seseorang mengisi `127.0.0.1; whoami`, shell menjalankan dua perintah. Perintah kedua bisa apa saja, dengan hak akses yang sama dengan skripmu.\n\n```python\n# LAKUKAN\nsubprocess.run([\"ping\", \"-c\", \"1\", host], timeout=5)\n```\n\nTanpa shell, `127.0.0.1; whoami` diteruskan utuh sebagai satu argumen. `ping` hanya akan mengeluh nama host tidak dikenal. Perlu dicatat bahwa opsi `-c` untuk jumlah paket berlaku pada Linux dan macOS; di Windows opsinya `-n`.\n\n### Bila shell tidak terhindarkan\n\nJika kamu benar-benar membutuhkan pipa shell, bungkus setiap nilai dari luar dengan `shlex.quote`.\n\n```python\nimport shlex\nprint(shlex.quote(\"a b; id\"))   # 'a b; id'\n```\n\n`shlex.quote` dibuat untuk shell POSIX, bukan `cmd.exe` atau PowerShell. Sering ada jalan yang lebih baik: jalankan satu perintah tanpa shell, lalu saring hasilnya di Python.\n\n## Argumen yang Menyamar sebagai Opsi\n\nMenghindari shell belum menyelesaikan semuanya. Input yang diawali tanda hubung bisa dibaca program sebagai opsi. Bayangkan skrip yang menjalankan `[\"ping\", \"-c\", \"1\", host]` lalu `host` berisi `-f`. Banyak program menerima `--` sebagai penanda akhir opsi, tetapi tidak semuanya. Pertahanan paling pasti adalah **memvalidasi nilainya**.\n\n```python\nimport ipaddress\n\ndef perintah_ping(host):\n    ip = ipaddress.ip_address(host)      # ValueError bila bukan IP\n    if not ip.is_loopback:\n        raise ValueError(\"hanya loopback\")\n    return [\"ping\", \"-c\", \"1\", str(ip)]\n```\n\nUntuk nilai berupa pilihan, misalnya nama layanan, pakai daftar izin:\n\n```python\nLAYANAN = {\"ssh\", \"nginx\", \"cron\"}\n\ndef perintah_status(nama):\n    if nama not in LAYANAN:\n        raise ValueError(\"layanan tidak diizinkan\")\n    return [\"systemctl\", \"is-active\", nama]\n```\n\nDaftar izin lebih kuat daripada daftar larangan. Kamu tidak perlu menebak semua karakter berbahaya.\n\n## Menangani Kegagalan\n\n```python\ndef jalankan(argv):\n    try:\n        r = subprocess.run(argv, capture_output=True, text=True,\n                           timeout=10, check=True)\n    except FileNotFoundError:\n        return None, f\"{argv[0]} tidak terpasang\"\n    except subprocess.TimeoutExpired:\n        return None, \"waktu habis\"\n    except subprocess.CalledProcessError as e:\n        return None, f\"gagal dengan kode {e.returncode}\"\n    return r.stdout, None\n```\n\nBeberapa program memakai kode keluar bukan nol untuk menyampaikan status, misalnya `systemctl is-active` pada layanan yang mati. Untuk kasus seperti itu, hilangkan `check=True` dan baca `returncode` sendiri.\n\n## Hak Akses dan Lingkungan\n\nJangan menjalankan seluruh skrip sebagai root hanya karena satu perintah membutuhkannya. Pisahkan bagian yang perlu hak tinggi. Untuk tugas terjadwal, tulis path lengkap program atau atur `PATH` secara eksplisit, supaya program dengan nama sama di folder lain tidak terpanggil.\n\n## Memisahkan Agar Mudah Diuji\n\nPerhatikan pola pada contoh: satu fungsi **menyusun** daftar argumen, satu fungsi **menjalankan**, satu lagi **mengurai** keluaran. Fungsi penyusun dan pengurai bisa diuji dengan teks contoh tanpa menjalankan program apa pun. Latihan di bawah mengikuti pola itu, karena sandbox browser memang tidak bisa menjalankan proses.\n\n## Mengurai Keluaran\n\nKeluaran program dibuat untuk dibaca manusia, dan formatnya bisa berbeda antar versi atau bahasa sistem. Bila program menyediakan format terstruktur, pilih itu. `journalctl -o json`, misalnya, menghasilkan satu objek JSON per baris.\n\n```python\nimport json\n\nargv = [\"journalctl\", \"-u\", \"ssh\", \"-n\", \"100\", \"-o\", \"json\"]\nkeluaran, galat = jalankan(argv)\nif galat:\n    print(galat)\nelse:\n    for baris in keluaran.splitlines():\n        data = json.loads(baris)\n        print(data.get(\"MESSAGE\"))\n```\n\nNama unit SSH bergantung distribusi: di Debian dan Ubuntu biasanya `ssh`, di keluarga Red Hat `sshd`. Perbedaan seperti ini alasan kuat untuk menjadikannya argumen yang divalidasi dengan daftar izin.\n\nBila harus mengatur bahasa keluaran, berikan lingkungan yang disalin lalu disesuaikan, misalnya `env={**os.environ, \"LC_ALL\": \"C\"}`. Memberi `env` yang hanya berisi satu variabel akan menghapus semua variabel lain, termasuk `PATH`.\n\nKeluaran yang sangat besar ikut ditampung di memori saat memakai `capture_output`. Batasi di sumbernya, seperti opsi `-n` pada contoh.\n\n## Menguji Tanpa Menjalankan\n\nSimpan contoh keluaran asli yang sudah disamarkan sebagai file teks di folder `contoh/`. Fungsi pengurai diuji terhadap file itu. Dengan cara ini kamu bisa mengembangkan parser untuk perintah Linux bahkan dari laptop Windows, dan hasil test tidak berubah mengikuti kondisi mesin.\n\nUji juga jalur gagalnya: berikan teks kosong, baris yang terpotong, dan pesan error program. Parser yang baik menghasilkan daftar kosong atau error yang jelas, bukan data separuh benar yang masuk laporan.\n\nTerakhir, catat perintah yang dijalankan beserta kode keluarnya ke log alatmu, tanpa menyertakan rahasia. Catatan itu mempermudah penelusuran saat hasil laporan terlihat janggal.\n\n## Rangkuman\n\n- Panggil program dengan list argumen, `timeout`, dan pemeriksaan kode keluar.\n- `shell=True` bersama input luar membuka command injection.\n- Validasi nilai dengan tipe yang tepat atau daftar izin, termasuk menolak input yang menyamar sebagai opsi.\n- Tangani `FileNotFoundError`, `TimeoutExpired`, dan `CalledProcessError`.\n- Pisahkan penyusunan perintah, eksekusi, dan parsing supaya bisa diuji.\n",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Apa risiko utama kode ini bila `nama` berasal dari pengguna?",
+     "code": "subprocess.run(f\"grep {nama} app.log\", shell=True)",
+     "options": [
+      "File log pasti terhapus",
+      "Perintah tambahan bisa dijalankan",
+      "Hasilnya selalu berupa bytes",
+      "grep tidak mendukung f-string"
+     ],
+     "answer": 1,
+     "explanation": "Shell menafsirkan karakter seperti ; dan |, sehingga input bisa menyisipkan perintah."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa akibat `check=True` saat perintah keluar dengan kode 1?",
+     "code": "",
+     "options": [
+      "stdout dikosongkan diam-diam",
+      "Python keluar tanpa traceback",
+      "CalledProcessError dilempar",
+      "Perintah diulang otomatis"
+     ],
+     "answer": 2,
+     "explanation": "check=True mengubah kode keluar bukan nol menjadi exception."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Tanpa shell, input yang diawali tanda hubung tetap bisa ditafsirkan program sebagai opsi.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Ketiadaan shell tidak mengubah cara program membaca argumennya. Validasi tetap diperlukan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Cara terbaik membatasi nama layanan yang boleh diperiksa skrip?",
+     "code": "",
+     "options": [
+      "Menambah shell=True dan timeout",
+      "Mengubah nama menjadi huruf besar",
+      "Daftar izin berisi nama yang sah",
+      "Menghapus karakter titik koma saja"
+     ],
+     "answer": 2,
+     "explanation": "Daftar izin hanya meloloskan nilai yang memang diharapkan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Penyusun perintah aman",
+     "prompt": "Lengkapi `susun(host, jumlah)` yang mengembalikan list `[\"ping\", \"-c\", \"<jumlah>\", \"<ip>\"]`. `host` harus alamat IP loopback (`\"localhost\"` diterjemahkan ke `127.0.0.1`). `jumlah` harus `int` dari 1 sampai 5. Selain itu lempar `ValueError`. Fungsi `ditolak(...)` sudah tersedia untuk pemeriksaan.",
+     "starter": {
+      "code": "import ipaddress\n\n\ndef susun(host, jumlah):\n    # TODO: validasi host dan jumlah\n    return f\"ping -c {jumlah} {host}\"\n"
+     },
+     "solution": {
+      "code": "import ipaddress\n\n\ndef susun(host, jumlah):\n    if host == \"localhost\":\n        host = \"127.0.0.1\"\n    ip = ipaddress.ip_address(host)\n    if not ip.is_loopback:\n        raise ValueError(\"hanya loopback\")\n    if not isinstance(jumlah, int) or not 1 <= jumlah <= 5:\n        raise ValueError(\"jumlah 1 sampai 5\")\n    return [\"ping\", \"-c\", str(jumlah), str(ip)]\n"
+     },
+     "setup": "def ditolak(*a):\n    try:\n        susun(*a)\n    except ValueError:\n        return True\n    return False\n",
+     "tests": [
+      {
+       "name": "Menghasilkan list argumen",
+       "check": "susun('127.0.0.1', 2) == ['ping', '-c', '2', '127.0.0.1']"
+      },
+      {
+       "name": "localhost diterjemahkan",
+       "check": "susun('localhost', 1)[-1] == '127.0.0.1'"
+      },
+      {
+       "name": "Sisipan perintah ditolak",
+       "check": "ditolak('127.0.0.1; id', 1) and ditolak('-f', 1)"
+      },
+      {
+       "name": "Host luar ditolak",
+       "check": "ditolak('192.0.2.1', 1)"
+      },
+      {
+       "name": "Jumlah di luar batas ditolak",
+       "check": "ditolak('::1', 0) and ditolak('::1', 6) and ditolak('::1', '3')"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "socket-dan-port-localhost",
+   "title": "Socket dan Pemeriksaan Port di Mesin Sendiri",
+   "est_minutes": 30,
+   "slide_from": 25,
+   "slide_to": 27,
+   "body": "## Tujuan\n\n- Membuat server dan klien socket sederhana di loopback.\n- Memeriksa apakah port di mesin sendiri menerima koneksi.\n- Membedakan arti alamat bind `127.0.0.1` dan `0.0.0.0`.\n- Membandingkan port yang ditemukan dengan daftar yang diharapkan.\n\n## Kenapa Mengaudit Port Sendiri\n\nSetiap layanan yang mendengarkan di sebuah port adalah pintu yang perlu dijaga. Di mesin yang sudah lama dipakai, sering ada layanan terlupakan: database percobaan, server pengembangan, atau panel admin bawaan. Pertanyaan defender sederhana: *apa saja yang mendengarkan di mesinku, dan apakah semuanya memang kuinginkan?*\n\nKonsep alamat IP, port, dan TCP sudah kamu pelajari di kelas lain. Di sini kita memakainya dari Python, dengan satu batas tegas: semua contoh hanya menyentuh loopback.\n\n## Server dan Klien Mini\n\nCara aman berlatih adalah membuat lawan bicaramu sendiri.\n\n```python\nimport socket\n\nwith socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:\n    srv.bind((\"127.0.0.1\", 0))\n    srv.listen()\n    port = srv.getsockname()[1]\n\n    with socket.create_connection((\"127.0.0.1\", port), timeout=2) as klien:\n        koneksi, alamat = srv.accept()\n        with koneksi:\n            koneksi.sendall(b\"halo\\n\")\n        print(klien.recv(1024))\n```\n\n`AF_INET` berarti IPv4 dan `SOCK_STREAM` berarti TCP. Meminta port `0` membuat sistem operasi memilih port kosong, sehingga tidak bentrok dengan layanan lain. `getsockname` memberi tahu port yang terpilih. Blok `with` menutup socket secara otomatis.\n\n`recv(1024)` mengembalikan **paling banyak** 1024 byte. TCP adalah aliran byte, jadi satu kiriman bisa datang dalam beberapa potongan. Untuk protokol nyata, baca sampai penanda akhir atau panjang yang diharapkan, dengan batas ukuran.\n\n## Memeriksa Satu Port\n\n```python\nimport ipaddress\nimport socket\n\ndef hanya_lokal(host):\n    if host == \"localhost\":\n        return True\n    try:\n        return ipaddress.ip_address(host).is_loopback\n    except ValueError:\n        return False\n\ndef terbuka(port, host=\"127.0.0.1\"):\n    if not hanya_lokal(host):\n        raise ValueError(\"alat ini hanya untuk localhost\")\n    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n        s.settimeout(0.5)\n        return s.connect_ex((host, port)) == 0\n```\n\n`connect_ex` bekerja seperti `connect`, tetapi untuk kegagalan koneksi ia mengembalikan kode error berupa angka, bukan melempar exception. Nilai `0` berarti tersambung. Nilai lain berarti gagal; di loopback biasanya karena tidak ada yang mendengarkan (`ECONNREFUSED`). Fungsi di atas memakai IPv4. Layanan yang hanya mendengarkan di `::1` memerlukan `AF_INET6`.\n\nPenjaga `hanya_lokal` sengaja diletakkan di dalam fungsi, bukan di pemanggil. Dengan begitu tidak ada jalur yang melewatinya karena lupa.\n\n## Memeriksa Daftar Port\n\n```python\nDIHARAPKAN = {22: \"ssh\", 5432: \"postgresql\"}\nDIPERIKSA = [21, 22, 23, 80, 3306, 5432, 6379, 8000, 8080]\n\naktif = {p for p in DIPERIKSA if terbuka(p)}\nprint(\"tidak diharapkan:\", sorted(aktif - DIHARAPKAN.keys()))\nprint(\"wajib tapi mati :\", sorted(DIHARAPKAN.keys() - aktif))\n```\n\n```text\ntidak diharapkan: [6379, 8000]\nwajib tapi mati : []\n```\n\nDua arah perbandingan sama pentingnya. Port tak dikenal perlu dijelaskan. Layanan wajib yang tidak aktif juga masalah, misalnya agen pengirim log yang mati diam-diam.\n\nDaftar port yang kecil dan relevan sudah cukup untuk audit rutin. Nomor port hanyalah petunjuk: layanan apa pun bisa dipasang di port mana pun.\n\n## Alamat Bind Menentukan Jangkauan\n\nHasil \"terbuka\" dari loopback tidak memberi tahu apakah layanan bisa dijangkau dari luar.\n\n| Alamat bind | Dijangkau dari |\n|---|---|\n| `127.0.0.1` | hanya mesin itu sendiri lewat IPv4 loopback |\n| `::1` | hanya mesin itu sendiri lewat IPv6 loopback |\n| `0.0.0.0` | semua antarmuka IPv4, termasuk LAN |\n| alamat LAN tertentu | antarmuka dengan alamat tersebut |\n\nUntuk melihat alamat bind, tanyakan langsung ke sistem operasi. Di Linux:\n\n```text\n$ ss -tln\nState   Recv-Q  Send-Q  Local Address:Port   Peer Address:Port\nLISTEN  0       128           0.0.0.0:22          0.0.0.0:*\nLISTEN  0       244         127.0.0.1:5432        0.0.0.0:*\nLISTEN  0       511           0.0.0.0:6379        0.0.0.0:*\n```\n\nDi contoh ini PostgreSQL hanya lokal, sedangkan Redis mendengarkan di semua antarmuka. Itu temuan yang perlu ditindak: ubah bind, lalu pastikan firewall juga membatasinya. Dengan `ss -tlnp` kamu bisa melihat proses pemilik port (sebagian informasi memerlukan hak root).\n\nMengurai keluaran seperti itu adalah pekerjaan yang pas untuk Python: ambil kolom alamat lokal, pisahkan pada titik dua **terakhir** dengan `rsplit(\":\", 1)` karena alamat IPv6 sendiri mengandung titik dua.\n\n## Kesalahan yang Sering Terjadi\n\nLupa `settimeout` membuat pemeriksaan bisa menunggu lama bila paket dibuang. Menutup socket secara manual sering terlewat saat terjadi error, jadi pakai `with`. Pesan `Address already in use` saat bind berarti port sedang dipakai, atau baru saja ditutup.\n\n## Menyimpan Hasil sebagai Acuan\n\nSatu kali audit memberi foto. Perbandingan antar waktu memberi cerita. Simpan daftar port aktif ke JSON, lalu pada pemeriksaan berikutnya bandingkan seperti membandingkan manifest.\n\n```python\nimport json\nfrom pathlib import Path\n\nacuan = set(json.loads(Path(\"acuan-port.json\").read_text()))\nkini = {p for p in DIPERIKSA if terbuka(p)}\nprint(\"baru muncul:\", sorted(kini - acuan))\nprint(\"menghilang :\", sorted(acuan - kini))\n```\n\nPort baru yang muncul tanpa ada perubahan yang kamu ketahui layak ditelusuri: cari proses pemiliknya, kapan dimulai, dan siapa yang memasangnya. Jangan langsung mematikannya bila kamu belum tahu fungsinya, apalagi di server yang dipakai bersama.\n\n## Membaca Banner Layananmu\n\nBeberapa layanan mengirim teks perkenalan begitu koneksi dibuka. Server SSH, misalnya, mengirim baris yang diawali `SSH-2.0-`. Dengan `recv` bertimeout kamu bisa memeriksa apakah port 22 di mesinmu memang diisi SSH. Layanan lain, seperti HTTP, diam menunggu klien bicara lebih dulu, jadi `recv` akan berakhir dengan `TimeoutError`. Tangani sebagai \"tidak ada banner\", bukan sebagai kegagalan alat.\n\n## Latihan Mandiri yang Aman\n\nJalankan `python3 -m http.server 8000 --bind 127.0.0.1` di satu terminal. Di terminal lain, panggil `terbuka(8000)` dan pastikan hasilnya `True`. Hentikan server, ulangi, dan hasilnya menjadi `False`. Coba lagi tanpa opsi `--bind`, lalu lihat dengan `ss -tln` bagaimana alamat lokalnya berubah menjadi semua antarmuka. Percobaan kecil ini menunjukkan mengapa server pengembangan sebaiknya diikat ke loopback, apalagi saat kamu terhubung ke Wi-Fi umum. Matikan server setelah selesai.\n\n## Rangkuman\n\n- Latihan socket dilakukan di loopback, dengan port 0 agar sistem memilih port kosong.\n- `connect_ex` mengembalikan 0 bila koneksi berhasil; selalu pasang timeout.\n- Letakkan pembatas localhost di dalam fungsi pemeriksa.\n- Bandingkan hasil dengan daftar yang diharapkan, dari dua arah.\n- Alamat bind menentukan jangkauan layanan, dan `ss -tln` menunjukkannya.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa arti nilai 0 dari `connect_ex`?",
+     "code": "",
+     "options": [
+      "Port tertutup",
+      "Waktu tunggu habis",
+      "Alamat tidak sah",
+      "Koneksi berhasil"
+     ],
+     "answer": 3,
+     "explanation": "connect_ex mengembalikan 0 saat sukses dan kode error bila gagal."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa server latihan melakukan bind ke port 0?",
+     "code": "",
+     "options": [
+      "Koneksi otomatis terenkripsi",
+      "Port 0 tidak butuh listen",
+      "Layanan jadi terbuka ke internet",
+      "Sistem memilih port yang kosong"
+     ],
+     "answer": 3,
+     "explanation": "Port 0 meminta sistem operasi memberi port bebas."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Layanan yang bind ke `0.0.0.0` bisa dijangkau lewat apa?",
+     "code": "",
+     "options": [
+      "Hanya koneksi IPv6",
+      "Semua antarmuka IPv4 mesin",
+      "Hanya loopback",
+      "Hanya proses milik root"
+     ],
+     "answer": 1,
+     "explanation": "0.0.0.0 berarti mendengarkan di semua antarmuka IPv4. Firewall masih bisa membatasi."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Satu panggilan recv(1024) dijamin menerima seluruh pesan yang dikirim lawan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "TCP adalah aliran byte. Pesan bisa tiba dalam beberapa potongan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Audit alamat bind",
+     "prompt": "Lengkapi `terpapar(keluaran, izin)`. `keluaran` adalah teks seperti hasil `ss -tln` (baris pertama judul, kolom ke-4 adalah alamat lokal). Kembalikan list nomor port (int, unik, terurut) yang statusnya `LISTEN`, alamat lokalnya **bukan** `127.0.0.1` atau `[::1]`, dan portnya tidak ada di `izin`.",
+     "starter": {
+      "code": "def terpapar(keluaran, izin):\n    hasil = []\n    for baris in keluaran.strip().splitlines()[1:]:\n        kolom = baris.split()\n        # TODO: pisahkan alamat dan port, saring loopback dan port yang diizinkan\n    return hasil\n"
+     },
+     "solution": {
+      "code": "def terpapar(keluaran, izin):\n    hasil = set()\n    for baris in keluaran.strip().splitlines()[1:]:\n        kolom = baris.split()\n        if len(kolom) < 4 or kolom[0] != \"LISTEN\":\n            continue\n        alamat, port = kolom[3].rsplit(\":\", 1)\n        if alamat not in (\"127.0.0.1\", \"[::1]\") and int(port) not in izin:\n            hasil.add(int(port))\n    return sorted(hasil)\n"
+     },
+     "setup": "SS = '''State Recv-Q Send-Q Local Address:Port Peer Address:Port\nLISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 244 127.0.0.1:5432 0.0.0.0:*\nLISTEN 0 511 0.0.0.0:6379 0.0.0.0:*\nLISTEN 0 128 [::]:22 [::]:*\nLISTEN 0 128 [::1]:631 [::]:*\nLISTEN 0 100 *:8080 *:*'''\n",
+     "tests": [
+      {
+       "name": "Port terbuka ke luar ditemukan",
+       "check": "terpapar(SS, []) == [22, 6379, 8080]"
+      },
+      {
+       "name": "Port yang diizinkan dilewati",
+       "check": "terpapar(SS, [22]) == [6379, 8080]"
+      },
+      {
+       "name": "Loopback IPv4 dan IPv6 tidak dihitung",
+       "check": "5432 not in terpapar(SS, []) and 631 not in terpapar(SS, []) and 22 in terpapar(SS, [])"
+      },
+      {
+       "name": "Hanya judul berarti kosong",
+       "check": "terpapar(SS.splitlines()[0], []) == []"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "audit-header-keamanan",
+   "title": "requests dan Audit Header Keamanan Situs Sendiri",
+   "est_minutes": 30,
+   "slide_from": 28,
+   "slide_to": 30,
+   "body": "## Tujuan\n\n- Mengirim request HTTP dengan `requests` secara disiplin.\n- Menjelaskan fungsi header keamanan yang umum.\n- Menulis pemeriksa yang menilai nilai header, bukan hanya keberadaannya.\n- Memahami batas audit header.\n\n## Lingkup Audit\n\nAudit di bab ini ditujukan pada situs milikmu sendiri, server lokal, atau situs yang pemiliknya memintamu secara tertulis. Isinya hanya satu request biasa lalu membaca balasannya. Tidak ada percobaan menembus apa pun.\n\n## requests dengan Disiplin\n\n`requests` adalah pustaka pihak ketiga yang dipasang dengan `pip`.\n\n```python\nimport requests\n\ntry:\n    r = requests.get(\"https://situsmu.example\", timeout=10)\n    r.raise_for_status()\nexcept requests.exceptions.Timeout:\n    print(\"server terlalu lama\")\nexcept requests.exceptions.RequestException as e:\n    print(\"gagal:\", e)\nelse:\n    print(r.status_code, r.url)\n    print(r.headers.get(\"content-security-policy\"))\n```\n\nBeberapa kebiasaan wajib:\n\n- **Selalu isi `timeout`.** Tanpa itu `requests` tidak punya batas waktu dan skrip bisa menggantung.\n- **Biarkan verifikasi sertifikat aktif.** `verify=False` mematikan perlindungan terhadap penyadap di tengah jalan. Bila sertifikat internal ditolak, arahkan `verify` ke file CA yang benar.\n- **Panggil `raise_for_status`** bila status 4xx atau 5xx harus dianggap gagal. `requests` tidak melemparnya sendiri.\n- **Perhatikan redirect.** Untuk `get`, redirect diikuti otomatis. `r.history` menyimpan langkahnya dan `r.url` menunjukkan tujuan akhir.\n\n`r.headers` tidak peka huruf besar-kecil, sesuai aturan nama header HTTP. Dictionary biasa tidak begitu, jadi normalisasi dulu bila kamu menyalinnya.\n\n## Memeriksa Redirect ke HTTPS\n\n```python\nr = requests.get(\"http://situsmu.example\",\n                 allow_redirects=False, timeout=10)\nprint(r.status_code, r.headers.get(\"location\"))\n```\n\nYang diharapkan adalah status pengalihan seperti 301 atau 308 dengan `Location` berawalan `https://`.\n\n## Header yang Diperiksa\n\n| Header | Fungsi | Nilai yang wajar |\n|---|---|---|\n| `Strict-Transport-Security` | browser memakai HTTPS untuk kunjungan berikutnya | `max-age` panjang, mis. `31536000` |\n| `Content-Security-Policy` | membatasi sumber skrip, gaya, dan konten lain | dimulai ketat, mis. `default-src 'self'` |\n| `X-Content-Type-Options` | melarang browser menebak tipe konten | `nosniff` |\n| `Referrer-Policy` | mengatur informasi URL asal yang ikut terkirim | `strict-origin-when-cross-origin` atau lebih ketat |\n| `X-Frame-Options` atau CSP `frame-ancestors` | mencegah halaman dibingkai situs lain | `DENY`, `SAMEORIGIN`, atau `frame-ancestors 'none'` |\n\nHSTS hanya dihormati bila diterima lewat HTTPS. Pasang dengan hati-hati: selama `max-age` berjalan, browser menolak kembali ke HTTP, sehingga sertifikat yang rusak membuat situs tidak bisa dibuka. Mulai dengan nilai kecil saat mencoba. `frame-ancestors` lebih baru dan menggantikan `X-Frame-Options` pada browser yang mendukungnya.\n\nHeader lama `X-XSS-Protection` tidak perlu dikejar. Filter yang diaturnya sudah ditinggalkan browser modern, dan OWASP menyarankan tidak memakainya atau mengisinya `0`. Pencegahan XSS bertumpu pada penanganan output yang benar dan CSP.\n\n## Menilai, Bukan Hanya Mencentang\n\n```python\nimport re\n\ndef audit(headers):\n    h = {k.lower(): v.strip() for k, v in headers.items()}\n    temuan = []\n    m = re.search(r\"max-age=(\\d+)\", h.get(\"strict-transport-security\", \"\"), re.I)\n    if not m or int(m[1]) == 0:\n        temuan.append(\"HSTS tidak aktif\")\n    csp = h.get(\"content-security-policy\", \"\")\n    if not csp:\n        temuan.append(\"CSP tidak ada\")\n    elif \"'unsafe-inline'\" in csp:\n        temuan.append(\"CSP mengizinkan unsafe-inline\")\n    if h.get(\"x-content-type-options\", \"\").lower() != \"nosniff\":\n        temuan.append(\"nosniff tidak ada\")\n    return temuan\n```\n\n`max-age=0` justru memerintahkan browser melupakan HSTS, jadi header yang \"ada\" belum tentu melindungi. Pemeriksaan `'unsafe-inline'` di atas adalah heuristik kasar: letaknya di direktif gaya berbeda bobotnya dengan di direktif skrip, dan nonce atau hash mengubah penafsirannya. Tulis temuan sebagai hal untuk ditinjau.\n\nCSP yang dikirim lewat `Content-Security-Policy-Report-Only` hanya melaporkan pelanggaran tanpa memblokir. Itu langkah uji coba yang baik, tetapi belum perlindungan.\n\n## Cookie Sesi\n\nHeader `Set-Cookie` untuk sesi sebaiknya memuat:\n\n- `Secure`, agar hanya dikirim lewat HTTPS.\n- `HttpOnly`, agar tidak bisa dibaca JavaScript.\n- `SameSite=Lax` atau `Strict`, untuk membatasi pengiriman lintas situs.\n\nJangan mencetak nilai cookie ke laporan. Cukup nama dan atributnya.\n\n## Memisahkan Pengambilan dan Penilaian\n\nFungsi `audit` di atas menerima dictionary biasa, bukan URL. Karena itu ia bisa diuji tanpa jaringan, dan juga bisa dipakai untuk header yang kamu salin dari DevTools. Bagian `requests` cukup satu baris: `audit(r.headers)`.\n\n## Batas Audit Header\n\nSkor header yang bagus tidak membuktikan aplikasi aman. Pemeriksaan ini tidak melihat kontrol akses, injeksi, pustaka usang, atau logika bisnis. Header juga bisa berbeda antar halaman, jadi periksa beberapa jalur penting seperti beranda, halaman login, dan satu endpoint API milikmu. Beri jeda antar request, dan jangan menjadikan skrip audit sebagai sumber beban.\n\nAlat seperti Mozilla HTTP Observatory memberi penilaian serupa untuk situs publik milikmu dan bisa dijadikan pembanding hasil skripmu.\n\n## Menyusun Laporan Per Halaman\n\n```python\nHALAMAN = [\"/\", \"/login\", \"/api/status\"]\nBASIS = \"https://situsmu.example\"\n\nwith requests.Session() as sesi:\n    for jalur in HALAMAN:\n        r = sesi.get(BASIS + jalur, timeout=10)\n        print(jalur, r.status_code, audit(r.headers))\n        time.sleep(1)\n```\n\n`Session` memakai ulang koneksi dan menyimpan pengaturan bersama. Daftar halaman ditulis eksplisit. Skrip ini tidak menjelajah tautan dan tidak menebak jalur, karena tujuannya memeriksa halaman yang sudah kamu kenal.\n\nContoh keluaran yang mungkin:\n\n```text\n/ 200 []\n/login 200 ['CSP mengizinkan unsafe-inline']\n/api/status 200 ['HSTS tidak aktif', 'CSP tidak ada', 'nosniff tidak ada']\n```\n\nHasil per jalur seperti ini sering menunjukkan bahwa header dipasang di aplikasi untuk sebagian rute saja. Memasangnya di reverse proxy atau middleware bersama biasanya menyelesaikan ketimpangan itu. Setelah memperbaiki, jalankan skrip yang sama sebagai bukti.\n\nSebelum menyalakan CSP ketat di situs yang sudah berjalan, pakai mode report-only lebih dulu, kumpulkan pelanggarannya, rapikan sumber yang sah, baru tegakkan. Dengan urutan itu pengguna tidak tiba-tiba melihat halaman tanpa gaya atau tombol yang mati. Catat juga alasan setiap pengecualian yang kamu tambahkan ke kebijakan, supaya bisa dihapus ketika sudah tidak diperlukan.\n\nSimpan hasil tiap audit dengan tanggalnya, sehingga kemunduran setelah deploy cepat terlihat.\n\n## Rangkuman\n\n- Audit hanya situs sendiri atau yang mengizinkan, dengan request biasa.\n- Pakai `timeout`, pertahankan verifikasi TLS, dan periksa status dengan sadar.\n- Header utama: HSTS, CSP, `nosniff`, Referrer-Policy, dan pembatasan framing.\n- Nilai isi header, termasuk atribut cookie sesi.\n- Header lengkap hanyalah satu lapisan, bukan bukti aplikasi aman.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa yang terjadi bila `requests.get` dipanggil tanpa `timeout` dan server tidak pernah membalas?",
+     "code": "",
+     "options": [
+      "Status 408 dibuat oleh requests",
+      "Skrip bisa menunggu tanpa batas",
+      "requests mengulang dengan HTTP",
+      "Timeout 10 detik dipakai otomatis"
+     ],
+     "answer": 1,
+     "explanation": "requests tidak memiliki batas waktu bawaan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Header mana yang melarang browser menebak tipe konten?",
+     "code": "",
+     "options": [
+      "X-Content-Type-Options",
+      "Strict-Transport-Security",
+      "Set-Cookie",
+      "Referrer-Policy"
+     ],
+     "answer": 0,
+     "explanation": "Nilai nosniff pada X-Content-Type-Options mematikan penebakan tipe MIME."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Header Strict-Transport-Security dengan max-age=0 memberi perlindungan HSTS paling kuat.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "max-age=0 memerintahkan browser menghapus aturan HSTS."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa keluaran kode ini?",
+     "code": "h = {\"X-Content-Type-Options\": \"nosniff\"}\nprint(h.get(\"x-content-type-options\"))",
+     "options": [
+      "nosniff",
+      "KeyError",
+      "None",
+      "False"
+     ],
+     "answer": 2,
+     "explanation": "Dictionary biasa peka huruf besar-kecil, berbeda dengan r.headers milik requests."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Auditor header",
+     "prompt": "Lengkapi `audit(headers)`. Kembalikan list kode temuan dengan urutan tetap: `\"hsts\"` bila tidak ada `Strict-Transport-Security` dengan `max-age` lebih dari 0; `\"csp\"` bila tidak ada `Content-Security-Policy` berisi; `\"nosniff\"` bila `X-Content-Type-Options` bukan `nosniff`; `\"frame\"` bila tidak ada `X-Frame-Options` (`DENY` atau `SAMEORIGIN`) dan CSP tidak memuat `frame-ancestors`. Nama header dan nilai `nosniff`, `DENY`, `SAMEORIGIN` tidak peka huruf besar-kecil.",
+     "starter": {
+      "code": "import re\n\n\ndef audit(headers):\n    temuan = []\n    if \"Strict-Transport-Security\" not in headers:\n        temuan.append(\"hsts\")\n    # TODO: normalisasi nama header, periksa nilai, tambah csp, nosniff, frame\n    return temuan\n"
+     },
+     "solution": {
+      "code": "import re\n\n\ndef audit(headers):\n    h = {k.lower(): v.strip() for k, v in headers.items()}\n    temuan = []\n    m = re.search(r\"max-age=\\\"?(\\d+)\", h.get(\"strict-transport-security\", \"\"), re.I)\n    if not m or int(m[1]) == 0:\n        temuan.append(\"hsts\")\n    csp = h.get(\"content-security-policy\", \"\")\n    if not csp:\n        temuan.append(\"csp\")\n    if h.get(\"x-content-type-options\", \"\").lower() != \"nosniff\":\n        temuan.append(\"nosniff\")\n    if h.get(\"x-frame-options\", \"\").upper() not in (\"DENY\", \"SAMEORIGIN\") and \"frame-ancestors\" not in csp.lower():\n        temuan.append(\"frame\")\n    return temuan\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Tanpa header, empat temuan",
+       "check": "audit({}) == ['hsts', 'csp', 'nosniff', 'frame']"
+      },
+      {
+       "name": "Header lengkap bersih, huruf bebas",
+       "check": "audit({'strict-transport-security': 'max-age=31536000', 'CONTENT-SECURITY-POLICY': \"default-src 'self'\", 'X-Content-Type-Options': 'NoSniff', 'x-frame-options': 'deny'}) == []"
+      },
+      {
+       "name": "max-age=0 tetap temuan",
+       "check": "'hsts' in audit({'Strict-Transport-Security': 'max-age=0'})"
+      },
+      {
+       "name": "frame-ancestors menggantikan X-Frame-Options",
+       "check": "'frame' not in audit({'Content-Security-Policy': \"frame-ancestors 'none'\"})"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "csv-pcap-dan-laporan",
+   "title": "Parsing CSV dan pcap, lalu Membuat Laporan",
+   "est_minutes": 40,
+   "slide_from": 31,
+   "slide_to": 34,
+   "body": "## Tujuan\n\n- Membaca dan menulis CSV dengan modul `csv`.\n- Memahami susunan file pcap klasik dan membacanya dengan `struct`.\n- Mengambil alamat IP dari paket Ethernet dan IPv4.\n- Membuat laporan otomatis yang berguna dan aman dibuka.\n\n## CSV dengan Benar\n\nBanyak alat keamanan mengekspor CSV: daftar koneksi, hasil inventaris, ekspor SIEM. Memecah baris dengan `split(\",\")` salah begitu ada koma di dalam kutip. Pakai modul `csv`.\n\n```python\nimport csv\nfrom collections import Counter\n\ntotal = Counter()\nwith open(\"contoh/alur.csv\", newline=\"\", encoding=\"utf-8\") as f:\n    for r in csv.DictReader(f):\n        total[r[\"src\"]] += int(r[\"bytes\"])\n\nfor ip, jumlah in total.most_common(5):\n    print(ip, jumlah)\n```\n\n`DictReader` memakai baris pertama sebagai nama kolom. `newline=\"\"` disarankan dokumentasi Python agar modul `csv` sendiri yang menangani akhir baris. Semua nilai terbaca sebagai teks, jadi angka harus diubah dengan `int`. Data nyata sering punya sel kosong atau rusak. Tangkap `ValueError` per baris, hitung yang dilewati, dan tampilkan jumlahnya di laporan.\n\n## File pcap\n\n*pcap* adalah format rekaman paket yang ditulis alat seperti `tcpdump`. Hanya analisis rekaman dari jaringan yang kamu kelola atau data latihan, karena isinya bisa memuat data pribadi.\n\nSusunan pcap klasik:\n\n| Bagian | Ukuran | Isi |\n|---|---|---|\n| Header file | 24 byte | magic 4, versi mayor 2, versi minor 2, dua kolom cadangan 4+4, snaplen 4, tipe link 4 |\n| Header paket | 16 byte | detik 4, mikrodetik atau nanodetik 4, panjang tersimpan 4, panjang asli 4 |\n| Data paket | sesuai panjang tersimpan | byte paket |\n\nHeader paket dan data berulang sampai akhir file. Magic number `0xA1B2C3D4` menandakan stempel waktu mikrodetik, `0xA1B23C4D` nanodetik. Urutan byte penulisnya bisa dikenali dari magic: bila empat byte pertama terbaca `d4 c3 b2 a1`, file ditulis *little endian*. Versi formatnya 2.4. Wireshark secara bawaan menyimpan **pcapng**, format yang berbeda; ia bisa menyimpan ulang sebagai pcap.\n\n```python\nimport struct\n\ndef paket(data):\n    if data[:4] == b\"\\xd4\\xc3\\xb2\\xa1\":\n        e = \"<\"\n    elif data[:4] == b\"\\xa1\\xb2\\xc3\\xd4\":\n        e = \">\"\n    else:\n        raise ValueError(\"bukan pcap mikrodetik\")\n    i = 24\n    while i + 16 <= len(data):\n        detik, _, panjang, _ = struct.unpack(e + \"IIII\", data[i:i + 16])\n        isi = data[i + 16:i + 16 + panjang]\n        if len(isi) < panjang:\n            break\n        yield detik, isi\n        i += 16 + panjang\n```\n\nPada `struct`, `I` adalah bilangan 4 byte tanpa tanda, `H` 2 byte, `<` little endian, `>` big endian, dan `!` urutan jaringan (big endian). Perhatikan pemeriksaan panjang: file yang terpotong tidak boleh membuat parser membaca sampah. Anggap setiap angka panjang dari file sebagai data yang belum tentu jujur.\n\n## Dari Frame ke Alamat IP\n\nUntuk tipe link Ethernet (nilai 1), setiap frame diawali 14 byte: MAC tujuan 6, MAC asal 6, EtherType 2. EtherType `0x0800` berarti IPv4. Header IPv4 mengikuti:\n\n- Byte pertama: 4 bit versi dan 4 bit **IHL**, panjang header dalam satuan 4 byte (minimal 5, yaitu 20 byte).\n- Byte ke-9 (indeks 9): protokol. 1 ICMP, 6 TCP, 17 UDP.\n- Indeks 12 sampai 15: alamat asal. Indeks 16 sampai 19: alamat tujuan.\n\n```python\nimport ipaddress\n\ndef ipv4(frame):\n    if len(frame) < 34 or frame[12:14] != b\"\\x08\\x00\":\n        return None\n    ip = frame[14:]\n    ihl = (ip[0] & 0x0F) * 4\n    return (str(ipaddress.ip_address(ip[12:16])),\n            str(ipaddress.ip_address(ip[16:20])),\n            ip[9], ip[ihl:])\n```\n\nNilai keempat adalah muatan. Untuk TCP dan UDP, dua byte pertama muatan adalah port asal dan dua byte berikutnya port tujuan: `struct.unpack(\"!HH\", muatan[:4])`. Frame bertag VLAN dan IPv6 tidak ditangani contoh ini. Untuk pekerjaan harian pakai Wireshark, `tshark`, atau pustaka seperti `scapy` dan `dpkt`. Parser kecil ini membantumu memahami apa yang mereka kerjakan.\n\n## Laporan Otomatis\n\nLaporan yang baik menjawab: apa yang diperiksa, kapan, apa temuannya, dan apa tindak lanjutnya. Taruh ringkasan di atas dan bukti di bawah.\n\n```python\nimport json\nfrom datetime import datetime, timezone\n\ndef laporan_md(judul, temuan):\n    kini = datetime.now(timezone.utc).strftime(\"%Y-%m-%d %H:%M UTC\")\n    baris = [f\"# {judul}\", \"\", f\"Dibuat: {kini}\",\n             f\"Jumlah temuan: {len(temuan)}\", \"\",\n             \"| Tingkat | Temuan |\", \"|---|---|\"]\n    baris += [f\"| {t['tingkat']} | {t['pesan']} |\" for t in temuan]\n    return \"\\n\".join(baris) + \"\\n\"\n```\n\nSimpan juga versi JSON dengan `json.dumps(temuan, indent=2, ensure_ascii=False)` untuk diproses alat lain. Teks dari log yang masuk ke tabel Markdown sebaiknya dibersihkan dari karakter `|` dan baris baru supaya tabel tidak rusak.\n\n## CSV Injection\n\nAplikasi lembar kerja bisa menafsirkan sel yang diawali `=`, `+`, `-`, atau `@` sebagai rumus. Karakter tab dan baris baru di awal juga berisiko. Bila nama pengguna dari log berisi rumus, orang yang membuka laporanmu menjadi sasaran.\n\n```python\nAWALAN = (\"=\", \"+\", \"-\", \"@\", \"\\t\", \"\\r\", \"\\n\")\n\ndef aman_csv(nilai):\n    s = str(nilai)\n    return \"'\" + s if s.startswith(AWALAN) else s\n```\n\nMenambah tanda petik tunggal adalah salah satu mitigasi yang disarankan OWASP, dengan catatan tidak ada satu cara yang sempurna untuk semua aplikasi lembar kerja. Jangan terapkan pada angka yang memang akan dihitung, misalnya nilai negatif.\n\n## Menjadwalkan\n\nSetelah skrip stabil, jadwalkan dengan cron atau Task Scheduler. Beri nama file keluaran bertanggal, batasi izin folder hasil, dan pastikan kegagalan skrip diketahui orang. Laporan yang berhenti terbit tanpa ada yang sadar lebih berbahaya daripada tidak punya laporan.\n\n## Menulis CSV\n\n```python\nwith open(\"hasil/temuan.csv\", \"w\", newline=\"\", encoding=\"utf-8\") as f:\n    w = csv.DictWriter(f, fieldnames=[\"tingkat\", \"pesan\"])\n    w.writeheader()\n    for t in temuan:\n        w.writerow({k: aman_csv(t[k]) for k in w.fieldnames})\n```\n\n`DictWriter` menangani pengutipan, termasuk nilai yang memuat koma atau baris baru. Netralisasi rumus tetap tugasmu, karena modul `csv` hanya mengurus format CSV, bukan perilaku aplikasi yang membukanya.\n\n## Rangkuman\n\n- Pakai modul `csv`, ubah tipe secara eksplisit, dan hitung baris rusak.\n- pcap klasik terdiri dari header file 24 byte lalu pasangan header 16 byte dan data paket.\n- `struct` membaca angka biner; selalu periksa panjang sebelum memotong.\n- Laporan memuat waktu, ringkasan, dan bukti, dalam format untuk manusia dan mesin.\n- Netralkan sel CSV yang bisa dibaca sebagai rumus.\n",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berapa ukuran header file pcap klasik?",
+     "code": "",
+     "options": [
+      "14 byte",
+      "24 byte",
+      "16 byte",
+      "20 byte"
+     ],
+     "answer": 1,
+     "explanation": "Header file 24 byte, header tiap paket 16 byte, header Ethernet 14 byte."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nilai protokol 17 pada header IPv4 berarti apa?",
+     "code": "",
+     "options": [
+      "UDP",
+      "TCP",
+      "ICMP",
+      "ARP"
+     ],
+     "answer": 0,
+     "explanation": "1 ICMP, 6 TCP, 17 UDP."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa keluaran kode ini?",
+     "code": "import struct\nprint(struct.unpack(\"!H\", b\"\\x01\\xbb\")[0])",
+     "options": [
+      "47873",
+      "443",
+      "187",
+      "1187"
+     ],
+     "answer": 1,
+     "explanation": "Urutan jaringan big endian: 1 x 256 + 187 = 443."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Nilai sel mana yang berisiko ditafsirkan sebagai rumus di lembar kerja?",
+     "code": "",
+     "options": [
+      "admin_web",
+      "192.0.2.1",
+      "=1+1",
+      "budi"
+     ],
+     "answer": 2,
+     "explanation": "Sel yang diawali tanda sama dengan bisa dieksekusi sebagai rumus."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "Pembaca pcap mini",
+     "prompt": "Lengkapi `ringkas(data)`. `data` adalah bytes pcap little endian berisi frame Ethernet. Kembalikan list tuple `(ip_asal, ip_tujuan, protokol)` untuk setiap frame IPv4 (EtherType `0x0800`, panjang minimal 34). Frame lain dan paket yang terpotong dilewati. Data contoh `PCAP` sudah tersedia.",
+     "starter": {
+      "code": "import ipaddress\nimport struct\n\n\ndef ringkas(data):\n    hasil = []\n    i = 24\n    # TODO: baca header paket 16 byte, ambil frame, periksa EtherType\n    return hasil\n"
+     },
+     "solution": {
+      "code": "import ipaddress\nimport struct\n\n\ndef ringkas(data):\n    hasil = []\n    i = 24\n    while i + 16 <= len(data):\n        panjang = struct.unpack(\"<I\", data[i + 8:i + 12])[0]\n        f = data[i + 16:i + 16 + panjang]\n        if len(f) < panjang:\n            break\n        if len(f) >= 34 and f[12:14] == b\"\\x08\\x00\":\n            hasil.append((str(ipaddress.ip_address(f[26:30])), str(ipaddress.ip_address(f[30:34])), f[23]))\n        i += 16 + panjang\n    return hasil\n"
+     },
+     "setup": "import struct as _s\ndef _frame(a, b, proto, tipe=b'\\x08\\x00'):\n    ip = bytes([0x45, 0]) + _s.pack('!H', 20) + bytes(4) + bytes([64, proto]) + bytes(2) + bytes(map(int, a.split('.'))) + bytes(map(int, b.split('.')))\n    return bytes(12) + tipe + ip\ndef _rek(f):\n    return _s.pack('<IIII', 1, 0, len(f), len(f)) + f\nPCAP = _s.pack('<IHHIIII', 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1) + _rek(_frame('192.0.2.10', '198.51.100.5', 6)) + _rek(_frame('192.0.2.1', '192.0.2.2', 0, b'\\x08\\x06')) + _rek(_frame('192.0.2.11', '198.51.100.5', 17))\n",
+     "tests": [
+      {
+       "name": "Dua paket IPv4 terbaca",
+       "check": "ringkas(PCAP) == [('192.0.2.10', '198.51.100.5', 6), ('192.0.2.11', '198.51.100.5', 17)]"
+      },
+      {
+       "name": "File tanpa paket menghasilkan list kosong",
+       "check": "ringkas(PCAP[:24]) == []"
+      },
+      {
+       "name": "Paket terpotong dilewati",
+       "check": "ringkas(PCAP[:-5]) == [('192.0.2.10', '198.51.100.5', 6)]"
+      }
+     ]
+    },
+    {
+     "kind": "python",
+     "title": "CSV laporan yang aman",
+     "prompt": "Lengkapi `ke_csv(baris)`. `baris` adalah list dict dengan kunci `user` (teks) dan `gagal` (int). Kembalikan teks CSV dengan header `user,gagal`, pemisah baris `\\n`, dan nilai `user` yang diawali `=`, `+`, `-`, `@`, tab, CR, atau LF diberi awalan `'`. Pakai modul `csv`.",
+     "starter": {
+      "code": "import csv\nimport io\n\n\ndef ke_csv(baris):\n    teks = \"user,gagal\\n\"\n    for b in baris:\n        teks += f\"{b['user']},{b['gagal']}\\n\"\n    return teks\n"
+     },
+     "solution": {
+      "code": "import csv\nimport io\n\nAWALAN = (\"=\", \"+\", \"-\", \"@\", \"\\t\", \"\\r\", \"\\n\")\n\n\ndef ke_csv(baris):\n    f = io.StringIO()\n    w = csv.writer(f, lineterminator=\"\\n\")\n    w.writerow([\"user\", \"gagal\"])\n    for b in baris:\n        u = b[\"user\"]\n        w.writerow([\"'\" + u if u.startswith(AWALAN) else u, b[\"gagal\"]])\n    return f.getvalue()\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "Baris biasa",
+       "check": "ke_csv([{'user': 'budi', 'gagal': 3}]) == 'user,gagal\\nbudi,3\\n'"
+      },
+      {
+       "name": "Rumus dinetralkan",
+       "check": "ke_csv([{'user': '=1+1', 'gagal': 1}]) == \"user,gagal\\n'=1+1,1\\n\""
+      },
+      {
+       "name": "Koma di dalam nilai dikutip",
+       "check": "ke_csv([{'user': 'a,b', 'gagal': 2}]) == 'user,gagal\\n\"a,b\",2\\n'"
+      },
+      {
+       "name": "Awalan @ dan - dinetralkan",
+       "check": "all(l.startswith(\"'\") for l in ke_csv([{'user': '@x', 'gagal': 1}, {'user': '-y', 'gagal': 1}]).splitlines()[1:])"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "alat-cli-dan-pengujian",
+   "title": "Alat CLI dengan argparse dan Pengujian",
+   "est_minutes": 35,
+   "slide_from": 35,
+   "slide_to": 37,
+   "body": "## Tujuan\n\n- Membuat antarmuka baris perintah dengan `argparse`.\n- Menyusun program agar logikanya bisa diuji tanpa terminal.\n- Memakai exit code dan stderr dengan benar.\n- Menulis uji otomatis untuk kasus normal, rusak, dan batas.\n\n## Dari Skrip ke Alat\n\nSkrip dengan path dan ambang yang ditulis langsung di kode hanya nyaman bagi penulisnya. Alat yang menerima argumen bisa dipakai rekan, dijadwalkan, dan diuji. `argparse` adalah pustaka bawaan untuk itu.\n\n```python\nimport argparse\n\ndef buat_parser():\n    p = argparse.ArgumentParser(\n        prog=\"audit\", description=\"Rangkum login gagal dari log SSH.\")\n    p.add_argument(\"log\", help=\"path file log\")\n    p.add_argument(\"--ambang\", type=int, default=5,\n                   help=\"jumlah gagal minimal (default: %(default)s)\")\n    p.add_argument(\"--format\", choices=[\"teks\", \"json\"], default=\"teks\")\n    p.add_argument(\"-v\", \"--verbose\", action=\"store_true\")\n    return p\n```\n\nYang kamu dapat tanpa menulis kode tambahan: opsi `-h`, pesan error untuk argumen salah, konversi tipe, dan pembatasan pilihan. `action=\"store_true\"` membuat opsi tanpa nilai yang bernilai `True` bila ditulis. Saat argumen salah, `argparse` mencetak pesan ke stderr lalu keluar dengan kode 2.\n\n### Validasi tipe sendiri\n\n`type` boleh berupa fungsi apa pun yang menerima teks.\n\n```python\ndef positif(teks):\n    n = int(teks)\n    if n < 1:\n        raise argparse.ArgumentTypeError(\"harus 1 atau lebih\")\n    return n\n\np.add_argument(\"--ambang\", type=positif, default=5)\n```\n\nInput ditolak di pintu masuk, sehingga sisa program tidak perlu mengulang pemeriksaan.\n\n### Subcommand\n\nBila alat punya beberapa tugas, pakai subparser.\n\n```python\nsub = p.add_subparsers(dest=\"perintah\", required=True)\nsub.add_parser(\"manifest\").add_argument(\"folder\")\ncek = sub.add_parser(\"cek\")\ncek.add_argument(\"folder\")\ncek.add_argument(\"acuan\")\n```\n\n## Struktur yang Bisa Diuji\n\nPisahkan tiga lapisan: logika murni, masukan dan keluaran, serta antarmuka.\n\n```python\nimport json\nimport sys\n\ndef cari_pelaku(baris, ambang):      # logika murni\n    ...\n\ndef main(argv=None):                 # antarmuka\n    args = buat_parser().parse_args(argv)\n    try:\n        with open(args.log, encoding=\"utf-8\", errors=\"replace\") as f:\n            temuan = cari_pelaku(f, args.ambang)\n    except OSError as e:\n        print(f\"audit: {e}\", file=sys.stderr)\n        return 2\n    if args.format == \"json\":\n        print(json.dumps(dict(temuan)))\n    else:\n        for ip, n in temuan:\n            print(ip, n)\n    return 1 if temuan else 0\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n```\n\n`parse_args(None)` membaca `sys.argv`, sedangkan test bisa memberi list sendiri seperti `main([\"contoh.log\", \"--ambang\", \"3\"])`. Blok `if __name__ == \"__main__\"` membuat file bisa diimpor tanpa langsung berjalan.\n\nKarena `cari_pelaku` menerima iterable baris, ia sama saja diberi file sungguhan atau list buatan test.\n\n## Exit Code dan Aliran Keluaran\n\nExit code dibaca oleh cron, pipeline CI, dan skrip lain. Sepakati artinya dan tulis di bantuan:\n\n| Kode | Arti pada alat ini |\n|---|---|\n| 0 | selesai, tidak ada temuan |\n| 1 | selesai, ada temuan |\n| 2 | salah pemakaian atau input tidak bisa dibaca |\n\nPola \"1 berarti ada temuan\" dipakai juga oleh `grep` dan `diff` dengan makna masing-masing. Hasil dicetak ke stdout, pesan error dan catatan ke stderr. Dengan begitu `audit log.txt --format json > hasil.json` menghasilkan JSON bersih.\n\n## Uji Otomatis\n\nAlat keamanan yang salah diam-diam memberi rasa aman palsu. Uji otomatis membuktikan ia masih menemukan apa yang seharusnya ditemukan. `unittest` tersedia tanpa instalasi.\n\n```python\nimport unittest\nfrom audit import cari_pelaku, main\n\ndef gagal(ip):\n    return f\"sshd[1]: Failed password for a from {ip} port 1 ssh2\"\n\nclass UjiAudit(unittest.TestCase):\n    def test_kosong(self):\n        self.assertEqual(cari_pelaku([], 1), [])\n\n    def test_tepat_di_ambang(self):\n        self.assertEqual(cari_pelaku([gagal(\"192.0.2.1\")] * 3, 3),\n                         [(\"192.0.2.1\", 3)])\n\n    def test_baris_rusak(self):\n        self.assertEqual(cari_pelaku([\"\\ufffd???\"], 1), [])\n\n    def test_file_tidak_ada(self):\n        self.assertEqual(main([\"tidak-ada.log\"]), 2)\n\nif __name__ == \"__main__\":\n    unittest.main()\n```\n\n```bash\npython -m unittest discover -s tests -v\n```\n\nBanyak proyek memakai `pytest`, yang membolehkan uji berupa fungsi biasa dengan `assert` dan menyediakan fixture seperti `tmp_path` untuk folder sementara. Itu pustaka tambahan yang dipasang lewat `pip`.\n\n## Apa yang Perlu Diuji\n\n- Kasus normal dengan jawaban yang kamu hitung sendiri.\n- Masukan kosong.\n- Baris rusak atau karakter aneh.\n- Nilai tepat di batas ambang, satu di bawah dan satu di atasnya.\n- Penjaga keamanan: target di luar lingkup benar-benar ditolak.\n- Kasus negatif: yang aman tidak dilaporkan.\n\nPakai data buatan, bukan salinan log asli. Test biasanya masuk Git dan dibaca banyak orang. Setiap kali menemukan bug, tulis dulu uji yang gagal karenanya, lalu perbaiki. Bug itu tidak akan kembali diam-diam.\n\nPakai file sementara dengan `tempfile.TemporaryDirectory` bila perlu menguji pembacaan file, supaya test tidak bergantung pada isi komputermu.\n\n## Sentuhan Akhir\n\nTulis README pendek berisi tujuan, contoh pemakaian, arti exit code, dan batasan alat. Cantumkan juga apa yang **tidak** diperiksa. Pembaca laporan perlu tahu bahwa \"tidak ada temuan\" berarti tidak ada temuan dari pemeriksaan ini saja.\n\n## Menjalankan Sebagai Perintah\n\nSetelah rapi, alat bisa dijalankan sebagai modul dengan `python -m audit contoh/auth.log --ambang 3`. Contoh sesi:\n\n```text\n$ python -m audit contoh/auth.log --ambang 3\n203.0.113.50 41\n$ echo $?\n1\n$ python -m audit tidak-ada.log\naudit: [Errno 2] No such file or directory: 'tidak-ada.log'\n$ echo $?\n2\n```\n\n`echo $?` menampilkan kode keluar perintah terakhir di shell Linux. Di PowerShell gunakan `$LASTEXITCODE`.\n\n## Menguji Keluaran yang Dicetak\n\nFungsi yang mencetak tetap bisa diuji dengan menampung stdout.\n\n```python\nimport contextlib\nimport io\n\ndef test_format_json(self):\n    buf = io.StringIO()\n    with contextlib.redirect_stdout(buf):\n        kode = main([\"contoh/auth.log\", \"--format\", \"json\"])\n    self.assertEqual(kode, 1)\n    json.loads(buf.getvalue())\n```\n\nTest ini memeriksa dua janji sekaligus: kode keluarnya benar dan keluarannya JSON yang sah. Kalau suatu hari ada yang menambahkan `print` untuk debugging ke stdout, `json.loads` akan gagal dan kesalahannya ketahuan sebelum merusak pipeline orang lain. Untuk menguji argumen yang salah, bungkus pemanggilan dengan `self.assertRaises(SystemExit)`, karena `argparse` keluar lewat exception tersebut.\n\n\nContoh di atas memerlukan `import json` di bagian atas file test, dan file contoh yang memang memuat cukup kegagalan untuk melewati ambang.\n\n## Rangkuman\n\n- `argparse` memberi bantuan, validasi, dan pesan error secara bawaan.\n- `main(argv=None)` yang mengembalikan kode keluar membuat antarmuka mudah diuji.\n- Logika murni dipisah dari pembacaan file dan pencetakan.\n- Hasil ke stdout, error ke stderr, arti exit code didokumentasikan.\n- Uji kasus normal, kosong, rusak, batas, dan penjaga keamanan dengan data buatan.\n",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Apa nilai args.ambang?",
+     "code": "p = argparse.ArgumentParser()\np.add_argument(\"--ambang\", type=int, default=5)\nargs = p.parse_args([\"--ambang\", \"8\"])",
+     "options": [
+      "True",
+      "Integer 5",
+      "Integer 8",
+      "String \"8\""
+     ],
+     "answer": 2,
+     "explanation": "type=int mengubah teks argumen menjadi integer."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kenapa `main` dibuat menerima parameter `argv`?",
+     "code": "",
+     "options": [
+      "Exit code selalu bernilai 0",
+      "Program jadi tidak butuh parser",
+      "File log otomatis dibuat",
+      "Test bisa memberi argumen sendiri"
+     ],
+     "answer": 3,
+     "explanation": "Dengan argv, uji otomatis memanggil main tanpa mengubah sys.argv."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Ke mana pesan error sebaiknya dicetak?",
+     "code": "",
+     "options": [
+      "stderr",
+      "File log yang diperiksa",
+      "stdout",
+      "Nama file keluaran"
+     ],
+     "answer": 0,
+     "explanation": "Memisahkan stderr menjaga keluaran utama tetap bersih."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Argumen yang tidak sah membuat argparse keluar dengan kode 2.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "parser.error mencetak pesan penggunaan ke stderr dan keluar dengan status 2."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "python",
+     "title": "CLI audit yang bisa diuji",
+     "prompt": "Lengkapi `buat_parser()` dan `main(argv, baris)`. Parser: opsi `--ambang` (int, default 3) dan `--format` (`teks` atau `json`, default `teks`). `main` mem-parse `argv`, menghitung baris `\"GAGAL <ip>\"` per IP, mengambil IP dengan jumlah minimal ambang (urut IP), mencetak per baris `ip jumlah` atau JSON object `{ip: jumlah}`, lalu mengembalikan 1 bila ada temuan, 0 bila tidak. Fungsi bantu `jalankan` mengembalikan `(kode, keluaran)`.",
+     "starter": {
+      "code": "import argparse\nimport json\nfrom collections import Counter\n\n\ndef buat_parser():\n    p = argparse.ArgumentParser(prog=\"audit\")\n    # TODO\n    return p\n\n\ndef main(argv, baris):\n    # TODO\n    return 0\n"
+     },
+     "solution": {
+      "code": "import argparse\nimport json\nfrom collections import Counter\n\n\ndef buat_parser():\n    p = argparse.ArgumentParser(prog=\"audit\")\n    p.add_argument(\"--ambang\", type=int, default=3)\n    p.add_argument(\"--format\", choices=[\"teks\", \"json\"], default=\"teks\")\n    return p\n\n\ndef main(argv, baris):\n    args = buat_parser().parse_args(argv)\n    hitung = Counter(b.split()[1] for b in baris if b.startswith(\"GAGAL \"))\n    temuan = {ip: n for ip, n in sorted(hitung.items()) if n >= args.ambang}\n    if args.format == \"json\":\n        print(json.dumps(temuan))\n    else:\n        for ip, n in temuan.items():\n            print(ip, n)\n    return 1 if temuan else 0\n"
+     },
+     "setup": "import contextlib as _c, io as _io\nDATA = ['GAGAL 192.0.2.2', 'GAGAL 192.0.2.1', 'OK 192.0.2.3', 'GAGAL 192.0.2.1', 'GAGAL 192.0.2.2', 'GAGAL 192.0.2.1']\ndef jalankan(argv, baris):\n    buf = _io.StringIO()\n    with _c.redirect_stdout(buf):\n        kode = main(argv, baris)\n    return kode, buf.getvalue()\n",
+     "tests": [
+      {
+       "name": "Default parser benar",
+       "check": "(buat_parser().parse_args([]).ambang, buat_parser().parse_args([]).format) == (3, 'teks')"
+      },
+      {
+       "name": "Keluaran teks dan kode 1",
+       "check": "jalankan([], DATA) == (1, '192.0.2.1 3\\n')"
+      },
+      {
+       "name": "Ambang diturunkan, JSON sah",
+       "check": "__import__('json').loads(jalankan(['--ambang', '2', '--format', 'json'], DATA)[1]) == {'192.0.2.1': 3, '192.0.2.2': 2}"
+      },
+      {
+       "name": "Tanpa temuan kode 0",
+       "check": "jalankan(['--ambang', '9'], DATA)[0] == 0"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "project": {
+  "kind": "python",
+  "title": "Alat Audit Harian",
+  "brief": "Kamu diminta membuat inti alat audit harian untuk server milikmu. Alat membaca log SSH, membandingkan file konfigurasi dengan acuan, lalu menghasilkan laporan bertanda HMAC. Semua data sudah disiapkan sebagai variabel, tanpa jaringan.\n\n## Fungsi wajib\n\n| Nama | Tugas |\n| --- | --- |\n| `cari_pelaku(baris, ambang)` | List tuple `(ip, jumlah)` dari baris `Failed password ... from <ip> port`, hanya IP sah dengan jumlah minimal `ambang`. Urut jumlah terbesar, lalu IP (teks). |\n| `cek_integritas(acuan, files)` | `acuan` `{path: sha256_hex}`, `files` `{path: bytes}`. Kembalikan dict `ditambah`, `dihapus`, `berubah` (list terurut). |\n| `susun_temuan(pelaku, integritas)` | List dict `{\"tingkat\", \"pesan\"}`. Urutan: file `berubah` (`tinggi`, `berubah: <path>`), `ditambah` (`sedang`, `ditambah: <path>`), `dihapus` (`sedang`, `dihapus: <path>`), lalu pelaku (`sedang`, `login gagal <jumlah>x dari <ip>`). |\n| `tandai(temuan, kunci)` | Kembalikan `(teks, tag)`. `teks` adalah `json.dumps(temuan, sort_keys=True)`, `tag` HMAC-SHA256 hex dari teks (UTF-8). |\n| `verifikasi(teks, tag, kunci)` | `True` bila tag cocok, memakai `hmac.compare_digest`. |\n| `main(argv, baris, acuan, files)` | Opsi `--ambang` (int, default 3). Cetak tiap temuan sebagai `[tingkat] pesan`. Kembalikan 1 bila ada temuan, 0 bila bersih. |\n\n## Contoh hasil\n\n```text\n[tinggi] berubah: sshd_config\n[sedang] ditambah: backdoor.conf\n[sedang] login gagal 3x dari 203.0.113.50\n```\n\nFungsi bantu `jalankan(argv, ...)` mengembalikan `(kode, keluaran)`. Kerjakan berurutan dari atas.",
+  "prompt": "Lengkapi enam fungsi agar log dan file contoh berubah menjadi laporan temuan bertanda HMAC. Baca brief untuk aturannya.",
+  "starter": {
+   "code": "import argparse\nimport hashlib\nimport hmac\nimport ipaddress\nimport json\nimport re\nfrom collections import Counter\n\nGAGAL = re.compile(r\"Failed password for (?:invalid user )?\\S+ from (?P<ip>\\S+) port\")\n\n\ndef cari_pelaku(baris, ambang):\n    # TODO\n    return []\n\n\ndef cek_integritas(acuan, files):\n    # TODO\n    return {\"ditambah\": [], \"dihapus\": [], \"berubah\": []}\n\n\ndef susun_temuan(pelaku, integritas):\n    # TODO\n    return []\n\n\ndef tandai(temuan, kunci):\n    # TODO\n    return \"\", \"\"\n\n\ndef verifikasi(teks, tag, kunci):\n    # TODO\n    return False\n\n\ndef main(argv, baris, acuan, files):\n    # TODO: argparse, panggil fungsi di atas, cetak temuan\n    return 0\n"
+  },
+  "solution": {
+   "code": "import argparse\nimport hashlib\nimport hmac\nimport ipaddress\nimport json\nimport re\nfrom collections import Counter\n\nGAGAL = re.compile(r\"Failed password for (?:invalid user )?\\S+ from (?P<ip>\\S+) port\")\n\n\ndef sah_ip(teks):\n    try:\n        ipaddress.ip_address(teks)\n        return True\n    except ValueError:\n        return False\n\n\ndef cari_pelaku(baris, ambang):\n    hitung = Counter()\n    for b in baris:\n        m = GAGAL.search(b)\n        if m and sah_ip(m[\"ip\"]):\n            hitung[m[\"ip\"]] += 1\n    return sorted(((ip, n) for ip, n in hitung.items() if n >= ambang), key=lambda x: (-x[1], x[0]))\n\n\ndef cek_integritas(acuan, files):\n    baru = {p: hashlib.sha256(isi).hexdigest() for p, isi in files.items()}\n    return {\n        \"ditambah\": sorted(baru.keys() - acuan.keys()),\n        \"dihapus\": sorted(acuan.keys() - baru.keys()),\n        \"berubah\": sorted(p for p in acuan.keys() & baru.keys() if acuan[p] != baru[p]),\n    }\n\n\ndef susun_temuan(pelaku, integritas):\n    temuan = []\n    for jenis, tingkat in ((\"berubah\", \"tinggi\"), (\"ditambah\", \"sedang\"), (\"dihapus\", \"sedang\")):\n        temuan += [{\"tingkat\": tingkat, \"pesan\": f\"{jenis}: {p}\"} for p in integritas[jenis]]\n    temuan += [{\"tingkat\": \"sedang\", \"pesan\": f\"login gagal {n}x dari {ip}\"} for ip, n in pelaku]\n    return temuan\n\n\ndef tandai(temuan, kunci):\n    teks = json.dumps(temuan, sort_keys=True)\n    return teks, hmac.new(kunci, teks.encode(), hashlib.sha256).hexdigest()\n\n\ndef verifikasi(teks, tag, kunci):\n    return hmac.compare_digest(hmac.new(kunci, teks.encode(), hashlib.sha256).hexdigest(), tag)\n\n\ndef main(argv, baris, acuan, files):\n    p = argparse.ArgumentParser(prog=\"audit-harian\")\n    p.add_argument(\"--ambang\", type=int, default=3)\n    args = p.parse_args(argv)\n    temuan = susun_temuan(cari_pelaku(baris, args.ambang), cek_integritas(acuan, files))\n    for t in temuan:\n        print(f\"[{t['tingkat']}] {t['pesan']}\")\n    return 1 if temuan else 0\n"
+  },
+  "setup": "import contextlib as _c, hashlib as _h, io as _io\ndef _b(ip, n):\n    return [f'sshd[1]: Failed password for budi from {ip} port {i} ssh2' for i in range(n)]\nLOG = _b('203.0.113.50', 3) + _b('198.51.100.7', 5) + _b('192.0.2.9', 1) + _b('999.1.1.1', 9) + ['sshd[2]: Accepted password for budi from 192.0.2.9 port 1 ssh2']\nACUAN = {'sshd_config': _h.sha256(b'PermitRootLogin no').hexdigest(), 'motd': _h.sha256(b'halo').hexdigest()}\nFILES = {'sshd_config': b'PermitRootLogin yes', 'motd': b'halo', 'backdoor.conf': b'x'}\nBERSIH = {'motd': b'halo', 'sshd_config': b'PermitRootLogin no'}\ndef jalankan(argv, baris, acuan, files):\n    buf = _io.StringIO()\n    with _c.redirect_stdout(buf):\n        kode = main(argv, baris, acuan, files)\n    return kode, buf.getvalue()\n",
+  "tests": [
+   {
+    "name": "cari_pelaku urut dan IP tidak sah dibuang",
+    "check": "cari_pelaku(LOG, 3) == [('198.51.100.7', 5), ('203.0.113.50', 3)]"
+   },
+   {
+    "name": "Ambang dihormati",
+    "check": "cari_pelaku(LOG, 4) == [('198.51.100.7', 5)] and len(cari_pelaku(LOG, 1)) == 3"
+   },
+   {
+    "name": "cek_integritas",
+    "check": "cek_integritas(ACUAN, FILES) == {'ditambah': ['backdoor.conf'], 'dihapus': [], 'berubah': ['sshd_config']} and cek_integritas(ACUAN, {})['dihapus'] == ['motd', 'sshd_config']"
+   },
+   {
+    "name": "susun_temuan urut dan berformat",
+    "check": "[t['pesan'] for t in susun_temuan([('192.0.2.1', 4)], {'berubah': ['a'], 'ditambah': ['b'], 'dihapus': ['c']})] == ['berubah: a', 'ditambah: b', 'dihapus: c', 'login gagal 4x dari 192.0.2.1']"
+   },
+   {
+    "name": "Tingkat temuan benar",
+    "check": "[t['tingkat'] for t in susun_temuan([], {'berubah': ['a'], 'ditambah': ['b'], 'dihapus': []})] == ['tinggi', 'sedang']"
+   },
+   {
+    "name": "Tanda dan verifikasi",
+    "check": "(lambda p: verifikasi(p[0], p[1], b'k') is True and p[1] == __import__('hmac').new(b'k', p[0].encode(), 'sha256').hexdigest())(tandai([{'tingkat': 'sedang', 'pesan': 'x'}], b'k'))"
+   },
+   {
+    "name": "Laporan yang diubah ditolak",
+    "check": "(lambda p: p[0] != '' and verifikasi(p[0] + ' ', p[1], b'k') is False and verifikasi(p[0], p[1], b'z') is False)(tandai([], b'k'))"
+   },
+   {
+    "name": "main mencetak temuan dan kode 1",
+    "check": "jalankan([], LOG[:3], ACUAN, FILES) == (1, '[tinggi] berubah: sshd_config\\n[sedang] ditambah: backdoor.conf\\n[sedang] login gagal 3x dari 203.0.113.50\\n')"
+   },
+   {
+    "name": "Kondisi bersih kode 0",
+    "check": "jalankan(['--ambang', '9'], LOG[:8], ACUAN, BERSIH) == (0, '') and jalankan(['--ambang', '3'], LOG[:3], ACUAN, BERSIH)[0] == 1"
+   }
+  ]
+ }
+}

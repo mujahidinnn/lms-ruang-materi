@@ -1,0 +1,431 @@
+{
+ "theme": "soc",
+ "deck": "SOC & Analisis Log",
+ "kicker": "KELAS",
+ "subtitle": "Peran SOC, sumber log, parsing, SIEM, Sigma, ATT&CK, triase, threat intel, dan pelaporan",
+ "slides": [
+  {
+   "title": "SOC & Analisis Log"
+  },
+  {
+   "title": "Apa itu SOC?",
+   "kicker": "PERAN SOC",
+   "bullets": [
+    "Security Operations Center: fungsi yang memantau keamanan terus-menerus",
+    "Gabungan orang, proses, dan teknologi, bukan sekadar ruangan penuh layar",
+    "Tugas inti: memantau, mendeteksi, menganalisis, dan merespons",
+    "Bentuknya bisa internal, dikelola pihak luar (MSSP), atau campuran"
+   ]
+  },
+  {
+   "title": "Tier analis",
+   "kicker": "PERAN SOC",
+   "bullets": [
+    "Tier 1: triase alert, saring false positive, buat tiket",
+    "Tier 2: investigasi lanjut, tentukan dampak, arahkan penahanan",
+    "Tier 3: threat hunting, kasus rumit, analisis malware",
+    "Pendukung: detection engineer dan manajer SOC"
+   ],
+   "note": "Pembagian tier berbeda antar organisasi. Yang tetap: ada jalur eskalasi yang jelas."
+  },
+  {
+   "title": "Event, alert, insiden",
+   "kicker": "PERAN SOC",
+   "bullets": [
+    "Event: kejadian apa pun yang tercatat, misalnya satu login",
+    "Alert: pemberitahuan karena event cocok dengan aturan deteksi",
+    "Insiden: kejadian yang membahayakan sistem atau data dan perlu ditangani",
+    "Jutaan event bisa menyusut jadi puluhan alert dan sedikit insiden"
+   ]
+  },
+  {
+   "title": "Etika dan batas analis",
+   "kicker": "PERAN SOC",
+   "bullets": [
+    "Log sering memuat data pribadi: akses hanya untuk tugas",
+    "Analisis hanya pada sistem yang kamu punya izin memantaunya",
+    "Jangan menyentuh sistem milik penyerang atau membalas serangan",
+    "Catat semua tindakanmu beserta waktunya"
+   ],
+   "note": "Latihan di kelas ini memakai data buatan dan IP dokumentasi (RFC 5737)."
+  },
+  {
+   "title": "Peta sumber log",
+   "kicker": "SUMBER LOG",
+   "bullets": [
+    "Endpoint: Linux, Windows, agen EDR",
+    "Layanan: web server, basis data, email, DNS",
+    "Jaringan: firewall, router, VPN, IDS/IPS",
+    "Identitas dan cloud: SSO, direktori, log audit penyedia"
+   ],
+   "note": "Pilih log berdasarkan pertanyaan yang ingin kamu jawab, bukan asal kumpulkan semua."
+  },
+  {
+   "title": "Linux: auth.log",
+   "kicker": "SUMBER LOG",
+   "bullets": [
+    "Debian/Ubuntu: /var/log/auth.log; keluarga RHEL: /var/log/secure",
+    "Di sistem systemd bisa dibaca lewat journalctl",
+    "Mencatat login SSH, sudo, su, dan perubahan akun",
+    "Waspadai deret Failed password lalu Accepted dari IP yang sama"
+   ],
+   "code": "2026-03-02T01:14:07+07:00 web1 sshd[2211]: Failed password\n  for invalid user admin from 203.0.113.50 port 51122 ssh2\n2026-03-02T01:15:40+07:00 web1 sshd[2290]: Accepted password\n  for budi from 203.0.113.50 port 51410 ssh2\n2026-03-02T01:16:02+07:00 web1 sudo: budi : TTY=pts/0 ;\n  PWD=/home/budi ; USER=root ; COMMAND=/bin/bash"
+  },
+  {
+   "title": "Windows Event ID penting",
+   "kicker": "SUMBER LOG",
+   "bullets": [
+    "4624 logon berhasil, 4625 logon gagal",
+    "4672 hak istimewa diberikan pada logon, 4688 proses baru",
+    "4720 akun dibuat, 4732 anggota ditambah ke grup lokal",
+    "4740 akun terkunci, 1102 log Security dihapus",
+    "7045 (log System): service baru dipasang"
+   ],
+   "note": "4688 baru muncul bila audit Process Creation diaktifkan."
+  },
+  {
+   "title": "Logon Type",
+   "kicker": "SUMBER LOG",
+   "bullets": [
+    "2 Interactive: login di depan komputer",
+    "3 Network: akses lewat jaringan, misalnya folder berbagi",
+    "5 Service: layanan berjalan dengan akun tertentu",
+    "10 RemoteInteractive: Remote Desktop",
+    "Gagal 4625: SubStatus 0xC000006A salah sandi, 0xC0000064 akun tak ada"
+   ]
+  },
+  {
+   "title": "Access log web server",
+   "kicker": "WEB DAN FIREWALL",
+   "bullets": [
+    "Format combined dipakai luas di Apache dan Nginx",
+    "Isi: IP, user, waktu, request, status, ukuran, referer, user agent",
+    "Error log terpisah: penyebab kegagalan server",
+    "User agent mudah dipalsukan, jadi hanya petunjuk"
+   ],
+   "code": "198.51.100.7 - - [02/Mar/2026:01:20:11 +0700]\n \"GET /index.php?id=1%27%20OR%201=1 HTTP/1.1\"\n 200 5123 \"-\" \"sqlmap/1.8\""
+  },
+  {
+   "title": "Pola serangan di log web",
+   "kicker": "WEB DAN FIREWALL",
+   "bullets": [
+    "SQL injection: tanda kutip, UNION SELECT, OR 1=1 pada parameter",
+    "Path traversal: ../ atau %2e%2e%2f",
+    "Pemindaian: ribuan 404 dari satu IP dalam waktu singkat",
+    "Brute force login: banyak POST ke halaman login",
+    "Status 200 pada payload serangan perlu diperiksa lebih jauh"
+   ]
+  },
+  {
+   "title": "Log firewall",
+   "kicker": "WEB DAN FIREWALL",
+   "bullets": [
+    "Kolom inti: waktu, aksi, IP asal/tujuan, port, protokol, interface",
+    "Deny banyak port dari satu IP: indikasi port scan",
+    "Allow keluar ke tujuan asing secara berkala: curiga beaconing",
+    "Log allow sama pentingnya dengan log deny"
+   ],
+   "code": "Mar  2 01:31:09 fw1 kernel: DROP IN=eth0 OUT=\n SRC=203.0.113.50 DST=192.0.2.10 PROTO=TCP\n SPT=40211 DPT=3389 SYN"
+  },
+  {
+   "title": "Waktu yang sinkron",
+   "kicker": "WEB DAN FIREWALL",
+   "bullets": [
+    "Semua perangkat harus sinkron lewat NTP",
+    "Simpan zona waktu pada setiap timestamp, utamakan UTC di SIEM",
+    "WIB = UTC+7, WITA = UTC+8, WIT = UTC+9",
+    "Selisih jam beberapa menit saja bisa mengacaukan timeline"
+   ],
+   "code": "01:15:40 +07:00 (WIB)\n= 18:15:40 UTC hari sebelumnya"
+  },
+  {
+   "title": "Format log",
+   "kicker": "PARSING",
+   "bullets": [
+    "Teks bebas: mudah dibaca, sulit diurai",
+    "Key=value: umum pada firewall",
+    "JSON: terstruktur, nama field jelas",
+    "CEF dan LEEF: format pertukaran event keamanan",
+    "Windows menyimpan event dalam struktur XML (berkas .evtx)"
+   ]
+  },
+  {
+   "title": "Syslog",
+   "kicker": "PARSING",
+   "bullets": [
+    "RFC 5424 format modern; RFC 3164 format lama",
+    "PRI = facility x 8 + severity",
+    "Severity 0 (Emergency) sampai 7 (Debug)",
+    "Port umum UDP 514; TLS memakai TCP 6514",
+    "UDP bisa kehilangan pesan tanpa pemberitahuan"
+   ],
+   "code": "<38> -> facility 4 (auth), severity 6 (info)\n38 // 8 = 4\n38 %  8 = 6"
+  },
+  {
+   "title": "Parsing dengan regex",
+   "kicker": "PARSING",
+   "bullets": [
+    "Parsing: memecah baris mentah menjadi field",
+    "Gunakan named group agar hasilnya mudah dibaca",
+    "Baris yang gagal diurai harus dihitung, jangan dibuang diam-diam",
+    "Isi log berasal dari luar: perlakukan sebagai data tak tepercaya"
+   ],
+   "code": "pola = re.compile(\n  r\"Failed password for (invalid user )?\"\n  r\"(?P<user>\\S+) from (?P<ip>\\S+) port (?P<port>\\d+)\")\nm = pola.search(baris)\nif m:\n    print(m[\"user\"], m[\"ip\"])"
+  },
+  {
+   "title": "Normalisasi",
+   "kicker": "PARSING",
+   "bullets": [
+    "Nama field diseragamkan lintas sumber",
+    "SRC, client_ip, dan IpAddress sama-sama menjadi source.ip",
+    "Skema umum: ECS (Elastic), OCSF",
+    "Enrichment: tambah negara, pemilik aset, reputasi IP",
+    "Simpan juga log asli sebagai bukti"
+   ]
+  },
+  {
+   "title": "Apa itu SIEM?",
+   "kicker": "SIEM",
+   "bullets": [
+    "Security Information and Event Management",
+    "Mengumpulkan, menyimpan, dan mencari log dari banyak sumber",
+    "Mengurai, menormalisasi, lalu mengorelasikan event",
+    "Menghasilkan alert, dashboard, dan laporan"
+   ],
+   "note": "SIEM tanpa aturan yang dirawat hanya menjadi gudang log yang mahal."
+  },
+  {
+   "title": "Alur data di SIEM",
+   "kicker": "SIEM",
+   "bullets": [
+    "Kumpulkan: agen, syslog, atau API",
+    "Parse dan normalisasi",
+    "Deteksi: aturan dan korelasi",
+    "Simpan dan indeks sesuai masa retensi",
+    "Tindak lanjut: alert, tiket, otomatisasi (SOAR)"
+   ],
+   "code": "sumber -> kolektor -> parser -> aturan -> alert\n                          \\-> indeks -> pencarian"
+  },
+  {
+   "title": "Contoh: Wazuh",
+   "kicker": "SIEM",
+   "bullets": [
+    "Platform sumber terbuka untuk SIEM dan XDR",
+    "Agent: dipasang di endpoint, mengirim data",
+    "Server: menganalisis dengan decoder dan rule",
+    "Indexer: menyimpan dan mencari; Dashboard: tampilan web",
+    "Perangkat tanpa agent bisa mengirim lewat syslog"
+   ],
+   "note": "Contoh di kelas ini mengacu pada seri Wazuh 4.x. Seri 5.x mengubah banyak hal."
+  },
+  {
+   "title": "Rule Wazuh 4.x",
+   "kicker": "SIEM",
+   "bullets": [
+    "Level 0 sampai 16: makin tinggi makin penting",
+    "Default: alert dicatat mulai level 3",
+    "Rule bawaan 5760: autentikasi SSH gagal",
+    "Rule 5763: 8 kali kecocokan 5760 dalam 120 detik, IP sama",
+    "Rule buatan sendiri memakai ID 100000 ke atas"
+   ],
+   "code": "<rule id=\"100100\" level=\"12\">\n  <if_sid>5715</if_sid>\n  <srcip>203.0.113.0/24</srcip>\n  <description>Login SSH dari IP terblokir</description>\n</rule>"
+  },
+  {
+   "title": "Sigma",
+   "kicker": "ATURAN DETEKSI",
+   "bullets": [
+    "Format aturan deteksi generik berbasis YAML",
+    "Satu aturan bisa dikonversi ke bahasa query banyak SIEM",
+    "Konversi dilakukan alat seperti sigma-cli (pySigma)",
+    "Ribuan aturan komunitas ada di repositori SigmaHQ"
+   ]
+  },
+  {
+   "title": "Anatomi aturan Sigma",
+   "kicker": "ATURAN DETEKSI",
+   "bullets": [
+    "title wajib; id, status, level sebagai metadata",
+    "logsource: category, product, service",
+    "detection: satu atau lebih selection dan condition",
+    "falsepositives: kemungkinan salah deteksi"
+   ],
+   "code": "title: Log Security Windows Dihapus\nstatus: experimental\nlogsource:\n  product: windows\n  service: security\ndetection:\n  selection:\n    EventID: 1102\n  condition: selection\nlevel: high"
+  },
+  {
+   "title": "Logika detection",
+   "kicker": "ATURAN DETEKSI",
+   "bullets": [
+    "Field dalam satu map: semua harus cocok (AND)",
+    "Daftar nilai pada satu field: salah satu cocok (OR)",
+    "Modifier: contains, startswith, endswith, all, re",
+    "condition menggabungkan: and, or, not"
+   ],
+   "code": "detection:\n  selection:\n    EventID: 4688\n    NewProcessName|endswith: '\\powershell.exe'\n    CommandLine|contains:\n      - '-enc '\n      - 'DownloadString'\n  filter:\n    SubjectUserName: 'svc-backup'\n  condition: selection and not filter"
+  },
+  {
+   "title": "Korelasi dan pengujian",
+   "kicker": "ATURAN DETEKSI",
+   "bullets": [
+    "Korelasi Sigma: event_count, value_count, temporal",
+    "Contoh: 10 logon gagal dalam 5 menit per akun",
+    "Uji dengan data yang harus cocok dan yang tidak",
+    "Simpan aturan di Git dan tinjau perubahannya"
+   ],
+   "code": "correlation:\n  type: event_count\n  rules:\n    - logon_gagal\n  group-by:\n    - TargetUserName\n  timespan: 5m\n  condition:\n    gte: 10"
+  },
+  {
+   "title": "Apa itu ATT&CK?",
+   "kicker": "MITRE ATT&CK",
+   "bullets": [
+    "Basis pengetahuan perilaku penyerang dari pengamatan nyata",
+    "Tactic: tujuan (mengapa); technique: cara (bagaimana)",
+    "Sub-technique: cara yang lebih spesifik",
+    "Procedure: pelaksanaan nyata oleh pelaku tertentu"
+   ],
+   "code": "TA0006 Credential Access\n  T1110     Brute Force\n  T1110.003 Password Spraying"
+  },
+  {
+   "title": "Tactic Enterprise",
+   "kicker": "MITRE ATT&CK",
+   "bullets": [
+    "Reconnaissance, Resource Development, Initial Access, Execution",
+    "Persistence, Privilege Escalation, Stealth, Defense Impairment",
+    "Credential Access, Discovery, Lateral Movement, Collection",
+    "Command and Control, Exfiltration, Impact",
+    "Sejak v19 (2026), Defense Evasion dipecah jadi dua tactic"
+   ],
+   "note": "ID teknik bisa berubah antar versi. Catat versi ATT&CK yang kamu pakai."
+  },
+  {
+   "title": "Memakai ATT&CK di SOC",
+   "kicker": "MITRE ATT&CK",
+   "bullets": [
+    "Beri tag teknik pada aturan deteksi dan tiket",
+    "Petakan cakupan deteksi dan temukan celahnya",
+    "ATT&CK Navigator: mewarnai matriks",
+    "Bukan daftar centang: satu aturan tidak menutup satu teknik penuh"
+   ],
+   "code": "T1110.001 Password Guessing\nT1078     Valid Accounts\nT1053.003 Cron\nT1505.003 Web Shell\nT1685.005 Clear Windows Event Logs"
+  },
+  {
+   "title": "Empat hasil deteksi",
+   "kicker": "TRIASE",
+   "bullets": [
+    "True positive: alert benar, ada aktivitas yang dicari",
+    "False positive: alert muncul, ternyata tidak berbahaya",
+    "False negative: serangan terjadi, tidak ada alert",
+    "True negative: aktivitas normal, tidak ada alert",
+    "Benign true positive: cocok aturan, tetapi sah (misalnya pentest berizin)"
+   ]
+  },
+  {
+   "title": "Langkah triase",
+   "kicker": "TRIASE",
+   "bullets": [
+    "Baca aturan: apa sebenarnya yang memicu alert?",
+    "Kumpulkan konteks: aset, pengguna, waktu, riwayat",
+    "Cari event sebelum dan sesudahnya",
+    "Putuskan: tutup, pantau, atau eskalasi",
+    "Tulis alasan keputusanmu"
+   ]
+  },
+  {
+   "title": "Menentukan prioritas",
+   "kicker": "TRIASE",
+   "bullets": [
+    "Pertimbangkan tingkat keparahan aturan",
+    "Seberapa penting aset yang kena",
+    "Apakah serangan berhasil atau hanya percobaan",
+    "Apakah akun istimewa terlibat"
+   ],
+   "code": "gagal 200x, tanpa sukses  -> percobaan\ngagal 200x, lalu sukses   -> eskalasi segera"
+  },
+  {
+   "title": "Tuning false positive",
+   "kicker": "TRIASE",
+   "bullets": [
+    "Alert fatigue: terlalu banyak alert membuat yang penting terlewat",
+    "Persempit pengecualian: kombinasi host, akun, dan proses",
+    "Beri pemilik dan tanggal tinjau pada tiap pengecualian",
+    "Jangan mematikan aturan hanya karena berisik"
+   ]
+  },
+  {
+   "title": "IOC dan TTP",
+   "kicker": "THREAT INTEL",
+   "bullets": [
+    "IOC: jejak teramati seperti hash, IP, domain, URL",
+    "TTP: cara kerja penyerang",
+    "Pyramid of Pain: hash mudah diganti, TTP paling sulit diubah",
+    "IOC punya masa berlaku: IP bisa pindah pemilik"
+   ],
+   "code": "hash < IP < domain < artefak < tools < TTP\n(mudah diganti)           (sulit diganti)"
+  },
+  {
+   "title": "Threat intelligence",
+   "kicker": "THREAT INTEL",
+   "bullets": [
+    "Informasi ancaman yang sudah dianalisis dan bisa ditindaklanjuti",
+    "Tingkat: strategis, operasional, taktis",
+    "Format STIX, dikirim lewat TAXII; platform contoh: MISP",
+    "Nilai sumber, usia, dan tingkat keyakinan sebelum memblokir"
+   ]
+  },
+  {
+   "title": "TLP 2.0",
+   "kicker": "THREAT INTEL",
+   "bullets": [
+    "TLP:RED hanya untuk penerima langsung",
+    "TLP:AMBER: need-to-know di organisasi dan kliennya",
+    "TLP:AMBER+STRICT: hanya di organisasi penerima",
+    "TLP:GREEN: boleh dibagi dalam komunitas",
+    "TLP:CLEAR: bebas disebarkan"
+   ],
+   "note": "Jangan mengunggah berkas atau data internal ke layanan publik tanpa izin."
+  },
+  {
+   "title": "Metrik SOC",
+   "kicker": "METRIK DAN PELAPORAN",
+   "bullets": [
+    "MTTD: rata-rata waktu dari kejadian sampai terdeteksi",
+    "MTTA: rata-rata waktu dari alert sampai diambil analis",
+    "MTTR: rata-rata waktu respons atau pemulihan, sepakati definisinya",
+    "Rasio false positive dan cakupan deteksi"
+   ],
+   "code": "mulai 01:00, deteksi 01:30, pulih 04:30\nTTD = 30 menit\nTTR = 180 menit (dari deteksi)"
+  },
+  {
+   "title": "Eskalasi",
+   "kicker": "METRIK DAN PELAPORAN",
+   "bullets": [
+    "Punya matriks severity dengan batas waktu respons",
+    "Eskalasi saat di luar wewenang, dampak besar, atau ragu pada aset kritis",
+    "Serah terima shift: status, temuan, langkah berikutnya",
+    "Siapkan jalur komunikasi cadangan"
+   ]
+  },
+  {
+   "title": "Laporan insiden",
+   "kicker": "METRIK DAN PELAPORAN",
+   "bullets": [
+    "Ringkasan untuk pembaca non-teknis",
+    "Timeline dengan zona waktu",
+    "Dampak, bukti, IOC, dan teknik ATT&CK",
+    "Tindakan yang diambil dan rekomendasi",
+    "Pisahkan fakta dari dugaan"
+   ],
+   "note": "Insiden data pribadi di Indonesia: UU 27/2022 mewajibkan pemberitahuan tertulis maks. 3 x 24 jam."
+  },
+  {
+   "title": "Rangkuman perjalanan",
+   "kicker": "PENUTUP",
+   "bullets": [
+    "Log yang tepat, waktu yang sinkron, parsing yang benar",
+    "SIEM dan aturan deteksi mengubah event jadi alert",
+    "Triase dengan konteks, petakan ke ATT&CK",
+    "Ukur, eskalasi, dan tulis laporan yang jujur",
+    "Lanjut: forensik digital dan respons insiden"
+   ]
+  }
+ ]
+}
