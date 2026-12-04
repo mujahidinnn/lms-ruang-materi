@@ -1,0 +1,582 @@
+{
+  "slug": "mini-siem-deteksi-serangan",
+  "title": "Mini SIEM: Deteksi Serangan dari Log",
+  "summary": "Bangun mini SIEM defensif dengan Python tanpa pustaka tambahan: baca log SSH dan web sintetis ke SQLite, deteksi brute force, password spraying, dan pemindaian path, petakan ke MITRE ATT&CK, tampilkan dashboard, tulis laporan insiden, lalu uji dan terbitkan ke GitHub Pages.",
+  "level": "menengah",
+  "est_hours": 10,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "tentukan-tugas-mini-siem",
+      "title": "Tentukan tugas Mini SIEM-mu",
+      "est_minutes": 20,
+      "body": "## Log tidak berguna kalau tidak ada yang membaca\n\nServer mencatat hampir semuanya: siapa mencoba login, halaman apa yang diminta, berhasil atau ditolak. Masalahnya, ribuan baris itu jarang dibaca sampai ada kejadian. **SIEM** (Security Information and Event Management) adalah sistem yang mengumpulkan log, mengubahnya menjadi data yang seragam, mencocokkannya dengan aturan, lalu memberi tahu analis.\n\nKamu akan membuat versi mininya dengan Python tanpa pustaka tambahan: membaca log SSH dan web server, menyimpannya ke SQLite, mendeteksi serangan, memetakannya ke **MITRE ATT&CK**, menampilkannya di dashboard web, dan menulis draf laporan insiden.\n\n## Batas etika proyek ini\n\nIni proyek **defensif**. Semua data latihan dibuat oleh programmu sendiri, dengan IP dari blok dokumentasi **RFC 5737** (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) yang tidak dipakai di internet publik. Kamu tidak menyerang apa pun. Kalau nanti memakai log sungguhan, pakailah hanya dari server milikmu atau yang kamu punya izin tertulis untuk memeriksanya. Alamat IP dan nama pengguna bisa termasuk data pribadi (UU 27/2022 tentang Pelindungan Data Pribadi), jadi jangan pernah diunggah ke repositori.\n\n## Yang perlu kamu kerjakan\n\n1. Lengkapi kalimat: **\"Mini SIEM ini membantu ___ mengetahui ___ dalam waktu ___.\"** Contoh: \"membantu admin server sekolah mengetahui percobaan pembobolan SSH dalam waktu satu menit setelah log diimpor\".\n2. Tulis tiga pertanyaan yang harus bisa dijawab dashboard-mu.\n3. Tulis batas versi pertama: impor berkas (bukan streaming), satu mesin, tanpa login, tanpa pemblokiran otomatis.\n\nKelas pendamping ada di Bahan. Salin template brief ke catatanmu.\n",
+      "materials": [
+        {
+          "id": "siem-m-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief Mini SIEM\n\nMini SIEM ini membantu ___ mengetahui ___ dalam waktu ___.\n\nTiga pertanyaan yang harus terjawab:\n1. ___\n2. ___\n3. ___\n\nSumber log: SSH dan web server (data sintetis).\nTidak dibuat di versi pertama: ___\nData yang tidak boleh masuk repositori: ___\n"
+        },
+        {
+          "id": "siem-m-kelas-soc",
+          "kind": "tautan",
+          "name": "Kelas SOC & Analisis Log",
+          "url": "/belajar/soc-dan-analisis-log"
+        },
+        {
+          "id": "siem-m-kelas-py",
+          "kind": "tautan",
+          "name": "Kelas Python untuk Security",
+          "url": "/belajar/python-untuk-security"
+        },
+        {
+          "id": "siem-m-kelas-dfir",
+          "kind": "tautan",
+          "name": "Kelas Forensik Digital & Respons Insiden",
+          "url": "/belajar/forensik-digital-dan-respons-insiden"
+        },
+        {
+          "id": "siem-m-rfc",
+          "kind": "tautan",
+          "name": "RFC 5737: blok IP untuk dokumentasi",
+          "url": "https://www.rfc-editor.org/rfc/rfc5737"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-brief-kalimat",
+          "text": "Aku sudah menulis kalimat tugas Mini SIEM-ku."
+        },
+        {
+          "id": "siem-brief-tanya",
+          "text": "Aku menulis tiga pertanyaan yang harus dijawab dashboard."
+        },
+        {
+          "id": "siem-brief-etika",
+          "text": "Aku paham hanya log sintetis atau milik sendiri yang boleh dipakai, dan log asli tidak diunggah."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "skenario-serangan-dan-false-positive",
+      "title": "Skenario serangan dan alarm palsu",
+      "est_minutes": 30,
+      "body": "## Seperti apa serangan di dalam log?\n\nSatu login gagal itu biasa. Yang bermakna adalah **polanya**: berapa kali, seberapa cepat, ke siapa.\n\n| Skenario | Jejak di log | Pembeda utama |\n| --- | --- | --- |\n| Brute force (menebak password) | Banyak `Failed password` untuk **satu** akun dari satu IP | jumlah per akun |\n| Password spraying | Sedikit kegagalan, tetapi ke **banyak** akun dari satu IP | jumlah akun berbeda |\n| Pembobolan | Rentetan gagal lalu **`Accepted`** dari IP yang sama | urutan kejadian |\n| Pemindaian path web | Banyak path berbeda berbalas `404`/`403` dalam waktu singkat | jumlah path unik |\n\n![Brute force menumpuk tebakan pada satu akun, sedangkan password spraying menyebar satu tebakan ke banyak akun sehingga batas kunci per akun tidak terpicu](/studio/mini-siem-deteksi-serangan/brute-vs-spray.svg)\n\nSpraying sengaja dirancang agar lolos dari penguncian akun: tiap akun hanya gagal satu-dua kali. Karena itu aturanmu harus menghitung dari sisi **IP sumber**, bukan hanya dari sisi akun.\n\n## Sisi lain: yang mirip serangan, tetapi bukan\n\n- Pengguna lupa password: gagal tiga kali, lalu berhasil.\n- Perayap mesin pencari meminta `/favicon.ico` atau `/ads.txt` yang tidak ada.\n- Skrip lama dengan password kedaluwarsa yang mencoba ulang terus.\n- Pemindai kerentanan milik tim sendiri.\n\nDetektor yang berteriak untuk semuanya akan diabaikan (**alert fatigue**). Detektor yang terlalu pendiam meloloskan serangan. Ambang adalah kompromi di antara keduanya.\n\n## Yang perlu kamu kerjakan\n\n1. Untuk tiap skenario di tabel, tulis tebakan ambangmu: berapa kejadian dalam berapa menit?\n2. Pilih dua kasus alarm palsu dan jelaskan bagaimana ambangmu membiarkannya.\n3. Tulis satu cara penyerang bisa lolos dari ambangmu (misalnya menebak sangat lambat atau berganti IP). Simpan; ini masuk bagian batasan laporan.\n",
+      "materials": [
+        {
+          "id": "siem-m-skenario",
+          "kind": "kode",
+          "name": "skenario.md",
+          "lang": "markdown",
+          "content": "# Skenario dan ambang\n\n| Skenario | Ambang tebakanku | Jendela waktu | Alarm palsu yang mungkin |\n| --- | --- | --- | --- |\n| Brute force | | | |\n| Password spraying | | | |\n| Login berhasil setelah gagal | | | |\n| Pemindaian path | | | |\n\nCara lolos dari ambangku: ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-ide-beda",
+          "text": "Aku bisa menjelaskan beda brute force dan password spraying."
+        },
+        {
+          "id": "siem-ide-ambang",
+          "text": "Aku menulis ambang dan jendela waktu untuk keempat skenario."
+        },
+        {
+          "id": "siem-ide-palsu",
+          "text": "Aku menulis dua contoh alarm palsu dan satu cara penyerang bisa lolos."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-python-stdlib-sqlite",
+      "title": "Pilih alat: Python bawaan dan SQLite",
+      "est_minutes": 25,
+      "body": "## Semua sudah ada di Python\n\nProyek ini sengaja tidak memasang pustaka apa pun. Tidak ada rantai dependensi untuk diaudit, dan kamu melihat sendiri cara kerjanya.\n\n| Kebutuhan | Modul bawaan | Alternatif di dunia kerja |\n| --- | --- | --- |\n| Parsing log | `re`, `datetime`, `ipaddress` | pipeline decoder di SIEM |\n| Penyimpanan dan kueri | `sqlite3` | indeks Wazuh, Elastic, Splunk |\n| Aturan deteksi | Python biasa | aturan Sigma, aturan Wazuh |\n| Dashboard | `http.server`, `html` | Kibana, Grafana |\n| Antarmuka perintah | `argparse` | |\n| Tes | `unittest` | pytest |\n\nWazuh, Elastic, atau Splunk jauh lebih mampu. Tetapi setelah membuat versi mini, kamu paham apa yang sebenarnya dikerjakan produk-produk itu.\n\n> `http.server` dari Python tidak dirancang untuk dipajang di internet. Dashboard lokalmu hanya mendengarkan di `127.0.0.1`. Yang diterbitkan online nanti adalah HTML statis dari data sintetis.\n\n## Yang perlu kamu kerjakan\n\n1. Pastikan Python **3.12 atau lebih baru** terpasang: `python3 --version`. Versi stabil terbaru saat proyek ini ditulis adalah 3.15; 3.12 bawaan Ubuntu 24.04 juga cukup. Di Windows, ganti `python3` dengan `py`.\n2. Pastikan Git terpasang: `git --version`.\n3. Cek SQLite bawaan Python dengan perintah di Bahan.\n4. Tulis satu alasan memilih SQLite dibanding menyimpan semua di list Python.\n",
+      "materials": [
+        {
+          "id": "siem-m-cek",
+          "kind": "kode",
+          "name": "cek-alat.sh",
+          "lang": "bash",
+          "content": "python3 --version\ngit --version\npython3 -c \"import sqlite3; print('SQLite', sqlite3.sqlite_version)\"\n"
+        },
+        {
+          "id": "siem-m-py-unduh",
+          "kind": "tautan",
+          "name": "Unduh Python",
+          "url": "https://www.python.org/downloads/"
+        },
+        {
+          "id": "siem-m-py-sqlite",
+          "kind": "tautan",
+          "name": "Python: modul sqlite3",
+          "url": "https://docs.python.org/3/library/sqlite3.html"
+        },
+        {
+          "id": "siem-m-py-http",
+          "kind": "tautan",
+          "name": "Python: http.server dan peringatan keamanannya",
+          "url": "https://docs.python.org/3/library/http.server.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-tek-python",
+          "text": "python3 --version menunjukkan 3.12 atau lebih baru."
+        },
+        {
+          "id": "siem-tek-git",
+          "text": "Git terpasang."
+        },
+        {
+          "id": "siem-tek-alasan",
+          "text": "Aku bisa menyebut satu alasan memakai SQLite dan satu batas http.server."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-skema-dan-aturan",
+      "title": "Rancang alur data, tabel, dan aturan",
+      "est_minutes": 45,
+      "body": "## Alur data\n\n![Log SSH dan web diurai menjadi event seragam, disimpan di SQLite, diperiksa empat aturan, lalu alert tampil di dashboard dan laporan insiden](/studio/mini-siem-deteksi-serangan/arsitektur.svg)\n\nLangkah terpenting adalah **normalisasi**: dua format log yang sangat berbeda menjadi satu bentuk `Event` dengan kolom `sumber, waktu, ip, user, hasil, path, status`. Waktu disimpan sebagai detik epoch (UTC) supaya bisa dibandingkan, dan baru diubah ke WIB saat ditampilkan.\n\nDua tabel cukup:\n\n- **event**: satu baris per kejadian, plus teks mentahnya sebagai bukti. Pasangan `(berkas, baris)` unik.\n- **alert**: hasil deteksi, berisi daftar id event yang menjadi buktinya. Tabel ini dihitung ulang setiap deteksi.\n\n## Peta ke MITRE ATT&CK\n\nATT&CK adalah kamus bersama untuk perilaku penyerang. **Taktik** adalah tujuan, **teknik** adalah caranya.\n\n| Aturan | Ambang awal | Teknik | Taktik | Severity |\n| --- | --- | --- | --- | --- |\n| `brute_force` | 10 gagal, 1 IP + 1 akun, 5 menit | T1110.001 Password Guessing | Credential Access | tinggi |\n| `password_spraying` | 8 akun berbeda, 1 IP, 10 menit | T1110.003 Password Spraying | Credential Access | tinggi |\n| `sukses_setelah_gagal` | berhasil setelah 5+ gagal, 10 menit | T1078 Valid Accounts | Initial Access, dan lainnya | kritis |\n| `pindai_path` | 15 path berbeda 404/403, 5 menit | T1595.003 Wordlist Scanning | Reconnaissance | sedang, atau tinggi bila berkas sensitif terbuka |\n\nPemetaan adalah penilaian, bukan kepastian. Login berhasil setelah rentetan gagal **mengindikasikan** akun valid dipakai penyerang; analislah yang memastikan. Halaman T1078 mencantumkan beberapa taktik, termasuk *Stealth* (hasil pemecahan taktik Defense Evasion pada versi ATT&CK yang lebih baru).\n\n## Yang perlu kamu kerjakan\n\n1. Buka keempat tautan teknik di Bahan, baca bagian deskripsi dan **Detection**.\n2. Bandingkan ambang di tabel dengan tebakanmu di `skenario.md`.\n3. Sketsa dashboard: angka ringkasan, grafik per jam, tabel alert, halaman bukti per alert.\n",
+      "materials": [
+        {
+          "id": "siem-m-t1110-001",
+          "kind": "tautan",
+          "name": "ATT&CK T1110.001 Password Guessing",
+          "url": "https://attack.mitre.org/techniques/T1110/001/"
+        },
+        {
+          "id": "siem-m-t1110-003",
+          "kind": "tautan",
+          "name": "ATT&CK T1110.003 Password Spraying",
+          "url": "https://attack.mitre.org/techniques/T1110/003/"
+        },
+        {
+          "id": "siem-m-t1078",
+          "kind": "tautan",
+          "name": "ATT&CK T1078 Valid Accounts",
+          "url": "https://attack.mitre.org/techniques/T1078/"
+        },
+        {
+          "id": "siem-m-t1595",
+          "kind": "tautan",
+          "name": "ATT&CK T1595.003 Wordlist Scanning",
+          "url": "https://attack.mitre.org/techniques/T1595/003/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-ran-kolom",
+          "text": "Aku bisa menyebut kolom Event dan alasan waktu disimpan sebagai epoch."
+        },
+        {
+          "id": "siem-ran-mitre",
+          "text": "Aku sudah membaca keempat halaman teknik ATT&CK."
+        },
+        {
+          "id": "siem-ran-sketsa",
+          "text": "Aku punya sketsa dashboard."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "siapkan-proyek-dan-log-sintetis",
+      "title": "Siapkan proyek dan buat log palsu",
+      "est_minutes": 45,
+      "body": "## Data latihan yang jawabannya sudah diketahui\n\nDetektor tidak bisa diuji dengan data yang kamu tidak tahu isinya. `sintetis.py` membuat satu hari log di server khayalan `web-01` (30 November 2026, WIB):\n\n- lalu lintas web normal dan login rutin akun `deploy`,\n- **alarm palsu**: `sari` gagal tiga kali lalu berhasil; sebuah perayap mendapat empat kali 404,\n- jam 10: brute force ke akun `budi` dari `203.0.113.45` yang akhirnya tembus,\n- jam 13: password spraying ke 12 akun dari `198.51.100.23`,\n- jam 15: pemindaian path dari `203.0.113.99`, dan `/.env` ternyata terbuka.\n\nAcaknya memakai `random.Random(seed)`, jadi hasilnya sama setiap kali dijalankan.\n\n## Yang perlu kamu kerjakan\n\n1. Jalankan `setup.sh` dari Bahan.\n2. Salin `.gitignore` dan `siem/sintetis.py` dari Bahan. Perhatikan `data/` dan `*.log` diabaikan Git: biasakan **log tidak pernah masuk repositori**.\n3. Buat log dan intip isinya:\n\n```bash\npython3 -c \"from pathlib import Path; from siem import sintetis; sintetis.tulis(Path('data'))\"\nwc -l data/auth.log data/access.log\ngrep \"203.0.113.45\" data/auth.log | tail -n 3\ngrep \"/.env \" data/access.log\n```\n\nHarus muncul 67 baris SSH, 324 baris web, dan baris terakhir `203.0.113.45` berisi `Accepted password for budi`.\n\n## Mengenal format barisnya\n\nLog SSH memakai cap waktu ISO 8601 seperti rsyslog di Ubuntu 24.04. Nama prosesnya `sshd-session` pada OpenSSH baru dan `sshd` pada versi lama. Log web memakai format **combined** bawaan nginx dan Apache.\n\n4. Commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-setup",
+          "kind": "kode",
+          "name": "setup.sh",
+          "lang": "bash",
+          "content": "mkdir -p mini-siem/siem mini-siem/tests mini-siem/.github/workflows\ncd mini-siem\ngit init -b main\ntouch tests/__init__.py\nprintf '\"\"\"Mini SIEM: baca log SSH dan web, simpan ke SQLite, deteksi serangan.\"\"\"\\n' > siem/__init__.py\n"
+        },
+        {
+          "id": "siem-m-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "",
+          "content": "__pycache__/\ndata/\nsitus/\n*.db\n*.log\n"
+        },
+        {
+          "id": "siem-m-sintetis",
+          "kind": "kode",
+          "name": "siem/sintetis.py",
+          "lang": "python",
+          "content": "\"\"\"Membuat log SSH dan web PALSU. Semua IP dari blok dokumentasi RFC 5737.\"\"\"\n\nimport random\nfrom datetime import datetime, timedelta, timezone\nfrom pathlib import Path\n\nWIB = timezone(timedelta(hours=7))\nMULAI = datetime(2026, 11, 30, 0, 0, tzinfo=WIB)\nAGEN = \"Mozilla/5.0 (X11; Linux x86_64) Contoh/1.0\"\nBULAN = \"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec\".split()  # tidak ikut locale\n\n\ndef buat(seed: int = 7) -> tuple[list[str], list[str]]:\n    \"\"\"Hasilnya selalu sama untuk seed yang sama, jadi tes bisa mengandalkannya.\"\"\"\n    acak = random.Random(seed)\n    ssh: list[tuple[datetime, str]] = []\n    web: list[tuple[datetime, str]] = []\n\n    def jam(h: int, m: int = 0, s: int = 0) -> datetime:\n        return MULAI + timedelta(hours=h, minutes=m, seconds=s)\n\n    def log_ssh(t: datetime, pesan: str) -> None:\n        pid = acak.randrange(1000, 60000)\n        ssh.append((t, f\"{t.isoformat(timespec='microseconds')} web-01 sshd-session[{pid}]: {pesan}\"))\n\n    def gagal(t: datetime, ip: str, user: str, ada: bool = True) -> None:\n        tanda = \"\" if ada else \"invalid user \"\n        log_ssh(t, f\"Failed password for {tanda}{user} from {ip} port {acak.randrange(1024, 65535)} ssh2\")\n\n    def sukses(t: datetime, ip: str, user: str, cara: str = \"password\") -> None:\n        ekor = \": ED25519 SHA256:contohSidikJariPalsu\" if cara == \"publickey\" else \"\"\n        log_ssh(t, f\"Accepted {cara} for {user} from {ip} port {acak.randrange(1024, 65535)} ssh2{ekor}\")\n\n    def log_web(t: datetime, ip: str, path: str, status: int, agen: str = AGEN) -> None:\n        w = f\"{t.day:02d}/{BULAN[t.month - 1]}/{t.year}:{t:%H:%M:%S %z}\"\n        web.append((t, f'{ip} - - [{w}] \"GET {path} HTTP/1.1\" {status} {acak.randrange(150, 9000)} \"-\" \"{agen}\"'))\n\n    # Lalu lintas normal sepanjang hari\n    for _ in range(300):\n        t = jam(7) + timedelta(seconds=acak.randrange(12 * 3600))\n        ip = f\"192.0.2.{acak.randrange(10, 60)}\"\n        log_web(t, ip, acak.choice([\"/\", \"/produk\", \"/kontak\", \"/tentang\", \"/static/app.css\"]), 200)\n    for h in range(8, 18):\n        sukses(jam(h, acak.randrange(60)), \"192.0.2.10\", \"deploy\", \"publickey\")\n\n    # Pengguna lupa password: 3 kali gagal lalu berhasil. BUKAN serangan.\n    for i in range(3):\n        gagal(jam(8, 5, i * 20), \"192.0.2.25\", \"sari\")\n    sukses(jam(8, 6, 30), \"192.0.2.25\", \"sari\")\n\n    # Perayap yang meminta beberapa halaman yang tidak ada. BUKAN serangan.\n    for i, p in enumerate([\"/favicon.ico\", \"/sitemap.xml\", \"/ads.txt\", \"/apple-touch-icon.png\"]):\n        log_web(jam(9, 10, i * 5), \"192.0.2.80\", p, 404, \"PerayapContoh/2.0\")\n\n    # Skenario 1: brute force ke satu akun, akhirnya tembus\n    for i in range(40):\n        gagal(jam(10, 12, i * 4), \"203.0.113.45\", \"budi\")\n    sukses(jam(10, 15, 2), \"203.0.113.45\", \"budi\")\n\n    # Skenario 2: password spraying, satu atau dua tebakan ke banyak akun\n    akun = [\"admin\", \"root\", \"test\", \"oracle\", \"git\", \"postgres\", \"ubuntu\", \"sari\", \"budi\", \"backup\", \"ftp\", \"www\"]\n    for i, u in enumerate(akun):\n        gagal(jam(13, 40, i * 25), \"198.51.100.23\", u, ada=u in (\"root\", \"sari\", \"budi\", \"backup\"))\n\n    # Skenario 3: pemindaian path web, satu berkas sensitif ternyata terbuka\n    daftar = [\"/wp-login.php\", \"/wp-admin/\", \"/phpmyadmin/\", \"/admin/\", \"/administrator/\", \"/.git/config\",\n              \"/backup.zip\", \"/db.sql\", \"/config.php.bak\", \"/server-status\", \"/actuator/env\", \"/xmlrpc.php\",\n              \"/vendor/phpunit/\", \"/console\", \"/debug\", \"/api/.env\", \"/old/\", \"/test.php\", \"/.aws/credentials\"]\n    for i, p in enumerate(daftar):\n        log_web(jam(15, 2, i * 3), \"203.0.113.99\", p, 404, \"pemindai-contoh/0.1\")\n    log_web(jam(15, 3, 10), \"203.0.113.99\", \"/.env\", 200, \"pemindai-contoh/0.1\")\n\n    return [b for _, b in sorted(ssh)], [b for _, b in sorted(web)]\n\n\ndef tulis(folder: Path, seed: int = 7) -> list[Path]:\n    folder.mkdir(parents=True, exist_ok=True)\n    hasil = []\n    for nama, baris in zip((\"auth.log\", \"access.log\"), buat(seed)):\n        berkas = folder / nama\n        berkas.write_text(\"\\n\".join(baris) + \"\\n\", encoding=\"utf-8\")\n        hasil.append(berkas)\n    return hasil\n"
+        },
+        {
+          "id": "siem-m-nginx",
+          "kind": "tautan",
+          "name": "nginx: format log combined",
+          "url": "https://nginx.org/en/docs/http/ngx_http_log_module.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-kod-log",
+          "text": "data/auth.log dan data/access.log terbuat dengan 67 dan 324 baris."
+        },
+        {
+          "id": "siem-kod-baca",
+          "text": "Aku menemukan sendiri baris serangan dan baris alarm palsu di log."
+        },
+        {
+          "id": "siem-kod-ignore",
+          "text": "git status tidak menampilkan folder data/."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "parser-log-ssh-dan-web",
+      "title": "Tulis parser log SSH dan web",
+      "est_minutes": 60,
+      "body": "## Baris mentah menjadi Event\n\n`parser.py` punya dua fungsi dengan kontrak sama: terima satu baris, kembalikan `Event` atau `None`. Baris yang tidak relevan (`Connection closed`, request biner) bukan error; ia hanya dilewati dan dihitung.\n\n## Penyerang ikut menulis log-mu\n\nNama pengguna SSH diketik oleh penyerang. Bagaimana kalau nama penggunanya `x from 192.0.2.1 port 22 ssh2`? Barisnya menjadi:\n\n```text\nFailed password for invalid user x from 192.0.2.1 port 22 ssh2 from 203.0.113.5 port 5000 ssh2\n```\n\nRegex ceroboh akan mengambil `192.0.2.1`, dan alert (atau pemblokiran otomatis) mengenai korban yang salah. Ini **log injection**. Penangkalnya:\n\n- `^` mengikat awal baris, jadi cap waktu dan nama proses harus asli,\n- `(?P<user>.*)` yang rakus plus `$` di akhir memastikan `from ... port ... ssh2` **terakhir** yang dipakai, yaitu yang ditulis sshd,\n- IP divalidasi dengan `ipaddress`.\n\nHal lain yang sengaja dilakukan: cap waktu tanpa zona waktu ditolak, dan query string dibuang dari path supaya `/cari?q=1` dan `/cari?q=2` dihitung satu path.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `siem/parser.py` dari Bahan.\n2. Uji cepat:\n\n```bash\npython3 -c \"\nfrom siem.parser import urai_ssh\nprint(urai_ssh('2026-11-30T10:00:00+07:00 web-01 sshd-session[1]: Failed password for invalid user x from 192.0.2.1 port 22 ssh2 from 203.0.113.5 port 5000 ssh2'))\n\"\n```\n\nHasilnya harus `ip='203.0.113.5'`.\n\n3. Bereksperimen. Ubah `(?P<user>.*)` menjadi `(?P<user>\\S+)` lalu jalankan lagi: hasilnya `None`, percobaan penyerang itu **hilang dari pantauan**. Sekarang hapus juga `$` di akhir pola: hasilnya `ip='192.0.2.1'`, **korban palsu**. Kembalikan keduanya.\n4. Commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-parser",
+          "kind": "kode",
+          "name": "siem/parser.py",
+          "lang": "python",
+          "content": "\"\"\"Mengubah satu baris log mentah menjadi Event. Baris lain menghasilkan None.\"\"\"\n\nimport ipaddress\nimport re\nfrom datetime import datetime\nfrom typing import NamedTuple\n\n\nclass Event(NamedTuple):\n    sumber: str   # \"ssh\" atau \"web\"\n    waktu: int    # detik epoch (UTC)\n    ip: str\n    user: str\n    hasil: str    # ssh: \"gagal\" / \"sukses\"; web: \"\"\n    path: str\n    status: int   # web: kode HTTP; ssh: 0\n\n\n# Nama pengguna dikendalikan penyerang. `.*` yang rakus dan `$` di akhir memastikan\n# yang dipakai adalah \"from <ip> port <n> ssh2\" TERAKHIR, yang ditulis oleh sshd.\nSSH = re.compile(\n    r\"^(?P<waktu>\\d{4}-\\d\\d-\\d\\dT\\S+) \\S+ sshd(?:-session)?\\[\\d+\\]: \"\n    r\"(?P<hasil>Failed|Accepted) (?:password|publickey|keyboard-interactive/pam) for \"\n    r\"(?:invalid user )?(?P<user>.*) from (?P<ip>\\S+) port \\d+ ssh2(?:: [A-Z0-9-]+ \\S+)?$\"\n)\n\n# Format \"combined\" bawaan nginx dan Apache.\nWEB = re.compile(\n    r'^(?P<ip>\\S+) \\S+ \\S+ \\[(?P<waktu>[^\\]]+)\\] '\n    r'\"(?P<metode>[A-Z]+) (?P<path>\\S+) [^\"]*\" (?P<status>\\d{3}) '\n)\n\n\ndef _ip_sah(teks: str) -> bool:\n    try:\n        ipaddress.ip_address(teks)\n    except ValueError:\n        return False\n    return True\n\n\ndef urai_ssh(baris: str) -> Event | None:\n    m = SSH.match(baris.rstrip(\"\\r\\n\"))\n    if not m or not _ip_sah(m[\"ip\"]):\n        return None\n    try:\n        waktu = datetime.fromisoformat(m[\"waktu\"])\n    except ValueError:\n        return None\n    if waktu.tzinfo is None:  # tanpa zona waktu, urutan kejadian tidak bisa dipercaya\n        return None\n    hasil = \"gagal\" if m[\"hasil\"] == \"Failed\" else \"sukses\"\n    return Event(\"ssh\", int(waktu.timestamp()), m[\"ip\"], m[\"user\"], hasil, \"\", 0)\n\n\ndef urai_web(baris: str) -> Event | None:\n    m = WEB.match(baris)\n    if not m or not _ip_sah(m[\"ip\"]):\n        return None\n    try:\n        # %b membaca nama bulan Inggris selama program tidak mengubah locale.\n        waktu = datetime.strptime(m[\"waktu\"], \"%d/%b/%Y:%H:%M:%S %z\")\n    except ValueError:\n        return None\n    path = m[\"path\"].split(\"?\", 1)[0]  # query string tidak dihitung sebagai path baru\n    return Event(\"web\", int(waktu.timestamp()), m[\"ip\"], \"\", \"\", path, int(m[\"status\"]))\n\n\nPARSER = {\"ssh\": urai_ssh, \"web\": urai_web}\n"
+        },
+        {
+          "id": "siem-m-owasp",
+          "kind": "tautan",
+          "name": "OWASP: Log Injection",
+          "url": "https://owasp.org/www-community/attacks/Log_Injection"
+        },
+        {
+          "id": "siem-m-re",
+          "kind": "tautan",
+          "name": "Python: modul re",
+          "url": "https://docs.python.org/3/library/re.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-par-jalan",
+          "text": "Uji cepat menghasilkan ip='203.0.113.5'."
+        },
+        {
+          "id": "siem-par-injeksi",
+          "text": "Aku bisa menjelaskan kenapa nama pengguna bisa menipu parser dan cara menangkalnya."
+        },
+        {
+          "id": "siem-par-commit",
+          "text": "parser.py sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "simpan-event-ke-sqlite",
+      "title": "Simpan event ke SQLite",
+      "est_minutes": 40,
+      "body": "## Impor yang aman diulang\n\nDi dunia nyata kamu akan mengimpor berkas yang sama berkali-kali, apalagi berkas yang terus bertambah. Tanpa penanganan, setiap kegagalan dihitung dobel dan ambang terpicu palsu.\n\nSolusi di `simpan.py`: dalam **satu transaksi**, hapus semua event dari berkas itu lalu masukkan ulang. Kalau program mati di tengah, transaksi dibatalkan dan data lama tetap utuh.\n\nPerhatikan juga:\n\n- Semua nilai dari log dikirim lewat tanda `?`. Jangan pernah menyusun SQL dengan f-string dari isi log; nama pengguna `' OR 1=1 --` harus tetap sekadar teks.\n- `errors=\"replace\"`: satu byte rusak tidak boleh menggagalkan impor seluruh berkas.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `siem/simpan.py` dari Bahan.\n2. Impor dua kali dan pastikan jumlahnya tidak berubah:\n\n```bash\npython3 -c \"\nfrom siem import simpan\ndb = simpan.buka('data/siem.db')\nfor _ in range(2):\n    print(simpan.impor(db, 'ssh', 'data/auth.log'), simpan.impor(db, 'web', 'data/access.log'))\n    print('total', db.execute('SELECT COUNT(*) FROM event').fetchone()[0])\n\"\n```\n\nKeluarannya dua kali `(67, 0) (324, 0)` dan `total 391`. Angka kedua dalam kurung adalah baris yang dilewati.\n\n3. Kueri sendiri: siapa sumber login gagal terbanyak?\n\n```bash\npython3 -m sqlite3 data/siem.db \"SELECT ip, COUNT(*) AS n FROM event WHERE hasil = 'gagal' GROUP BY ip ORDER BY n DESC\"\n```\n\n4. Commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-simpan",
+          "kind": "kode",
+          "name": "siem/simpan.py",
+          "lang": "python",
+          "content": "\"\"\"Penyimpanan SQLite: event hasil parsing dan alert hasil deteksi.\"\"\"\n\nimport sqlite3\nfrom pathlib import Path\n\nfrom .parser import PARSER\n\nSKEMA = \"\"\"\nCREATE TABLE IF NOT EXISTS event (\n    id      INTEGER PRIMARY KEY,\n    berkas  TEXT    NOT NULL,\n    baris   INTEGER NOT NULL,\n    sumber  TEXT    NOT NULL CHECK (sumber IN ('ssh', 'web')),\n    waktu   INTEGER NOT NULL,\n    ip      TEXT    NOT NULL,\n    user    TEXT    NOT NULL,\n    hasil   TEXT    NOT NULL,\n    path    TEXT    NOT NULL,\n    status  INTEGER NOT NULL,\n    mentah  TEXT    NOT NULL,\n    UNIQUE (berkas, baris)\n);\nCREATE INDEX IF NOT EXISTS event_ip_waktu ON event (ip, waktu);\nCREATE TABLE IF NOT EXISTS alert (\n    id       INTEGER PRIMARY KEY,\n    aturan   TEXT    NOT NULL,\n    teknik   TEXT    NOT NULL,\n    severity TEXT    NOT NULL,\n    ip       TEXT    NOT NULL,\n    mulai    INTEGER NOT NULL,\n    selesai  INTEGER NOT NULL,\n    ringkas  TEXT    NOT NULL,\n    bukti    TEXT    NOT NULL\n);\n\"\"\"\n\n\ndef buka(path: Path | str) -> sqlite3.Connection:\n    if str(path) != \":memory:\":\n        Path(path).parent.mkdir(parents=True, exist_ok=True)\n    db = sqlite3.connect(path)\n    db.row_factory = sqlite3.Row\n    db.executescript(SKEMA)\n    return db\n\n\ndef impor(db: sqlite3.Connection, sumber: str, berkas: Path) -> tuple[int, int]:\n    \"\"\"Impor satu berkas. Impor ulang mengganti isi lama, jadi tidak pernah dobel.\n\n    Mengembalikan (jumlah event tersimpan, jumlah baris yang dilewati).\n    \"\"\"\n    urai = PARSER[sumber]\n    nama = str(Path(berkas).resolve())\n    rows, lewat = [], 0\n    # errors=\"replace\": satu byte rusak dari penyerang tidak boleh menghentikan impor\n    with open(berkas, encoding=\"utf-8\", errors=\"replace\") as f:\n        for nomor, baris in enumerate(f, 1):\n            e = urai(baris)\n            if e is None:\n                lewat += 1\n                continue\n            rows.append((nama, nomor, *e, baris.rstrip(\"\\r\\n\")))\n    with db:  # satu transaksi: gagal di tengah berarti data lama tetap utuh\n        db.execute(\"DELETE FROM event WHERE berkas = ?\", (nama,))\n        db.executemany(\n            \"INSERT INTO event (berkas, baris, sumber, waktu, ip, user, hasil, path, status, mentah)\"\n            \" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\",\n            rows,\n        )\n    return len(rows), lewat\n"
+        },
+        {
+          "id": "siem-m-placeholder",
+          "kind": "tautan",
+          "name": "Python sqlite3: memakai placeholder",
+          "url": "https://docs.python.org/3/library/sqlite3.html#sqlite3-placeholders"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-db-impor",
+          "text": "Impor kedua menghasilkan total yang sama, 391 event."
+        },
+        {
+          "id": "siem-db-kueri",
+          "text": "Aku menemukan IP dengan login gagal terbanyak lewat SQL."
+        },
+        {
+          "id": "siem-db-tanya",
+          "text": "Aku paham kenapa isi log hanya boleh masuk SQL lewat placeholder."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "aturan-deteksi-dan-mitre",
+      "title": "Tulis aturan deteksi dan peta ATT&CK",
+      "est_minutes": 75,
+      "body": "## Jendela geser dan episode\n\n\"10 kegagalan dalam 5 menit\" tidak boleh dihitung per kotak jam tetap: serangan yang jatuh di perbatasan kotak akan terbelah dan lolos. Pakai **jendela geser**.\n\n![Kejadian dikelompokkan menjadi episode yang dipisah jeda panjang, lalu jendela lima menit digeser di dalamnya; satu episode yang melewati ambang menghasilkan tepat satu alert](/studio/mini-siem-deteksi-serangan/jendela-geser.svg)\n\nDua fungsi kecil di `aturan.py` mengerjakannya:\n\n- `_episode` memecah kejadian menjadi rentetan; jeda lebih panjang dari jendela memulai episode baru. Hasilnya **satu serangan, satu alert**, bukan 31 alert untuk 40 tebakan.\n- `_puncak` menggeser jendela dengan dua penunjuk dan menghitung nilai unik terbanyak. Untuk brute force nilainya id event (jumlah kejadian), untuk spraying nama akun, untuk pemindaian path.\n\n## Kenop kalibrasi\n\nSemua ambang ada di kamus `AMBANG`. Setiap lingkungan berbeda: server publik menerima tebakan sepanjang hari, server internal hampir tidak. Ubah angka di satu tempat, lalu jalankan tes.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `siem/aturan.py` dari Bahan. Baca tiap aturan dan cocokkan dengan tabel rancanganmu.\n2. Jalankan deteksi:\n\n```bash\npython3 -c \"\nfrom siem import simpan, aturan\nfor a in aturan.deteksi(simpan.buka('data/siem.db')):\n    print(a.severity, a.teknik, a.ip, a.ringkas)\n\"\n```\n\nHarus tepat **empat** alert:\n\n```text\nkritis T1078 203.0.113.45 Login BERHASIL ke akun budi setelah 40 kegagalan\ntinggi T1110.001 203.0.113.45 40 login gagal ke akun budi\ntinggi T1110.003 198.51.100.23 12 login gagal ke 12 akun berbeda\ntinggi T1595.003 203.0.113.99 19 path berbeda ditolak; TERBUKA (200): /.env\n```\n\n`sari` dan perayap tidak muncul.\n\n3. Eksperimen: turunkan jumlah `sukses_setelah_gagal` menjadi 3, jalankan lagi, dan lihat `sari` ikut dituduh. Kembalikan ke 5.\n4. Commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-aturan",
+          "kind": "kode",
+          "name": "siem/aturan.py",
+          "lang": "python",
+          "content": "\"\"\"Aturan deteksi. Setiap aturan membaca tabel event dan menghasilkan Alert.\"\"\"\n\nimport json\nimport sqlite3\nfrom collections import Counter\nfrom itertools import groupby\nfrom typing import NamedTuple\n\n# Kenop kalibrasi: ubah di sini kalau terlalu berisik atau terlalu tuli.\n# jendela dalam detik.\nAMBANG = {\n    \"brute_force\": {\"jumlah\": 10, \"jendela\": 300},\n    \"password_spraying\": {\"akun\": 8, \"jendela\": 600},\n    \"sukses_setelah_gagal\": {\"jumlah\": 5, \"jendela\": 600},\n    \"pindai_path\": {\"path\": 15, \"jendela\": 300},\n}\n\nPATH_SENSITIF = (\"/.env\", \"/.git/\", \"/.aws/\", \"/backup\", \"/db.sql\", \"/config.php.bak\")\n\n# Diperiksa terhadap attack.mitre.org. Taktik mengikuti halaman tekniknya.\nMITRE = {\n    \"T1110.001\": (\"Brute Force: Password Guessing\", \"Credential Access\"),\n    \"T1110.003\": (\"Brute Force: Password Spraying\", \"Credential Access\"),\n    \"T1078\": (\"Valid Accounts\", \"Initial Access, Persistence, Privilege Escalation, Stealth\"),\n    \"T1595.003\": (\"Active Scanning: Wordlist Scanning\", \"Reconnaissance\"),\n}\n\nURUTAN = {\"kritis\": 0, \"tinggi\": 1, \"sedang\": 2}\n\n\ndef tautan_mitre(teknik: str) -> str:\n    return \"https://attack.mitre.org/techniques/\" + teknik.replace(\".\", \"/\") + \"/\"\n\n\nclass Alert(NamedTuple):\n    aturan: str\n    teknik: str\n    severity: str\n    ip: str\n    mulai: int\n    selesai: int\n    ringkas: str\n    bukti: list[int]  # id event\n\n\ndef _episode(events: list, jeda: int) -> list[list]:\n    \"\"\"Pecah event berurutan waktu menjadi episode; jeda lebih panjang = episode baru.\"\"\"\n    hasil: list[list] = []\n    for e in events:\n        if hasil and e[\"waktu\"] - hasil[-1][-1][\"waktu\"] <= jeda:\n            hasil[-1].append(e)\n        else:\n            hasil.append([e])\n    return hasil\n\n\ndef _puncak(events: list, jendela: int, nilai) -> int:\n    \"\"\"Jumlah nilai unik terbanyak di dalam jendela geser sepanjang `jendela` detik.\"\"\"\n    isi: Counter = Counter()\n    kiri = puncak = 0\n    for e in events:\n        isi[nilai(e)] += 1\n        while e[\"waktu\"] - events[kiri][\"waktu\"] > jendela:\n            lama = nilai(events[kiri])\n            isi[lama] -= 1\n            if not isi[lama]:\n                del isi[lama]\n            kiri += 1\n        puncak = max(puncak, len(isi))\n    return puncak\n\n\ndef _kelompok(db: sqlite3.Connection, syarat: str, kunci: tuple[str, ...]):\n    # `syarat` dan `kunci` hanya berasal dari kode ini, tidak pernah dari log.\n    rows = db.execute(f\"SELECT * FROM event WHERE {syarat} ORDER BY {', '.join(kunci)}, waktu, id\")\n    for k, grup in groupby(rows, key=lambda r: tuple(r[n] for n in kunci)):\n        yield k, list(grup)\n\n\ndef brute_force(db: sqlite3.Connection) -> list[Alert]:\n    a = AMBANG[\"brute_force\"]\n    hasil = []\n    for (ip, user), gagal in _kelompok(db, \"sumber = 'ssh' AND hasil = 'gagal'\", (\"ip\", \"user\")):\n        for ep in _episode(gagal, a[\"jendela\"]):\n            if _puncak(ep, a[\"jendela\"], lambda e: e[\"id\"]) >= a[\"jumlah\"]:\n                hasil.append(Alert(\"brute_force\", \"T1110.001\", \"tinggi\", ip, ep[0][\"waktu\"], ep[-1][\"waktu\"],\n                                   f\"{len(ep)} login gagal ke akun {user}\", [e[\"id\"] for e in ep]))\n    return hasil\n\n\ndef password_spraying(db: sqlite3.Connection) -> list[Alert]:\n    a = AMBANG[\"password_spraying\"]\n    hasil = []\n    for (ip,), gagal in _kelompok(db, \"sumber = 'ssh' AND hasil = 'gagal'\", (\"ip\",)):\n        for ep in _episode(gagal, a[\"jendela\"]):\n            if _puncak(ep, a[\"jendela\"], lambda e: e[\"user\"]) >= a[\"akun\"]:\n                akun = len({e[\"user\"] for e in ep})\n                hasil.append(Alert(\"password_spraying\", \"T1110.003\", \"tinggi\", ip, ep[0][\"waktu\"], ep[-1][\"waktu\"],\n                                   f\"{len(ep)} login gagal ke {akun} akun berbeda\", [e[\"id\"] for e in ep]))\n    return hasil\n\n\ndef sukses_setelah_gagal(db: sqlite3.Connection) -> list[Alert]:\n    a = AMBANG[\"sukses_setelah_gagal\"]\n    hasil = []\n    for ok in db.execute(\"SELECT * FROM event WHERE sumber = 'ssh' AND hasil = 'sukses' ORDER BY waktu, id\").fetchall():\n        sebelum = db.execute(\n            \"SELECT id, waktu FROM event WHERE sumber = 'ssh' AND hasil = 'gagal' AND ip = ?\"\n            \" AND waktu BETWEEN ? AND ? ORDER BY waktu, id\",\n            (ok[\"ip\"], ok[\"waktu\"] - a[\"jendela\"], ok[\"waktu\"]),\n        ).fetchall()\n        if len(sebelum) >= a[\"jumlah\"]:\n            hasil.append(Alert(\"sukses_setelah_gagal\", \"T1078\", \"kritis\", ok[\"ip\"], sebelum[0][\"waktu\"], ok[\"waktu\"],\n                               f\"Login BERHASIL ke akun {ok['user']} setelah {len(sebelum)} kegagalan\",\n                               [e[\"id\"] for e in sebelum] + [ok[\"id\"]]))\n    return hasil\n\n\ndef pindai_path(db: sqlite3.Connection) -> list[Alert]:\n    a = AMBANG[\"pindai_path\"]\n    hasil = []\n    for (ip,), ditolak in _kelompok(db, \"sumber = 'web' AND status IN (403, 404)\", (\"ip\",)):\n        for ep in _episode(ditolak, a[\"jendela\"]):\n            if _puncak(ep, a[\"jendela\"], lambda e: e[\"path\"]) < a[\"path\"]:\n                continue\n            mulai, selesai = ep[0][\"waktu\"], ep[-1][\"waktu\"]\n            terbuka = [\n                r for r in db.execute(\n                    \"SELECT id, waktu, path FROM event WHERE sumber = 'web' AND ip = ? AND status = 200\"\n                    \" AND waktu BETWEEN ? AND ?\",\n                    (ip, mulai - a[\"jendela\"], selesai + a[\"jendela\"]),\n                )\n                if r[\"path\"].startswith(PATH_SENSITIF)\n            ]\n            ringkas = f\"{len({e['path'] for e in ep})} path berbeda ditolak\"\n            if terbuka:\n                ringkas += \"; TERBUKA (200): \" + \", \".join(sorted({r[\"path\"] for r in terbuka}))\n                selesai = max(selesai, *(r[\"waktu\"] for r in terbuka))\n            hasil.append(Alert(\"pindai_path\", \"T1595.003\", \"tinggi\" if terbuka else \"sedang\", ip, mulai, selesai,\n                               ringkas, [e[\"id\"] for e in ep] + [r[\"id\"] for r in terbuka]))\n    return hasil\n\n\nATURAN = (brute_force, password_spraying, sukses_setelah_gagal, pindai_path)\n\n\ndef deteksi(db: sqlite3.Connection) -> list[Alert]:\n    \"\"\"Jalankan semua aturan dan ganti isi tabel alert.\"\"\"\n    alerts = sorted((al for aturan in ATURAN for al in aturan(db)),\n                    key=lambda al: (URUTAN[al.severity], al.mulai, al.ip))\n    with db:\n        db.execute(\"DELETE FROM alert\")\n        db.executemany(\n            \"INSERT INTO alert (aturan, teknik, severity, ip, mulai, selesai, ringkas, bukti)\"\n            \" VALUES (?, ?, ?, ?, ?, ?, ?, ?)\",\n            [(*al[:-1], json.dumps(al.bukti)) for al in alerts],\n        )\n    return alerts\n"
+        },
+        {
+          "id": "siem-m-sigma",
+          "kind": "tautan",
+          "name": "Sigma: format aturan deteksi terbuka",
+          "url": "https://sigmahq.io/docs/basics/rules.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-atr-empat",
+          "text": "Deteksi menghasilkan tepat empat alert seperti contoh."
+        },
+        {
+          "id": "siem-atr-palsu",
+          "text": "Aku sudah melihat alarm palsu muncul saat ambang diturunkan, lalu mengembalikannya."
+        },
+        {
+          "id": "siem-atr-jendela",
+          "text": "Aku bisa menjelaskan beda jendela geser dan kotak waktu tetap."
+        },
+        {
+          "id": "siem-atr-commit",
+          "text": "aturan.py sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "dashboard-laporan-dan-cli",
+      "title": "Buat dashboard, laporan, dan CLI",
+      "est_minutes": 75,
+      "body": "## Satu pembuat halaman, dua pemakaian\n\n`web.bangun()` mengembalikan kamus `{nama berkas: HTML}`. Perintah `serve` menyajikannya dari memori, perintah `ekspor` menulisnya ke folder. Tidak ada dua kode tampilan yang harus dijaga sama.\n\n![Dashboard selesai: empat angka ringkasan, grafik kegagalan per jam dengan tiga lonjakan, dan tabel alert diurutkan dari yang paling parah](/studio/mini-siem-deteksi-serangan/dashboard.webp)\n\n## Dashboard keamanan pun harus aman\n\n| Risiko | Penangkal di `web.py` |\n| --- | --- |\n| XSS dari isi log (nama akun `<script>`) | setiap teks log lewat `escape()`, plus Content-Security-Policy tanpa skrip |\n| Orang lain di jaringan membuka dashboard | hanya mendengarkan di `127.0.0.1` |\n| DNS rebinding dari situs jahat di browsermu | header `Host` asing dibalas 403 |\n| Path traversal | halaman diambil dari kunci kamus, tidak pernah dari berkas di disk |\n\nLaporan Markdown juga membungkus teks log sebagai kode, dan menolak menimpa berkas yang sudah ada supaya analisismu tidak hilang. Perintah `deteksi` mencetak ringkasan memakai `!a`, sehingga karakter kontrol dari log tidak bisa mengacak terminalmu.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `siem/laporan.py`, `siem/web.py`, dan `siem/__main__.py` dari Bahan.\n2. Jalankan alur penuh:\n\n```bash\npython3 -m siem buat-log\npython3 -m siem impor --ssh data/auth.log --web data/access.log\npython3 -m siem deteksi\npython3 -m siem serve\n```\n\n3. Buka `http://127.0.0.1:8000`. Klik alert **kritis** dan baca baris buktinya sampai baris `Accepted`.\n\n![Halaman bukti alert kritis: baris Failed password beruntun yang ditutup satu baris Accepted password untuk akun budi](/studio/mini-siem-deteksi-serangan/bukti-alert.webp)\n\n4. Buka halaman draf laporan. Hentikan server dengan Ctrl+C. Kalau port 8000 terpakai, tambahkan `--port 8001`.\n5. Coba tampilan sempit (mode responsif DevTools): tabel boleh digeser, halamannya tidak.\n6. Commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-laporan",
+          "kind": "kode",
+          "name": "siem/laporan.py",
+          "lang": "python",
+          "content": "\"\"\"Draf laporan insiden dalam Markdown. Fakta diisi mesin, analisis diisi analis.\"\"\"\n\nimport sqlite3\nfrom datetime import datetime, timedelta, timezone\n\nfrom .aturan import MITRE, tautan_mitre\n\nWIB = timezone(timedelta(hours=7))\n\nSARAN = {\n    \"brute_force\": \"Matikan login password untuk SSH (PasswordAuthentication no) dan batasi percobaan, misalnya dengan fail2ban.\",\n    \"password_spraying\": \"Wajibkan kunci SSH atau MFA, dan nonaktifkan akun yang tidak dipakai.\",\n    \"sukses_setelah_gagal\": \"Anggap akun dibobol: kunci akun, akhiri sesinya, ganti kredensial, periksa apa yang dilakukan setelah login.\",\n    \"pindai_path\": \"Hapus berkas sensitif dari web root; kalau sempat terbuka, ganti semua rahasia di dalamnya.\",\n}\n\n\ndef jam(epoch: int) -> str:\n    return datetime.fromtimestamp(epoch, WIB).strftime(\"%Y-%m-%d %H:%M:%S WIB\")\n\n\ndef kode(teks: str) -> str:\n    \"\"\"Teks dari log ditaruh sebagai kode inline supaya tidak menjadi tautan atau HTML.\"\"\"\n    bersih = \"\".join(c if c.isprintable() else \"?\" for c in teks).replace(\"`\", \"'\").replace(\"|\", \"/\")\n    return f\"`{bersih}`\"\n\n\ndef buat_laporan(db: sqlite3.Connection) -> str:\n    alerts = db.execute(\"SELECT * FROM alert ORDER BY mulai, id\").fetchall()\n    total = db.execute(\"SELECT COUNT(*) FROM event\").fetchone()[0]\n    b = [\"# Laporan insiden\", \"\",\n         f\"Sumber: {total} event. Alert: {len(alerts)}.\", \"\",\n         \"## Ringkasan eksekutif\", \"\",\n         \"_Isi sendiri: apa yang terjadi, apa dampaknya, apa yang sudah dilakukan. Maksimal 5 kalimat._\", \"\",\n         \"## Linimasa\", \"\",\n         \"| Mulai | Selesai | Severity | IP | Temuan | ATT&CK |\",\n         \"| --- | --- | --- | --- | --- | --- |\"]\n    for a in alerts:\n        b.append(f\"| {jam(a['mulai'])} | {jam(a['selesai'])} | {a['severity']} | {a['ip']} | \"\n                 f\"{kode(a['ringkas'])} | [{a['teknik']}]({tautan_mitre(a['teknik'])}) |\")\n    b += [\"\", \"## Teknik yang teramati\", \"\"]\n    for t in sorted({a[\"teknik\"] for a in alerts}):\n        nama, taktik = MITRE[t]\n        b.append(f\"- **{t} {nama}** (taktik: {taktik})\")\n    b += [\"\", \"## Indikator (IP sumber)\", \"\"]\n    b += [f\"- {ip}\" for ip in sorted({a[\"ip\"] for a in alerts})]\n    b += [\"\", \"## Rekomendasi\", \"\"]\n    b += [f\"- {SARAN[r]}\" for r in sorted({a[\"aturan\"] for a in alerts})]\n    b += [\"\", \"## Analisis analis\", \"\",\n          \"_Isi sendiri: true positive atau false positive untuk tiap alert, dan buktinya._\", \"\",\n          \"## Batasan\", \"\",\n          \"- Hanya log SSH dan web yang diperiksa; ketiadaan alert bukan bukti aman.\",\n          \"- Serangan yang lambat atau tersebar di banyak IP bisa lolos dari ambang.\",\n          \"- IP sumber tidak membuktikan siapa pelakunya.\", \"\"]\n    return \"\\n\".join(b)\n"
+        },
+        {
+          "id": "siem-m-web",
+          "kind": "kode",
+          "name": "siem/web.py",
+          "lang": "python",
+          "content": "\"\"\"Dashboard: halaman HTML statis yang sama untuk server lokal dan untuk diterbitkan.\"\"\"\n\nimport json\nimport sqlite3\nfrom collections import Counter\nfrom html import escape\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nfrom pathlib import Path\n\nfrom .aturan import MITRE, tautan_mitre\nfrom .laporan import buat_laporan, jam\nfrom .simpan import buka\n\nCSP = \"default-src 'none'; style-src 'unsafe-inline'\"\n\nCSS = \"\"\"\n:root{color-scheme:light}\nbody{margin:0;font:16px/1.5 system-ui,sans-serif;background:#f6f7f2;color:#0f100d}\nmain{max-width:70rem;margin:auto;padding:1.25rem}\na{color:inherit;text-underline-offset:3px}\nh1{margin:.2rem 0 1rem;font-size:1.7rem}h2{font-size:1.15rem;margin:2rem 0 .6rem}\n.kartu{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}\n.kartu div{background:#fff;border:2px solid #0f100d;border-radius:12px;padding:.7rem 1rem}\n.kartu b{display:block;font-size:1.8rem;line-height:1.2}\n.gulir{overflow-x:auto;background:#fff;border:2px solid #0f100d;border-radius:12px}\ntable{border-collapse:collapse;width:100%;min-width:40rem;font-size:.9rem}\nth,td{text-align:left;padding:.55rem .75rem;border-bottom:1px solid #d9dccf;vertical-align:top}\ntr:last-child td{border:0}\n.tag{display:inline-block;padding:0 .55rem;border-radius:99px;border:1.5px solid #0f100d;font-weight:700}\n.kritis{background:#0f100d;color:#fff}.tinggi{background:#f4b6c2}.sedang{background:#e3edc8}\n.batang{display:flex;align-items:flex-end;gap:3px;height:9rem;background:#fff;border:2px solid #0f100d;border-radius:12px;padding:.75rem .75rem 0}\n.batang span{flex:1;background:#b5d36f;min-height:1px}\n.sumbu{display:flex;justify-content:space-between;font-size:.8rem;padding:0 .75rem}\npre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border:2px solid #0f100d;border-radius:12px;padding:1rem;font-size:.85rem}\ncode{overflow-wrap:anywhere}\n\"\"\"\n\n\ndef _halaman(judul: str, isi: str) -> str:\n    return (f'<!doctype html><html lang=\"id\"><head><meta charset=\"utf-8\">'\n            f'<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">'\n            f'<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">'\n            f\"<title>{escape(judul)}</title><style>{CSS}</style></head>\"\n            f\"<body><main>{isi}</main></body></html>\")\n\n\ndef _tabel(kepala: list[str], baris: list[list[str]]) -> str:\n    \"\"\"Sel sudah berupa HTML: setiap teks dari log WAJIB di-escape oleh pemanggil.\"\"\"\n    th = \"\".join(f'<th scope=\"col\">{k}</th>' for k in kepala)\n    tr = \"\".join(\"<tr>\" + \"\".join(f\"<td>{s}</td>\" for s in b) + \"</tr>\" for b in baris)\n    return f'<div class=\"gulir\" tabindex=\"0\"><table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table></div>'\n\n\ndef _tag(severity: str) -> str:\n    return f'<span class=\"tag {severity}\">{severity}</span>'\n\n\ndef _teknik(t: str) -> str:\n    return f'<a href=\"{tautan_mitre(t)}\">{t}</a> {escape(MITRE[t][0])}'\n\n\ndef bangun(db: sqlite3.Connection) -> dict[str, str]:\n    \"\"\"Semua halaman sebagai {nama berkas: HTML}.\"\"\"\n    alerts = db.execute(\"SELECT * FROM alert ORDER BY id\").fetchall()\n    events = db.execute(\"SELECT waktu, hasil, status FROM event\").fetchall()\n    gagal = sum(e[\"hasil\"] == \"gagal\" for e in events)\n    tolak = sum(e[\"status\"] in (403, 404) for e in events)\n    kartu = [(\"Event\", len(events)), (\"Alert\", len(alerts)), (\"Login SSH gagal\", gagal), (\"Web 403/404\", tolak)]\n\n    # Hanya yang mencurigakan: login gagal dan request ditolak, per jam (WIB).\n    per_jam = Counter(int(jam(e[\"waktu\"])[11:13]) for e in events\n                      if e[\"hasil\"] == \"gagal\" or e[\"status\"] in (403, 404))\n    puncak = max(per_jam.values(), default=1)\n    batang = \"\".join(f'<span style=\"height:{per_jam[j] * 100 / puncak:.1f}%\" title=\"{j:02d}.00: {per_jam[j]}\"></span>'\n                     for j in range(24))\n    ket = \", \".join(f\"jam {j:02d}: {n}\" for j, n in sorted(per_jam.items())) or \"tidak ada\"\n\n    isi = [\"<h1>Mini SIEM</h1>\", '<div class=\"kartu\">',\n           *(f\"<div>{k}<b>{v}</b></div>\" for k, v in kartu), \"</div>\",\n           \"<h2>Kegagalan per jam (WIB)</h2>\",\n           f'<div class=\"batang\" role=\"img\" aria-label=\"Kegagalan per jam. {ket}\">{batang}</div>',\n           '<div class=\"sumbu\" aria-hidden=\"true\"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>',\n           \"<h2>Alert</h2>\"]\n    if alerts:\n        isi.append(_tabel([\"Severity\", \"Waktu mulai\", \"IP sumber\", \"Temuan\", \"MITRE ATT&amp;CK\"], [\n            [_tag(a[\"severity\"]), jam(a[\"mulai\"]), escape(a[\"ip\"]),\n             f'<a href=\"alert-{a[\"id\"]}.html\">{escape(a[\"ringkas\"])}</a>', _teknik(a[\"teknik\"])]\n            for a in alerts]))\n    else:\n        isi.append(\"<p>Belum ada alert. Jalankan <code>impor</code> lalu <code>deteksi</code>.</p>\")\n    isi.append('<p><a href=\"laporan.html\">Draf laporan insiden</a></p>')\n    halaman = {\"index.html\": _halaman(\"Mini SIEM\", \"\".join(isi))}\n\n    for a in alerts:\n        semua = json.loads(a[\"bukti\"])\n        # Serangan sungguhan bisa ribuan baris: tampilkan awal dan akhirnya saja.\n        ids = semua if len(semua) <= 200 else semua[:100] + semua[-100:]\n        tanda = \",\".join(\"?\" * len(ids))\n        bukti = db.execute(f\"SELECT waktu, mentah FROM event WHERE id IN ({tanda}) ORDER BY waktu, id\", ids)\n        isi = ('<p><a href=\"index.html\">&larr; Semua alert</a></p>'\n               f\"<h1>{escape(a['ringkas'])}</h1>\"\n               f\"<p>{_tag(a['severity'])} dari <b>{escape(a['ip'])}</b>, {jam(a['mulai'])} sampai {jam(a['selesai'])}</p>\"\n               f\"<p>{_teknik(a['teknik'])}. Taktik: {escape(MITRE[a['teknik']][1])}.</p>\"\n               f\"<h2>Bukti: {len(semua)} baris log\" + (\", ditampilkan 200\" if len(ids) < len(semua) else \"\") + \"</h2>\"\n               + _tabel([\"Waktu\", \"Baris mentah\"],\n                        [[jam(r[\"waktu\"])[11:19], f\"<code>{escape(r['mentah'])}</code>\"] for r in bukti]))\n        halaman[f\"alert-{a['id']}.html\"] = _halaman(f\"Alert {a['id']}\", isi)\n\n    halaman[\"laporan.html\"] = _halaman(\n        \"Draf laporan insiden\",\n        f'<p><a href=\"index.html\">&larr; Dashboard</a></p><pre>{escape(buat_laporan(db))}</pre>')\n    return halaman\n\n\ndef ekspor(db: sqlite3.Connection, folder: Path) -> int:\n    folder.mkdir(parents=True, exist_ok=True)\n    for lama in folder.glob(\"alert-*.html\"):\n        lama.unlink()\n    halaman = bangun(db)\n    for nama, html in halaman.items():\n        (folder / nama).write_text(html, encoding=\"utf-8\")\n    return len(halaman)\n\n\ndef server(path_db: Path, port: int = 8000) -> ThreadingHTTPServer:\n    \"\"\"Hanya mendengarkan di 127.0.0.1: log berisi data sensitif dan tidak ada login.\"\"\"\n\n    class Penangan(BaseHTTPRequestHandler):\n        def do_GET(self) -> None:\n            # Tolak nama host asing (serangan DNS rebinding dari situs lain di browsermu).\n            port_asli = self.server.server_address[1]\n            if self.headers.get(\"Host\") not in (f\"127.0.0.1:{port_asli}\", f\"localhost:{port_asli}\"):\n                self.send_error(403)\n                return\n            db = buka(path_db)\n            try:\n                # Hanya kunci kamus yang bisa diminta, jadi path traversal tidak mungkin.\n                html = bangun(db).get(self.path.split(\"?\")[0].lstrip(\"/\") or \"index.html\")\n            finally:\n                db.close()\n            if html is None:\n                self.send_error(404)\n                return\n            data = html.encode(\"utf-8\")\n            self.send_response(200)\n            self.send_header(\"Content-Type\", \"text/html; charset=utf-8\")\n            self.send_header(\"Content-Length\", str(len(data)))\n            self.send_header(\"Content-Security-Policy\", CSP)\n            self.send_header(\"X-Content-Type-Options\", \"nosniff\")\n            self.end_headers()\n            self.wfile.write(data)\n\n    return ThreadingHTTPServer((\"127.0.0.1\", port), Penangan)\n"
+        },
+        {
+          "id": "siem-m-main",
+          "kind": "kode",
+          "name": "siem/__main__.py",
+          "lang": "python",
+          "content": "\"\"\"CLI: python3 -m siem <perintah>\"\"\"\n\nimport argparse\nimport sys\nfrom pathlib import Path\n\nfrom . import aturan, laporan, simpan, sintetis, web\n\n\ndef main(argv: list[str] | None = None) -> int:\n    p = argparse.ArgumentParser(prog=\"python3 -m siem\", description=\"Mini SIEM untuk log SSH dan web\")\n    p.add_argument(\"--db\", type=Path, default=Path(\"data/siem.db\"))\n    sub = p.add_subparsers(dest=\"perintah\", required=True)\n    s = sub.add_parser(\"buat-log\", help=\"buat log palsu untuk latihan\")\n    s.add_argument(\"--folder\", type=Path, default=Path(\"data\"))\n    s = sub.add_parser(\"impor\", help=\"baca berkas log ke database\")\n    s.add_argument(\"--ssh\", type=Path, nargs=\"*\", default=[])\n    s.add_argument(\"--web\", type=Path, nargs=\"*\", default=[])\n    sub.add_parser(\"deteksi\", help=\"jalankan semua aturan\")\n    s = sub.add_parser(\"laporan\", help=\"tulis draf laporan insiden\")\n    s.add_argument(\"--keluar\", type=Path, default=Path(\"laporan/insiden.md\"))\n    s.add_argument(\"--timpa\", action=\"store_true\", help=\"timpa berkas yang sudah ada\")\n    s = sub.add_parser(\"serve\", help=\"dashboard di http://127.0.0.1:PORT\")\n    s.add_argument(\"--port\", type=int, default=8000)\n    s = sub.add_parser(\"ekspor\", help=\"tulis dashboard sebagai HTML statis\")\n    s.add_argument(\"--folder\", type=Path, default=Path(\"situs\"))\n    a = p.parse_args(argv)\n\n    if a.perintah == \"buat-log\":\n        for berkas in sintetis.tulis(a.folder):\n            print(f\"dibuat: {berkas}\")\n        return 0\n\n    if a.perintah == \"impor\":\n        if not (a.ssh or a.web):\n            p.error(\"beri minimal satu berkas lewat --ssh atau --web\")\n        hilang = [b for b in (*a.ssh, *a.web) if not b.is_file()]\n        if hilang:\n            print(f\"berkas tidak ditemukan: {hilang[0]}\", file=sys.stderr)\n            return 1\n    elif not a.db.is_file():\n        print(f\"database {a.db} belum ada; jalankan impor dulu\", file=sys.stderr)\n        return 1\n\n    db = simpan.buka(a.db)\n    try:\n        if a.perintah == \"impor\":\n            for sumber, daftar in ((\"ssh\", a.ssh), (\"web\", a.web)):\n                for berkas in daftar:\n                    masuk, lewat = simpan.impor(db, sumber, berkas)\n                    print(f\"{berkas}: {masuk} event, {lewat} baris dilewati\")\n        elif a.perintah == \"deteksi\":\n            alerts = aturan.deteksi(db)\n            for al in alerts:\n                print(f\"[{al.severity:6}] {al.teknik:9} {al.ip:15} {al.ringkas!a}\")\n            print(f\"{len(alerts)} alert\")\n        elif a.perintah == \"laporan\":\n            if a.keluar.exists() and not a.timpa:\n                print(f\"{a.keluar} sudah ada (mungkin berisi analisismu); pakai --timpa\", file=sys.stderr)\n                return 1\n            a.keluar.parent.mkdir(parents=True, exist_ok=True)\n            a.keluar.write_text(laporan.buat_laporan(db), encoding=\"utf-8\")\n            print(f\"ditulis: {a.keluar}\")\n        elif a.perintah == \"ekspor\":\n            print(f\"{web.ekspor(db, a.folder)} halaman ditulis ke {a.folder}/\")\n        else:\n            with web.server(a.db, a.port) as srv:\n                print(f\"dashboard: http://127.0.0.1:{srv.server_address[1]}  (Ctrl+C untuk berhenti)\", flush=True)\n                try:\n                    srv.serve_forever()\n                except KeyboardInterrupt:\n                    print()\n    finally:\n        db.close()\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n"
+        },
+        {
+          "id": "siem-m-csp",
+          "kind": "tautan",
+          "name": "MDN: Content-Security-Policy",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-web-alur",
+          "text": "Alur buat-log, impor, deteksi, dan serve berjalan tanpa error."
+        },
+        {
+          "id": "siem-web-buka",
+          "text": "Dashboard menampilkan empat alert dan halaman buktinya bisa dibuka."
+        },
+        {
+          "id": "siem-web-aman",
+          "text": "Aku bisa menyebut dua pengaman di web.py dan risiko yang ditangkalnya."
+        },
+        {
+          "id": "siem-web-commit",
+          "text": "Kode dashboard dan CLI sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tes-aturan-dan-alur-penuh",
+      "title": "Uji aturan, parser, dan alur penuh",
+      "est_minutes": 60,
+      "body": "## Aturan deteksi adalah kode, jadi diuji\n\nAturan yang diam-diam rusak lebih berbahaya daripada tidak punya aturan, karena kamu merasa dijaga. Ada tiga berkas tes:\n\n- `test_parser.py`: format yang didukung, baris rusak, dan nama pengguna jebakan.\n- `test_aturan.py`: **tepat di bawah** dan **tepat di** ambang, serangan lambat, dua episode, spraying yang tidak terbaca sebagai brute force.\n- `test_alur.py`: dari log sintetis sampai server HTTP, termasuk impor ulang, XSS, laporan yang tidak boleh tertimpa, dan penolakan `Host` asing.\n\nTes `test_tepat_empat_alert_tanpa_false_positive` adalah kontrak utamamu: semua serangan tertangkap, `sari` dan perayap tidak dituduh.\n\n## Yang perlu kamu kerjakan\n\n1. Salin ketiga berkas tes dari Bahan ke folder `tests/`.\n2. Jalankan:\n\n```bash\npython3 -m unittest\n```\n\nHasilnya `Ran 23 tests` dan `OK`. Baris log server HTTP dan pesan penolakan timpa yang ikut tercetak itu normal.\n\n![Siklus tes: merah dulu karena perilaku belum ada, hijau setelah kode ditulis, lalu rapikan dengan tes sebagai jaring pengaman](sim:tdd-siklus)\n\n3. Tulis **satu aturan atau satu tes baru** dengan urutan itu. Ide: test bahwa 9 path berbeda belum memicu alert, atau aturan baru untuk login `root` yang berhasil dari luar.\n4. Commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-tes-parser",
+          "kind": "kode",
+          "name": "tests/test_parser.py",
+          "lang": "python",
+          "content": "import unittest\n\nfrom siem.parser import urai_ssh, urai_web\n\nAWAL = \"2026-11-30T10:00:00.000001+07:00 web-01 sshd-session[812]: \"\n\n\nclass ParserSsh(unittest.TestCase):\n    def test_gagal_user_tidak_ada(self):\n        e = urai_ssh(AWAL + \"Failed password for invalid user admin from 203.0.113.5 port 5000 ssh2\\n\")\n        self.assertEqual((e.ip, e.user, e.hasil), (\"203.0.113.5\", \"admin\", \"gagal\"))\n        self.assertEqual(e.waktu, 1796007600)\n\n    def test_sukses_dengan_kunci_dan_nama_proses_lama(self):\n        baris = AWAL.replace(\"sshd-session\", \"sshd\") + (\n            \"Accepted publickey for deploy from 192.0.2.10 port 5000 ssh2: ED25519 SHA256:abc+/x\")\n        self.assertEqual(urai_ssh(baris).hasil, \"sukses\")\n\n    def test_nama_user_berisi_ip_palsu(self):\n        jebakan = \"x from 192.0.2.1 port 22 ssh2\"\n        e = urai_ssh(AWAL + f\"Failed password for invalid user {jebakan} from 203.0.113.5 port 5000 ssh2\")\n        self.assertEqual(e.ip, \"203.0.113.5\")\n        self.assertEqual(e.user, jebakan)\n\n    def test_baris_lain_dan_rusak(self):\n        for baris in (\n            AWAL + \"Connection closed by 203.0.113.5 port 5000\",\n            AWAL + \"Failed password for root from bukan-ip port 5000 ssh2\",\n            AWAL.replace(\"+07:00\", \"\") + \"Failed password for root from 203.0.113.5 port 5000 ssh2\",\n            AWAL.replace(\"11-30\", \"13-45\") + \"Failed password for root from 203.0.113.5 port 5000 ssh2\",\n            \"\",\n        ):\n            self.assertIsNone(urai_ssh(baris), baris)\n\n\nclass ParserWeb(unittest.TestCase):\n    def test_combined(self):\n        e = urai_web('203.0.113.9 - - [30/Nov/2026:10:00:00 +0700] \"GET /cari?q=1 HTTP/1.1\" 404 153 \"-\" \"x\"')\n        self.assertEqual((e.ip, e.path, e.status, e.waktu), (\"203.0.113.9\", \"/cari\", 404, 1796007600))\n\n    def test_request_rusak(self):\n        self.assertIsNone(urai_web('203.0.113.9 - - [30/Nov/2026:10:00:00 +0700] \"\\\\x16\\\\x03\" 400 150 \"-\" \"-\"'))\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+        },
+        {
+          "id": "siem-m-tes-aturan",
+          "kind": "kode",
+          "name": "tests/test_aturan.py",
+          "lang": "python",
+          "content": "import unittest\n\nfrom siem import aturan, simpan\nfrom siem.parser import Event\n\n\ndef isi(db, events):\n    with db:\n        db.executemany(\n            \"INSERT INTO event (berkas, baris, sumber, waktu, ip, user, hasil, path, status, mentah)\"\n            \" VALUES ('tes', ?, ?, ?, ?, ?, ?, ?, ?, '')\",\n            [(n, *e) for n, e in enumerate(events)],\n        )\n\n\ndef gagal(t, user=\"budi\", ip=\"203.0.113.1\"):\n    return Event(\"ssh\", t, ip, user, \"gagal\", \"\", 0)\n\n\ndef minta(t, path, status=404, ip=\"203.0.113.2\"):\n    return Event(\"web\", t, ip, \"\", \"\", path, status)\n\n\nclass Aturan(unittest.TestCase):\n    def setUp(self):\n        self.db = simpan.buka(\":memory:\")\n        self.addCleanup(self.db.close)\n\n    def nama(self):\n        return sorted(a.aturan for a in aturan.deteksi(self.db))\n\n    def test_di_bawah_ambang(self):\n        isi(self.db, [gagal(i) for i in range(9)])\n        self.assertEqual(aturan.brute_force(self.db), [])\n\n    def test_tepat_di_ambang(self):\n        isi(self.db, [gagal(i) for i in range(10)])\n        self.assertEqual(len(aturan.brute_force(self.db)), 1)\n\n    def test_terlalu_lambat_lolos(self):\n        isi(self.db, [gagal(i * 60) for i in range(30)])  # 1 per menit: maksimal 6 per jendela\n        self.assertEqual(self.nama(), [])\n\n    def test_dua_episode_dua_alert(self):\n        isi(self.db, [gagal(i) for i in range(10)] + [gagal(5000 + i) for i in range(10)])\n        self.assertEqual(len(aturan.brute_force(self.db)), 2)\n\n    def test_spraying_bukan_brute_force(self):\n        isi(self.db, [gagal(i * 30, f\"akun{i}\") for i in range(8)])\n        self.assertEqual(self.nama(), [\"password_spraying\"])\n\n    def test_sukses_setelah_gagal(self):\n        isi(self.db, [gagal(i) for i in range(5)] + [Event(\"ssh\", 60, \"203.0.113.1\", \"budi\", \"sukses\", \"\", 0)])\n        self.assertEqual(self.nama(), [\"sukses_setelah_gagal\"])\n\n    def test_pindai_path(self):\n        isi(self.db, [minta(i, f\"/p{i}\") for i in range(15)])\n        self.assertEqual([a.severity for a in aturan.deteksi(self.db)], [\"sedang\"])\n\n    def test_pindai_path_dengan_berkas_terbuka(self):\n        isi(self.db, [minta(i, f\"/p{i}\") for i in range(15)] + [minta(20, \"/.env\", 200)])\n        [a] = aturan.deteksi(self.db)\n        self.assertEqual(a.severity, \"tinggi\")\n        self.assertIn(\"/.env\", a.ringkas)\n\n    def test_satu_path_berulang_bukan_pemindaian(self):\n        isi(self.db, [minta(i, \"/favicon.ico\") for i in range(100)])\n        self.assertEqual(self.nama(), [])\n\n    def test_semua_teknik_terdaftar(self):\n        isi(self.db, [gagal(i) for i in range(10)])\n        for a in aturan.deteksi(self.db):\n            self.assertIn(a.teknik, aturan.MITRE)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+        },
+        {
+          "id": "siem-m-tes-alur",
+          "kind": "kode",
+          "name": "tests/test_alur.py",
+          "lang": "python",
+          "content": "\"\"\"Uji ujung ke ujung: log sintetis -> database -> alert -> laporan -> dashboard.\"\"\"\n\nimport tempfile\nimport threading\nimport unittest\nfrom pathlib import Path\nfrom urllib.error import HTTPError\nfrom urllib.request import Request, urlopen\n\nfrom siem import aturan, laporan, simpan, sintetis, web\nfrom siem.__main__ import main\n\n\nclass Alur(unittest.TestCase):\n    def setUp(self):\n        tmp = tempfile.TemporaryDirectory()\n        self.addCleanup(tmp.cleanup)\n        self.dir = Path(tmp.name)\n        self.ssh, self.web = sintetis.tulis(self.dir)\n        self.path_db = self.dir / \"siem.db\"\n        self.db = simpan.buka(self.path_db)\n        self.addCleanup(self.db.close)\n        self.assertEqual(simpan.impor(self.db, \"ssh\", self.ssh)[1], 0)\n        self.assertEqual(simpan.impor(self.db, \"web\", self.web)[1], 0)\n\n    def test_tepat_empat_alert_tanpa_false_positive(self):\n        hasil = {(a.aturan, a.ip, a.severity) for a in aturan.deteksi(self.db)}\n        self.assertEqual(hasil, {\n            (\"sukses_setelah_gagal\", \"203.0.113.45\", \"kritis\"),\n            (\"brute_force\", \"203.0.113.45\", \"tinggi\"),\n            (\"password_spraying\", \"198.51.100.23\", \"tinggi\"),\n            (\"pindai_path\", \"203.0.113.99\", \"tinggi\"),\n        })\n\n    def test_impor_ulang_tidak_dobel(self):\n        hitung = lambda: self.db.execute(\"SELECT COUNT(*) FROM event\").fetchone()[0]\n        sebelum = hitung()\n        simpan.impor(self.db, \"ssh\", self.ssh)\n        self.assertEqual(hitung(), sebelum)\n\n    def test_byte_rusak_tidak_menghentikan_impor(self):\n        rusak = self.dir / \"rusak.log\"\n        rusak.write_bytes(b\"\\xff\\xfe sampah\\n\" + self.ssh.read_bytes())\n        masuk, lewat = simpan.impor(self.db, \"ssh\", rusak)\n        self.assertGreater(masuk, 0)\n        self.assertEqual(lewat, 1)\n\n    def test_isi_log_tidak_menjadi_html(self):\n        jahat = self.dir / \"jahat.log\"\n        baris = \"2026-11-30T20:00:{:02d}+07:00 web-01 sshd[1]: Failed password for invalid user <script>x</script> from 203.0.113.7 port 1 ssh2\\n\"\n        jahat.write_text(\"\".join(baris.format(i) for i in range(10)))\n        simpan.impor(self.db, \"ssh\", jahat)\n        aturan.deteksi(self.db)\n        semua = \"\".join(web.bangun(self.db).values())\n        self.assertNotIn(\"<script>\", semua)\n        self.assertIn(\"&lt;script&gt;\", semua)\n\n    def test_laporan_tidak_menimpa_analisis(self):\n        keluar = self.dir / \"insiden.md\"\n        perintah = [\"--db\", str(self.path_db), \"laporan\", \"--keluar\", str(keluar)]\n        aturan.deteksi(self.db)\n        self.assertEqual(main(perintah), 0)\n        self.assertIn(\"T1110.003\", keluar.read_text(encoding=\"utf-8\"))\n        keluar.write_text(\"analisisku\")\n        self.assertEqual(main(perintah), 1)\n        self.assertEqual(keluar.read_text(), \"analisisku\")\n\n    def test_ekspor(self):\n        aturan.deteksi(self.db)\n        self.assertEqual(web.ekspor(self.db, self.dir / \"situs\"), 6)\n        self.assertTrue((self.dir / \"situs\" / \"index.html\").is_file())\n\n    def test_server(self):\n        aturan.deteksi(self.db)\n        srv = web.server(self.path_db, 0)  # port 0: dipilih sistem\n        threading.Thread(target=srv.serve_forever, daemon=True).start()\n        self.addCleanup(srv.server_close)\n        self.addCleanup(srv.shutdown)\n        url = f\"http://127.0.0.1:{srv.server_address[1]}\"\n        with urlopen(url + \"/\") as r:\n            self.assertIn(\"default-src 'none'\", r.headers[\"Content-Security-Policy\"])\n            self.assertIn(\"203.0.113.45\", r.read().decode())\n        for permintaan, kode in ((url + \"/../siem.db\", 404),\n                                 (Request(url + \"/\", headers={\"Host\": \"jahat.example\"}), 403)):\n            with self.assertRaises(HTTPError) as galat:\n                urlopen(permintaan)\n            self.assertEqual(galat.exception.code, kode)\n            galat.exception.close()\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+        },
+        {
+          "id": "siem-m-unittest",
+          "kind": "tautan",
+          "name": "Python: modul unittest",
+          "url": "https://docs.python.org/3/library/unittest.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-tes-hijau",
+          "text": "python3 -m unittest menampilkan OK."
+        },
+        {
+          "id": "siem-tes-baru",
+          "text": "Aku menambah satu tes sendiri, melihatnya gagal lalu lulus."
+        },
+        {
+          "id": "siem-tes-batas",
+          "text": "Aku paham kenapa tes memeriksa nilai tepat di bawah dan tepat di ambang."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "triase-dan-laporan-insiden",
+      "title": "Triase alert dan tulis laporan insiden",
+      "est_minutes": 45,
+      "body": "## Sekarang kamu analisnya\n\nMesin hanya menunjukkan pola. Keputusan **true positive** atau **false positive**, dampak, dan tindakan adalah pekerjaanmu.\n\n## Yang perlu kamu kerjakan\n\n1. Buat draf laporan:\n\n```bash\npython3 -m siem laporan\n```\n\nBerkas `laporan/insiden.md` muncul. Menjalankan perintah itu lagi akan ditolak kecuali dengan `--timpa`.\n\n2. Investigasi pembobolan `budi`. Apa saja yang dilakukan IP itu, dan apakah ia muncul juga di log web?\n\n```bash\npython3 -m sqlite3 data/siem.db \"SELECT sumber, hasil, user, COUNT(*), datetime(MIN(waktu), 'unixepoch', '+7 hours'), datetime(MAX(waktu), 'unixepoch', '+7 hours') FROM event WHERE ip = '203.0.113.45' GROUP BY sumber, hasil, user\"\n```\n\n3. Periksa pemindaian web: permintaan mana yang **berhasil**?\n\n```bash\npython3 -m sqlite3 data/siem.db \"SELECT path, status FROM event WHERE ip = '203.0.113.99' AND status < 400\"\n```\n\n4. Periksa tuduhan yang **tidak** dibuat: lihat baris `192.0.2.25` dan jelaskan kenapa ia wajar.\n5. Isi **Ringkasan eksekutif** dan **Analisis analis** di laporan. Bedakan fakta (ada di log), dugaan, dan yang belum diketahui. Log ini, misalnya, tidak menunjukkan apa yang dilakukan setelah login `budi`, juga tidak isi `/.env` yang terambil.\n6. Urutkan tindakan dengan siklus respons insiden: containment (kunci akun `budi`, tutup `/.env`), eradikasi, pemulihan, lalu pelajaran. Simpan bukti asli sebelum mengubah apa pun, dan catat hash-nya (`sha256sum data/auth.log data/access.log`).\n\n## Opsional: log server milikmu\n\nPada server Linux **milikmu sendiri** dengan systemd, ambil log SSH dalam format yang dipahami parser:\n\n```bash\nsudo journalctl -t sshd -t sshd-session -o short-iso --since today > data/server.log\npython3 -m siem --db data/asli.db impor --ssh data/server.log\npython3 -m siem --db data/asli.db deteksi\n```\n\nDatabase terpisah supaya tidak bercampur dengan data latihan. Hasil dan laporannya jangan di-commit.\n",
+      "materials": [
+        {
+          "id": "siem-m-contoh-analisis",
+          "kind": "kode",
+          "name": "contoh-analisis.md",
+          "lang": "markdown",
+          "content": "## Ringkasan eksekutif\n\nPada 30 November 2026 pukul 10.12-10.15 WIB, akun budi di web-01 ditebak 40 kali dari 203.0.113.45 lalu berhasil dimasuki. Pukul 15.02-15.03 WIB, 203.0.113.99 memindai situs dan mendapat balasan 200 untuk /.env. Dampak setelah login belum diketahui. Tindakan segera: ___\n\n## Analisis analis\n\n| Alert | Putusan | Bukti | Yang belum diketahui |\n| --- | --- | --- | --- |\n| T1078 budi | True positive | 40 Failed lalu 1 Accepted dari IP sama | Perintah setelah login |\n| T1110.001 budi | ___ | ___ | ___ |\n| T1110.003 spraying | ___ | ___ | ___ |\n| T1595.003 /.env | ___ | ___ | Isi berkas yang terambil |\n"
+        },
+        {
+          "id": "siem-m-nist",
+          "kind": "tautan",
+          "name": "NIST SP 800-61r3: rekomendasi respons insiden",
+          "url": "https://csrc.nist.gov/pubs/sp/800/61/r3/final"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-inv-draf",
+          "text": "laporan/insiden.md terbuat dan Ringkasan eksekutif sudah kuisi."
+        },
+        {
+          "id": "siem-inv-putusan",
+          "text": "Setiap alert punya putusan beserta buktinya."
+        },
+        {
+          "id": "siem-inv-fakta",
+          "text": "Laporanku memisahkan fakta, dugaan, dan yang belum diketahui."
+        },
+        {
+          "id": "siem-inv-aksi",
+          "text": "Aku menulis tindakan containment dan pemulihan."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "terbitkan-dashboard-github-pages",
+      "title": "Terbitkan dashboard dengan GitHub Pages",
+      "est_minutes": 45,
+      "body": "## Yang online hanya hasil statis\n\nServer Python-mu tetap di laptop. Yang diterbitkan adalah folder HTML hasil `ekspor`, dibuat ulang oleh GitHub Actions **dari log sintetis**. Runner tidak pernah menerima log asli, karena `data/` tidak ada di repositori.\n\n![Job berjalan berurutan: ambil kode, siapkan Python, tes, bangun situs, lalu terbitkan; bila tes gagal, penerbitan tidak terjadi](sim:pipeline-actions)\n\nIsi `pages.yml`:\n\n- Setiap push dan pull request menjalankan tes. Penerbitan hanya dari branch `main`.\n- Action pihak ketiga di-**pin ke SHA commit**, dengan versi di komentar. Tag bisa dipindahkan, SHA tidak.\n- Izin dibuat minimal: hanya job `terbitkan` yang mendapat `pages: write` dan `id-token: write`.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `.github/workflows/pages.yml` dari Bahan.\n2. Coba ekspor secara lokal dan buka `situs/index.html` di browser:\n\n```bash\npython3 -m siem ekspor\n```\n\n3. Di GitHub, buat repositori **publik** kosong `mini-siem` (GitHub Pages pada akun gratis memerlukan repositori publik).\n4. Di repositori itu buka **Settings > Pages**, lalu pada **Build and deployment > Source** pilih **GitHub Actions**. Lakukan sebelum push.\n5. Periksa isi commit, baru push:\n\n```bash\ngit add -A\ngit status\ngit commit -m \"Mini SIEM: deteksi, dashboard, dan penerbitan\"\ngit remote add origin https://github.com/USERNAME/mini-siem.git\ngit push -u origin main\n```\n\nDi daftar `git status` tidak boleh ada `data/`, `*.log`, atau `*.db`. Kalau `laporan/insiden.md` berasal dari log asli, jangan ikutkan.\n\n6. Buka tab **Actions**, tunggu kedua job hijau. Alamat situs tampil di job `terbitkan`, bentuknya `https://USERNAME.github.io/mini-siem/`.\n\n## Kalau gagal\n\n- `deploy-pages` galat \"Not Found\": sumber Pages belum diset ke GitHub Actions. Set, lalu **Re-run all jobs**.\n- Tes gagal di CI tetapi lulus lokal: periksa apakah semua berkas ikut di-commit, termasuk `siem/__init__.py` dan `tests/__init__.py`.\n",
+      "materials": [
+        {
+          "id": "siem-m-workflow",
+          "kind": "kode",
+          "name": ".github/workflows/pages.yml",
+          "lang": "yaml",
+          "content": "name: Tes dan terbitkan dashboard\n\non:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  bangun:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0\n        with:\n          python-version: \"3.14\"\n      - name: Tes\n        run: python -m unittest -v\n      - name: Bangun situs HANYA dari log sintetis\n        run: |\n          python -m siem buat-log\n          python -m siem impor --ssh data/auth.log --web data/access.log\n          python -m siem deteksi\n          python -m siem ekspor --folder situs\n      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0\n        if: github.ref == 'refs/heads/main'\n        with:\n          path: situs\n\n  terbitkan:\n    if: github.ref == 'refs/heads/main'\n    needs: bangun\n    runs-on: ubuntu-latest\n    permissions:\n      pages: write\n      id-token: write\n    concurrency:\n      group: pages\n      cancel-in-progress: false\n    environment:\n      name: github-pages\n      url: ${{ steps.deploy.outputs.page_url }}\n    steps:\n      - id: deploy\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n"
+        },
+        {
+          "id": "siem-m-pages",
+          "kind": "tautan",
+          "name": "GitHub Pages dengan workflow sendiri",
+          "url": "https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages"
+        },
+        {
+          "id": "siem-m-pin",
+          "kind": "tautan",
+          "name": "GitHub: pakai action secara aman",
+          "url": "https://docs.github.com/en/actions/reference/security/secure-use"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-dep-ekspor",
+          "text": "python3 -m siem ekspor menghasilkan situs yang terbuka di browser."
+        },
+        {
+          "id": "siem-dep-bersih",
+          "text": "Tidak ada log atau database yang ikut ter-commit."
+        },
+        {
+          "id": "siem-dep-hijau",
+          "text": "Workflow hijau di tab Actions."
+        },
+        {
+          "id": "siem-dep-buka",
+          "text": "Dashboard terbuka di alamat github.io lewat HP."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-dan-kirim-tautan-siem",
+      "title": "Tulis README dan kirim tautanmu",
+      "est_minutes": 35,
+      "body": "## Tunjukkan cara berpikirmu\n\nUntuk posisi analis SOC, yang dinilai bukan hanya apakah dashboard-nya jalan, tetapi apakah kamu tahu **kenapa** ambangnya segitu, apa yang bisa lolos, dan bagaimana kamu melaporkan temuan.\n\n## Yang perlu kamu kerjakan\n\n1. Salin template README dari Bahan ke `README.md`, ganti `USERNAME`, dan isi semua `___`.\n2. Pada **Keputusan desain**, tulis dua keputusan nyata beserta alasannya. Pilihan bagus: tanpa dependensi, satu serangan satu alert, atau impor yang mengganti isi berkas.\n3. Simpan tangkapan layar dashboard di folder `gambar/` dan tampilkan di README.\n4. Sertakan `laporan/insiden.md` yang sudah kamu isi, **hanya** bila berasal dari data sintetis, dan tautkan dari README.\n5. Commit dan push. Isi bagian **About** repositori dengan satu kalimat dan alamat demo.\n6. Kirim alamat demo atau repositorimu di halaman ringkasan proyek ini supaya tampil di profil publikmu di Ruang Materi.\n\n## Langkah berikutnya\n\n- Tulis ulang satu aturanmu dalam format **Sigma** dan bandingkan.\n- Tambah daftar izin (allowlist) untuk pemindai milik tim, lengkap dengan alasannya.\n- Pelajari Wazuh dan lihat bagaimana decoder dan rule-nya mengerjakan hal yang sama.\n\n## Selamat\n\nKamu sudah membangun jalur deteksi dari baris mentah sampai laporan insiden, lengkap dengan tes yang menjaganya.\n",
+      "materials": [
+        {
+          "id": "siem-m-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Mini SIEM\n\nSIEM kecil untuk belajar: membaca log SSH dan web server, menyimpannya ke SQLite, mendeteksi serangan, memetakannya ke MITRE ATT&CK, lalu menampilkan dashboard dan draf laporan insiden. Python 3.12+ tanpa dependensi.\n\n**Demo (data sintetis):** https://USERNAME.github.io/mini-siem/\n\n## Menjalankan\n\n```bash\npython3 -m siem buat-log\npython3 -m siem impor --ssh data/auth.log --web data/access.log\npython3 -m siem deteksi\npython3 -m siem serve        # http://127.0.0.1:8000\npython3 -m unittest\n```\n\n## Aturan deteksi\n\n| Aturan | Ambang | ATT&CK |\n| --- | --- | --- |\n| Brute force SSH | 10 gagal, 1 IP + 1 akun, 5 menit | T1110.001 |\n| Password spraying | 8 akun, 1 IP, 10 menit | T1110.003 |\n| Berhasil setelah gagal | 5+ gagal, 10 menit | T1078 |\n| Pemindaian path | 15 path 404/403, 5 menit | T1595.003 |\n\nAmbang diubah di `siem/aturan.py` (`AMBANG`).\n\n## Keputusan desain\n\n- ___\n- ___\n\n## Batasan\n\n- Impor berkas, bukan streaming. Serangan lambat atau tersebar di banyak IP bisa lolos.\n- Dashboard hanya untuk localhost, tanpa login.\n- Semua data di repositori ini palsu, memakai IP dokumentasi RFC 5737.\n\n## Yang kupelajari\n\n- ___\n- ___\n- ___\n"
+        },
+        {
+          "id": "siem-m-wazuh",
+          "kind": "tautan",
+          "name": "Dokumentasi Wazuh",
+          "url": "https://documentation.wazuh.com/current/index.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "siem-dok-readme",
+          "text": "README berisi cara menjalankan, tabel aturan, keputusan desain, dan batasan."
+        },
+        {
+          "id": "siem-dok-gambar",
+          "text": "README menampilkan tangkapan layar dashboard."
+        },
+        {
+          "id": "siem-dok-kirim",
+          "text": "Aku sudah mengirim tautan demo atau repositori di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}

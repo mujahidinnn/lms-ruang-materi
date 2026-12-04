@@ -1,0 +1,720 @@
+{
+  "slug": "audit-keamanan-aplikasi-web",
+  "title": "Audit Keamanan Aplikasi Web",
+  "summary": "Audit aplikasi latihan buatanmu sendiri di localhost: tulis cakupan dan izin, buktikan IDOR, SQL injection, XSS, dan celah kontrol akses dengan tes, perbaiki, jaga dengan tes regresi di CI, lalu susun laporan temuan dengan skor CVSS 4.0. Semua data palsu, tanpa menyentuh sistem orang lain.",
+  "level": "lanjut",
+  "est_hours": 13,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "tulis-cakupan-dan-izin",
+      "title": "Tulis cakupan dan izin sebelum menyentuh apa pun",
+      "est_minutes": 30,
+      "body": "## Auditor bekerja dengan izin\n\nDi proyek ini kamu berperan sebagai auditor keamanan. Targetnya **aplikasi kecil buatanmu sendiri** bernama *Pinjam Alat*: aplikasi peminjaman alat lab yang sengaja dibuat rentan, berisi data palsu, dan hanya mendengarkan di `127.0.0.1`. Kamu akan membuktikan celahnya, memperbaikinya, menjaganya dengan tes, lalu menulis laporan.\n\nSatu hal membedakan audit dengan serangan: **izin tertulis dan cakupan yang jelas**. Mengakses sistem elektronik milik orang lain tanpa hak adalah tindak pidana (Pasal 332 KUHP, UU 1/2023 sebagaimana diubah UU 1/2026, yang menggantikan Pasal 30 UU ITE). Niat belajar bukan izin.\n\n![Alur kerja proyek: enam tahap dari cakupan sampai laporan, semuanya di dalam pagar localhost](/studio/audit-keamanan-aplikasi-web/alur-audit.svg)\n\n## Yang perlu kamu kerjakan\n\n1. Buat folder catatan sementara, atau tulis di editormu. Berkas ini nanti masuk ke repositori.\n2. Salin `SCOPE.md` dari bagian Bahan. Baca setiap baris, jangan hanya menyalin.\n3. Isi waktu, nama, dan tanda tangan. Menandatangani izin untuk diri sendiri terasa lucu, tapi melatih kebiasaan yang wajib di pekerjaan nyata.\n4. Lengkapi kalimat: **\"Audit ini menjawab pertanyaan ___ untuk ___.\"** Contoh: \"apakah siswa bisa melihat atau mengubah hal yang bukan haknya, untuk petugas lab\".\n\n## Aturan yang berlaku sampai proyek selesai\n\n- Semua request hanya ke `127.0.0.1`. Kode tesmu nanti akan menolak alamat lain.\n- Teknik yang kamu pelajari di sini **tidak** dicoba ke situs sekolah, aplikasi teman, atau layanan apa pun, walaupun \"cuma satu tanda kutip\".\n- Kalau kelak diminta menguji sistem orang lain, minta surat izin dari pemilik yang berwenang, dengan cakupan, waktu, dan kontak darurat.\n",
+      "materials": [
+        {
+          "id": "aud-scope",
+          "kind": "kode",
+          "name": "SCOPE.md",
+          "lang": "markdown",
+          "content": "# Scope dan izin audit\n\n## Target (satu-satunya)\n- Aplikasi latihan \"Pinjam Alat\" buatanku sendiri: http://127.0.0.1:3000\n- Server sementara yang dinyalakan tes otomatisku di 127.0.0.1 (port acak)\n- Kode sumber di folder proyek ini\n\n## Di luar cakupan\n- Semua alamat selain 127.0.0.1: jaringan rumah, sekolah, kantor, kafe, situs apa pun\n- Layanan pihak ketiga (GitHub, npm, hosting) walaupun akunnya milikku\n- Komputer atau akun orang lain\n\n## Boleh dilakukan\n- Membaca kode, mengirim request lewat browser, curl, dan tes Node buatanku\n- Membuktikan kerentanan sampai batas minimum yang diperlukan\n\n## Tidak dilakukan\n- Memasang aplikasi rentan di server publik atau membukanya ke jaringan (0.0.0.0, tunnel, port forwarding)\n- Memakai data pribadi sungguhan atau sandi yang kupakai di tempat lain\n- Pemindai otomatis atau alat serangan terhadap target apa pun\n- Uji beban atau perusakan layanan\n\n## Data\nSemua akun, nomor telepon, dan catatan di lab adalah palsu dan hanya hidup di memori.\n\n## Jika menemukan hal di luar cakupan\nBerhenti, jangan diuji, catat seperlunya, lalu beri tahu pemiliknya lewat jalur resmi.\n\n## Waktu\nMulai: ___    Selesai: ___\n\n## Izin\nPemilik aplikasi dan komputer: ___ (aku sendiri)\nAuditor: ___\nPembimbing atau saksi (opsional): ___\nTanda tangan dan tanggal: ___\n"
+        },
+        {
+          "id": "aud-kelas-etika",
+          "kind": "tautan",
+          "name": "Kelas Ethical Hacking & Penetration Testing",
+          "url": "/belajar/ethical-hacking-dan-penetration-testing"
+        },
+        {
+          "id": "aud-kelas-grc",
+          "kind": "tautan",
+          "name": "Kelas GRC & Kepatuhan Keamanan Informasi",
+          "url": "/belajar/grc-dan-kepatuhan-keamanan-informasi"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-brf-scope",
+          "text": "SCOPE.md sudah terisi: target, di luar cakupan, larangan, waktu, dan izin."
+        },
+        {
+          "id": "aud-brf-tujuan",
+          "text": "Aku sudah menulis pertanyaan yang ingin dijawab audit ini."
+        },
+        {
+          "id": "aud-brf-batas",
+          "text": "Aku bisa menjelaskan kenapa teknik di proyek ini tidak boleh dicoba ke sistem orang lain."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "petakan-aset-dan-dugaan",
+      "title": "Petakan aset, peran, dan dugaan celah",
+      "est_minutes": 40,
+      "body": "## Mulai dari yang dijaga\n\nAuditor yang baik tidak menembak sembarang masukan. Ia bertanya dulu: **apa yang berharga, siapa boleh apa, dan bagaimana aturan itu bisa dilanggar?**\n\n## Gambaran aplikasi yang akan kamu bangun\n\n- Tiga akun palsu: `ani` dan `budi` (siswa), `sari` (petugas).\n- Siswa mencari alat, meminjam dengan catatan, dan melihat detail pinjamannya.\n- Petugas melihat semua pinjaman.\n- Satu alat berstatus arsip dan tidak boleh muncul di pencarian.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `hipotesis.md` dari bagian Bahan.\n2. Baca tabel peran. Untuk tiap baris \"Tidak boleh\", pikirkan satu cara melanggarnya.\n3. Isi kolom **Cara membuktikan** untuk H-1 sampai H-6 dengan tebakanmu sekarang. Salah tidak apa-apa, nanti kamu bandingkan.\n4. Tambahkan minimal satu dugaanmu sendiri di H-7. Ide: apa yang terjadi kalau catatan sangat panjang? Bisakah situs lain mengirim form atas namamu?\n5. Urutkan dugaan dari yang menurutmu paling merugikan.\n\n## Tentang OWASP Top 10\n\nOWASP Top 10:2025 adalah daftar kategori risiko aplikasi web yang paling penting. Pakai sebagai **kosakata dan pengingat**, bukan sebagai daftar lengkap. Aplikasi bisa lolos dari semua contoh di daftar itu dan tetap punya celah logika.\n",
+      "materials": [
+        {
+          "id": "aud-hipotesis",
+          "kind": "kode",
+          "name": "hipotesis.md",
+          "lang": "markdown",
+          "content": "# Dugaan awal\n\n## Aset yang dijaga\n1. Catatan pinjaman, berisi nomor telepon (palsu)\n2. Daftar alat arsip yang tidak boleh terlihat\n3. Sesi petugas\n4. Isi server: kode dan jalur berkas\n\n## Peran\n| Peran | Boleh | Tidak boleh |\n| --- | --- | --- |\n| Tamu | melihat form masuk | apa pun yang lain |\n| Siswa | cari alat aktif, pinjam, lihat pinjamannya sendiri | pinjaman orang lain, halaman petugas |\n| Petugas | semua hak siswa, melihat semua pinjaman | (tidak ada fitur lain di versi ini) |\n\n## Dugaan: \"Bagaimana kalau ...\"\n| No | Dugaan | Kategori OWASP Top 10:2025 | Cara membuktikan |\n| --- | --- | --- | --- |\n| H-1 | siswa mengganti angka di alamat pinjaman? | A01 Broken Access Control | ___ |\n| H-2 | kata cari berisi tanda kutip? | A05 Injection | ___ |\n| H-3 | catatan berisi tag HTML? | A05 Injection | ___ |\n| H-4 | siswa mengetik alamat halaman petugas? | A01 Broken Access Control | ___ |\n| H-5 | server error, apa yang terlihat? header dan cookie bagaimana? | A02 Security Misconfiguration | ___ |\n| H-6 | sandi dicoba berkali-kali? | A07 Authentication Failures | ___ |\n| H-7 | (dugaanmu sendiri) ___ | ___ | ___ |\n"
+        },
+        {
+          "id": "aud-owasp",
+          "kind": "tautan",
+          "name": "OWASP Top 10:2025",
+          "url": "https://owasp.org/Top10/2025/"
+        },
+        {
+          "id": "aud-kelas-web",
+          "kind": "tautan",
+          "name": "Kelas Keamanan Aplikasi Web",
+          "url": "/belajar/keamanan-aplikasi-web"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-idea-aset",
+          "text": "Aku bisa menyebut empat aset yang dijaga aplikasi ini."
+        },
+        {
+          "id": "aud-idea-dugaan",
+          "text": "H-1 sampai H-6 sudah punya tebakan cara membuktikan."
+        },
+        {
+          "id": "aud-idea-sendiri",
+          "text": "Aku menambah minimal satu dugaan sendiri."
+        },
+        {
+          "id": "aud-idea-urut",
+          "text": "Dugaan sudah kuurutkan menurut kerugiannya."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-alat-audit",
+      "title": "Siapkan alat: Node.js, node:test, curl, dan CVSS 4.0",
+      "est_minutes": 30,
+      "body": "## Sengaja sedikit\n\n| Bagian | Pilihan | Alasan |\n| --- | --- | --- |\n| Runtime | Node.js 24 LTS atau 26 LTS | `fetch`, test runner, dan SQLite sudah bawaan |\n| Server | Express 5 | Kecil dan umum, mudah dibaca saat diaudit |\n| Database | `node:sqlite` di memori | Tidak perlu memasang server database, data palsu kembali segar tiap dinyalakan |\n| Bukti dan regresi | `node:test` | Bukti yang bisa diulang, bukan sekadar tangkapan layar |\n| Pemeriksaan manual | browser, DevTools, `curl` | Cukup untuk lab ini |\n| Skor | CVSS 4.0 lewat paket `ae-cvss-calculator` | Skor dihitung dari vektor, tidak dikira-kira |\n\nTidak ada pemindai otomatis. Tujuanmu memahami **kenapa** sebuah celah ada, dan pemindai tidak mengajarkan itu. Apalagi ia mudah salah sasaran.\n\n## Yang perlu kamu siapkan\n\n1. Pasang Node.js 24 atau lebih baru, lalu cek: `node -v`.\n2. Pastikan `git` dan `curl` ada. Di Windows, pakai **Git Bash** atau WSL agar perintah `bash` di proyek ini jalan.\n3. Siapkan akun GitHub.\n4. Buka kalkulator CVSS 4.0 resmi dari FIRST (di Bahan) dan coba ubah-ubah metriknya. Perhatikan metrik dasar: bagaimana diserang (`AV`, `AC`, `AT`), hak yang dibutuhkan (`PR`, `UI`), dan dampak pada sistem yang rentan (`VC`, `VI`, `VA`) serta sistem lain (`SC`, `SI`, `SA`).\n\n> CVSS mengukur **keparahan teknis**, bukan risiko bagi organisasimu. Risiko juga bergantung pada seberapa penting datanya dan siapa yang bisa menjangkau aplikasi.\n",
+      "materials": [
+        {
+          "id": "aud-node",
+          "kind": "tautan",
+          "name": "Unduh Node.js",
+          "url": "https://nodejs.org/en/download"
+        },
+        {
+          "id": "aud-sqlite",
+          "kind": "tautan",
+          "name": "Node.js: dokumentasi node:sqlite",
+          "url": "https://nodejs.org/api/sqlite.html"
+        },
+        {
+          "id": "aud-cvss-calc",
+          "kind": "tautan",
+          "name": "FIRST: kalkulator CVSS 4.0",
+          "url": "https://www.first.org/cvss/calculator/4.0"
+        },
+        {
+          "id": "aud-cvss-guide",
+          "kind": "tautan",
+          "name": "FIRST: panduan pengguna CVSS 4.0",
+          "url": "https://www.first.org/cvss/v4.0/user-guide"
+        },
+        {
+          "id": "aud-wstg",
+          "kind": "tautan",
+          "name": "OWASP Web Security Testing Guide",
+          "url": "https://owasp.org/www-project-web-security-testing-guide/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-tek-node",
+          "text": "node -v menunjukkan versi 24 atau lebih baru."
+        },
+        {
+          "id": "aud-tek-alat",
+          "text": "git, curl, dan terminal bash siap dipakai."
+        },
+        {
+          "id": "aud-tek-cvss",
+          "text": "Aku sudah mencoba kalkulator CVSS 4.0 dan paham arti PR dan UI."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-matriks-akses-dan-uji",
+      "title": "Rancang matriks akses dan rencana uji",
+      "est_minutes": 60,
+      "body": "## Tentukan \"aman\" sebelum menguji\n\nKalau hasil yang aman tidak ditulis dulu, kamu akan mudah menganggap perilaku apa pun wajar. **Matriks akses** adalah tabel rute melawan peran, berisi jawaban yang seharusnya.\n\n![Peta lab: browser dan tes hanya bicara ke server di 127.0.0.1, dan tiap rute diberi nomor dugaan temuan yang akan diperiksa](/studio/audit-keamanan-aplikasi-web/peta-lab.svg)\n\n## Kenapa lab dipagari dua lapis\n\n- `server.js` hanya mendengarkan di `127.0.0.1`, jadi perangkat lain di Wi-Fi yang sama tidak bisa menyambung.\n- Aplikasi menolak header `Host` selain `localhost` atau `127.0.0.1`. Tanpa ini, situs jahat yang kamu buka di browser bisa mencoba menjangkau lab lewat teknik *DNS rebinding*.\n- Tetap matikan server (Ctrl+C) kalau sedang tidak dipakai.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `rencana-uji.md` dari bagian Bahan.\n2. Cocokkan matriksnya dengan tabel peran di `hipotesis.md`. Kalau berbeda pendapat, tulis alasanmu.\n3. Perhatikan baris `GET /pinjaman/:id`: siswa lain mendapat **404**, bukan 403. Jawaban 403 memberi tahu bahwa nomor itu ada.\n4. Untuk H-7 buatanmu, tambahkan satu baris kasus uji dengan hasil aman dan hasil rentan.\n",
+      "materials": [
+        {
+          "id": "aud-rencana",
+          "kind": "kode",
+          "name": "rencana-uji.md",
+          "lang": "markdown",
+          "content": "# Rencana uji\n\n## Matriks akses (yang seharusnya)\n| Rute | Tamu | Siswa pemilik | Siswa lain | Petugas |\n| --- | --- | --- | --- | --- |\n| GET / | form masuk | berandanya | berandanya | berandanya |\n| GET /alat | 401 | 200 | 200 | 200 |\n| POST /pinjaman | 401 | 303 | 303 | 303 |\n| GET /pinjaman/:id | 401 | 200 | 404 | 200 |\n| GET /petugas/pinjaman | 401 | 403 | 403 | 200 |\n\n## Kasus uji\n| ID | Langkah | Hasil yang aman | Hasil yang berarti rentan |\n| --- | --- | --- | --- |\n| F-01 | budi membuka /pinjaman/1 | 404 | 200 berisi catatan ani |\n| F-02 | cari x%' OR 1=1 -- | alat arsip tidak muncul | alat arsip muncul |\n| F-03 | catatan berisi tag HTML, dibuka petugas | tampil sebagai teks | menjadi elemen HTML |\n| F-04 | budi membuka /petugas/pinjaman | 403 | 200 |\n| F-05 | cari satu tanda kutip, periksa header dan cookie | pesan umum, header lengkap, HttpOnly | stack trace, header kurang |\n| F-06 | baca kode login | ada batas percobaan | tidak ada batas |\n\n## Aturan bukti\n- Setiap bukti bisa diulang dari server yang baru dinyalakan.\n- Cukup buktikan celahnya ada. Jangan menggali lebih jauh dari yang dibutuhkan laporan.\n- Simpan hasilnya di laporan/bukti/.\n"
+        },
+        {
+          "id": "aud-cs-authz",
+          "kind": "tautan",
+          "name": "OWASP: Authorization Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-ran-matriks",
+          "text": "Matriks akses memuat tiap rute untuk tiap peran."
+        },
+        {
+          "id": "aud-ran-kasus",
+          "text": "Setiap kasus uji punya hasil aman dan hasil rentan yang bisa diperiksa."
+        },
+        {
+          "id": "aud-ran-pagar",
+          "text": "Aku bisa menjelaskan dua pagar lab dan apa yang dicegahnya."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "bangun-lab-rentan",
+      "title": "Bangun aplikasi latihan yang sengaja rentan",
+      "est_minutes": 90,
+      "body": "## Ini aplikasi yang akan kamu audit\n\nKodenya sengaja mengandung celah. Baris yang paling jelas diberi komentar `SENGAJA RENTAN`, tapi **tidak semua celah diberi tanda**. Itu bagianmu.\n\n> Aplikasi ini tidak boleh dipasang di server, dibagikan lewat tunnel, atau diubah agar mendengarkan di `0.0.0.0`.\n\n## Langkah-langkah\n\n1. Jalankan perintah di `setup.sh`. Buat `package.json` dan `.gitignore` dari bagian Bahan **sebelum** `npm install`. Pindahkan `SCOPE.md`, `hipotesis.md`, dan `rencana-uji.md` ke folder ini.\n2. Buat berkas `src/db.js`, `src/sesi.js`, `src/views.js`, `src/routes/alat.js`, `src/routes/pinjaman.js`, `src/app.js`, dan `src/server.js`.\n3. Buat `lab/bantu.js` (menyalakan server sementara untuk tes) dan `test/lab.test.js`.\n4. Jalankan tesnya:\n\n```bash\nnpm test\n```\n\nTiga tes harus lulus, termasuk bahwa pagar menolak alamat luar.\n\n5. Nyalakan lab dengan `npm start`, buka http://127.0.0.1:3000, masuk sebagai `ani` dengan sandi `latihan-ani`. Coba cari alat, pinjam satu, lalu keluar dan masuk sebagai `sari`.\n6. Matikan server, lalu commit:\n\n```bash\ngit add .\ngit commit -m \"Lab latihan: aplikasi pinjam alat (sengaja rentan)\"\n```\n\n## Baca sebelum lanjut\n\n- `buatApp(db)` dipisah dari `server.js`, sehingga tiap tes bisa memakai server dan database segar sendiri.\n- Sandi sudah di-hash dengan `scrypt` bawaan Node. Audit yang jujur juga mencatat hal yang sudah benar.\n- Sesi disimpan di memori: server dimatikan, semua orang keluar.\n",
+      "materials": [
+        {
+          "id": "aud-setup",
+          "kind": "kode",
+          "name": "setup.sh",
+          "lang": "bash",
+          "content": "mkdir audit-pinjam-alat\ncd audit-pinjam-alat\ngit init -b main\nmkdir -p src/routes lab bukti test laporan/bukti scripts\n# Buat package.json dan .gitignore dari bagian Bahan, lalu:\nnpm install express@^5.3.0\n"
+        },
+        {
+          "id": "aud-package",
+          "kind": "kode",
+          "name": "package.json",
+          "lang": "json",
+          "content": "{\n  \"name\": \"audit-pinjam-alat\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": {\n    \"node\": \">=24\"\n  },\n  \"scripts\": {\n    \"start\": \"node src/server.js\",\n    \"bukti\": \"node --test \\\"bukti/*.test.js\\\"\",\n    \"test\": \"node --test \\\"test/*.test.js\\\"\",\n    \"laporan\": \"node scripts/buat-laporan.js\"\n  }\n}\n"
+        },
+        {
+          "id": "aud-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "",
+          "content": "node_modules/\n.env\n*.cookie\n"
+        },
+        {
+          "id": "aud-db",
+          "kind": "kode",
+          "name": "src/db.js",
+          "lang": "js",
+          "content": "// Database di memori: setiap server dinyalakan, data palsunya kembali seperti semula.\nimport { DatabaseSync } from \"node:sqlite\";\nimport { randomBytes, scryptSync, timingSafeEqual } from \"node:crypto\";\n\nexport function hashSandi(sandi, garam = randomBytes(16).toString(\"hex\")) {\n  return `${garam}:${scryptSync(sandi, garam, 32).toString(\"hex\")}`;\n}\n\nexport function sandiCocok(sandi, simpanan) {\n  const [garam] = simpanan.split(\":\");\n  return timingSafeEqual(Buffer.from(hashSandi(sandi, garam)), Buffer.from(simpanan));\n}\n\nexport function buatDb() {\n  const db = new DatabaseSync(\":memory:\");\n  db.exec(`\n    CREATE TABLE users (id INTEGER PRIMARY KEY, nama TEXT UNIQUE NOT NULL, sandi TEXT NOT NULL, peran TEXT NOT NULL);\n    CREATE TABLE alat (id INTEGER PRIMARY KEY, nama TEXT NOT NULL, aktif INTEGER NOT NULL);\n    CREATE TABLE pinjaman (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),\n      alat_id INTEGER NOT NULL REFERENCES alat(id), catatan TEXT NOT NULL);\n  `);\n\n  const user = db.prepare(\"INSERT INTO users (id, nama, sandi, peran) VALUES (?, ?, ?, ?)\");\n  user.run(1, \"ani\", hashSandi(\"latihan-ani\"), \"siswa\");\n  user.run(2, \"budi\", hashSandi(\"latihan-budi\"), \"siswa\");\n  user.run(3, \"sari\", hashSandi(\"latihan-sari\"), \"petugas\");\n\n  const alat = db.prepare(\"INSERT INTO alat (id, nama, aktif) VALUES (?, ?, ?)\");\n  alat.run(1, \"Multimeter digital\", 1);\n  alat.run(2, \"Tang crimping\", 1);\n  alat.run(3, \"Kamera dokumentasi\", 1);\n  alat.run(4, \"Kunci cadangan ruang server (arsip)\", 0);\n\n  const pinjam = db.prepare(\"INSERT INTO pinjaman (id, user_id, alat_id, catatan) VALUES (?, ?, ?, ?)\");\n  pinjam.run(1, 1, 1, \"Praktikum Senin. Nomor palsu Ani: 0800-000-0001\");\n  pinjam.run(2, 2, 3, \"Liputan pentas. Nomor palsu Budi: 0800-000-0002\");\n  return db;\n}\n"
+        },
+        {
+          "id": "aud-sesi",
+          "kind": "kode",
+          "name": "src/sesi.js",
+          "lang": "js",
+          "content": "import { randomBytes } from \"node:crypto\";\nimport { sandiCocok } from \"./db.js\";\nimport { halamanMasuk } from \"./views.js\";\n\nexport function buatSesi(db) {\n  const sesi = new Map(); // token -> id user, hilang saat server berhenti\n  const cariId = db.prepare(\"SELECT id, nama, peran FROM users WHERE id = ?\");\n  const cariNama = db.prepare(\"SELECT id, sandi FROM users WHERE nama = ?\");\n\n  function bacaToken(req) {\n    return /(?:^|;\\s*)sid=([a-f0-9]+)/.exec(req.headers.cookie ?? \"\")?.[1];\n  }\n\n  return {\n    muat(req, res, next) {\n      const id = sesi.get(bacaToken(req));\n      req.user = id ? cariId.get(id) : undefined;\n      next();\n    },\n    masuk(req, res) {\n      const user = cariNama.get(String(req.body?.nama ?? \"\"));\n      if (!user || !sandiCocok(String(req.body?.sandi ?? \"\"), user.sandi)) {\n        return res.status(401).send(halamanMasuk(\"Nama atau sandi salah.\"));\n      }\n      const token = randomBytes(24).toString(\"hex\");\n      sesi.set(token, user.id);\n      res.setHeader(\"Set-Cookie\", `sid=${token}; Path=/`);\n      res.redirect(303, \"/\");\n    },\n    keluar(req, res) {\n      sesi.delete(bacaToken(req));\n      res.clearCookie(\"sid\");\n      res.redirect(303, \"/\");\n    },\n  };\n}\n\nexport function wajibMasuk(req, res, next) {\n  if (!req.user) return res.status(401).send(halamanMasuk(\"Silakan masuk dulu.\"));\n  next();\n}\n"
+        },
+        {
+          "id": "aud-views",
+          "kind": "kode",
+          "name": "src/views.js",
+          "lang": "js",
+          "content": "// Sengaja rentan: teks dari pengguna ditempel mentah ke HTML.\nexport function halaman(judul, isi) {\n  return `<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>${judul} | Pinjam Alat (LATIHAN)</title>\n  <link rel=\"stylesheet\" href=\"/gaya.css\">\n</head>\n<body>\n  <p class=\"awas\">LAB LATIHAN: aplikasi ini untuk diaudit di komputer sendiri. Semua datanya palsu.</p>\n  <h1>${judul}</h1>\n  ${isi}\n</body>\n</html>`;\n}\n\nexport function halamanMasuk(pesan = \"\") {\n  return halaman(\"Masuk\", `\n  <p role=\"alert\">${pesan}</p>\n  <form method=\"post\" action=\"/masuk\">\n    <label>Nama <input name=\"nama\" autocomplete=\"username\" required></label>\n    <label>Sandi <input name=\"sandi\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <button>Masuk</button>\n  </form>`);\n}\n\nexport function halamanBeranda(user, pinjaman, alat) {\n  return halaman(`Halo, ${user.nama}`, `\n  <form method=\"get\" action=\"/alat\">\n    <label>Cari alat <input name=\"q\"></label>\n    <button>Cari</button>\n  </form>\n  <h2>Pinjamanku</h2>\n  <ul>${pinjaman.map((p) => `<li><a href=\"/pinjaman/${p.id}\">${p.alat}</a></li>`).join(\"\") || \"<li>Belum ada.</li>\"}</ul>\n  <h2>Pinjam alat</h2>\n  <form method=\"post\" action=\"/pinjaman\">\n    <label>Alat <select name=\"alat_id\">${alat.map((a) => `<option value=\"${a.id}\">${a.nama}</option>`).join(\"\")}</select></label>\n    <label>Catatan <input name=\"catatan\" required maxlength=\"200\"></label>\n    <button>Pinjam</button>\n  </form>\n  ${user.peran === \"petugas\" ? '<p><a href=\"/petugas/pinjaman\">Semua pinjaman</a></p>' : \"\"}\n  <form method=\"post\" action=\"/keluar\"><button>Keluar</button></form>`);\n}\n\nexport function halamanCari(q, hasil) {\n  return halaman(\"Cari alat\", `\n  <p>Hasil untuk: ${q}</p>\n  <ul>${hasil.map((a) => `<li>${a.nama}</li>`).join(\"\") || \"<li>Tidak ada.</li>\"}</ul>\n  <p><a href=\"/\">Kembali</a></p>`);\n}\n\nexport function halamanDetail(p) {\n  return halaman(`Pinjaman #${p.id}`, `\n  <p>Peminjam: ${p.peminjam}</p>\n  <p>Alat: ${p.alat}</p>\n  <p>Catatan: ${p.catatan}</p>\n  <p><a href=\"/\">Kembali</a></p>`);\n}\n\nexport function halamanSemua(daftar) {\n  return halaman(\"Semua pinjaman\", `\n  <table>\n    <tr><th>No</th><th>Peminjam</th><th>Alat</th><th>Catatan</th></tr>\n    ${daftar.map((p) => `<tr><td>${p.id}</td><td>${p.peminjam}</td><td>${p.alat}</td><td>${p.catatan}</td></tr>`).join(\"\")}\n  </table>\n  <p><a href=\"/\">Kembali</a></p>`);\n}\n"
+        },
+        {
+          "id": "aud-alat",
+          "kind": "kode",
+          "name": "src/routes/alat.js",
+          "lang": "js",
+          "content": "import { Router } from \"express\";\nimport { wajibMasuk } from \"../sesi.js\";\nimport { halamanCari } from \"../views.js\";\n\nexport function ruteAlat(db) {\n  const rute = Router();\n\n  rute.get(\"/alat\", wajibMasuk, (req, res) => {\n    const q = String(req.query.q ?? \"\");\n    // SENGAJA RENTAN: kata cari ditempel ke SQL.\n    const hasil = db.prepare(`SELECT id, nama FROM alat WHERE aktif = 1 AND nama LIKE '%${q}%' ORDER BY id`).all();\n    res.send(halamanCari(q, hasil));\n  });\n\n  return rute;\n}\n"
+        },
+        {
+          "id": "aud-pinjaman",
+          "kind": "kode",
+          "name": "src/routes/pinjaman.js",
+          "lang": "js",
+          "content": "import { Router } from \"express\";\nimport { wajibMasuk } from \"../sesi.js\";\nimport { halamanBeranda, halamanDetail, halamanMasuk, halamanSemua } from \"../views.js\";\n\nconst PILIH = `SELECT p.id, p.user_id, p.catatan, a.nama AS alat, u.nama AS peminjam\n  FROM pinjaman p JOIN alat a ON a.id = p.alat_id JOIN users u ON u.id = p.user_id`;\n\nexport function rutePinjaman(db) {\n  const rute = Router();\n\n  rute.get(\"/\", (req, res) => {\n    if (!req.user) return res.send(halamanMasuk());\n    const milikku = db.prepare(`${PILIH} WHERE p.user_id = ? ORDER BY p.id`).all(req.user.id);\n    const alat = db.prepare(\"SELECT id, nama FROM alat WHERE aktif = 1 ORDER BY id\").all();\n    res.send(halamanBeranda(req.user, milikku, alat));\n  });\n\n  rute.post(\"/pinjaman\", wajibMasuk, (req, res) => {\n    const alatId = Number(req.body?.alat_id);\n    const catatan = String(req.body?.catatan ?? \"\").trim();\n    const ada = db.prepare(\"SELECT id FROM alat WHERE id = ? AND aktif = 1\");\n    if (!Number.isInteger(alatId) || !ada.get(alatId) || !catatan || catatan.length > 200) {\n      return res.status(422).send(\"Isian tidak valid.\");\n    }\n    const { lastInsertRowid } = db\n      .prepare(\"INSERT INTO pinjaman (user_id, alat_id, catatan) VALUES (?, ?, ?)\")\n      .run(req.user.id, alatId, catatan);\n    res.redirect(303, `/pinjaman/${lastInsertRowid}`);\n  });\n\n  rute.get(\"/pinjaman/:id\", wajibMasuk, (req, res) => {\n    // SENGAJA RENTAN: tidak memeriksa pemilik pinjaman.\n    const p = db.prepare(`${PILIH} WHERE p.id = ?`).get(Number(req.params.id) || 0);\n    if (!p) return res.status(404).send(\"Tidak ditemukan.\");\n    res.send(halamanDetail(p));\n  });\n\n  // SENGAJA RENTAN: hanya memeriksa sudah masuk, bukan perannya.\n  rute.get(\"/petugas/pinjaman\", wajibMasuk, (req, res) => {\n    res.send(halamanSemua(db.prepare(`${PILIH} ORDER BY p.id`).all()));\n  });\n\n  return rute;\n}\n"
+        },
+        {
+          "id": "aud-app",
+          "kind": "kode",
+          "name": "src/app.js",
+          "lang": "js",
+          "content": "import express from \"express\";\nimport { buatSesi } from \"./sesi.js\";\nimport { ruteAlat } from \"./routes/alat.js\";\nimport { rutePinjaman } from \"./routes/pinjaman.js\";\n\nconst HOST_LOKAL = /^(127\\.0\\.0\\.1|localhost)(:\\d+)?$/;\nconst GAYA = `body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}\nlabel{display:block;margin:.5rem 0}input,select,button{font:inherit;padding:.3rem}\ntable{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:.3rem;text-align:left;vertical-align:top}\n.awas{background:#fff1b8;border:2px solid #8a6d00;padding:.5rem}`;\n\nexport function buatApp(db) {\n  const app = express();\n  const sesi = buatSesi(db);\n\n  // Pagar lab: tolak nama host selain localhost (menahan DNS rebinding dari situs lain).\n  app.use((req, res, next) => {\n    if (HOST_LOKAL.test(req.headers.host ?? \"\")) return next();\n    res.status(421).send(\"Lab ini hanya melayani localhost.\");\n  });\n\n  app.use(express.urlencoded({ extended: false, limit: \"10kb\" }));\n  app.get(\"/gaya.css\", (req, res) => res.type(\"css\").send(GAYA));\n  app.use(sesi.muat);\n  app.post(\"/masuk\", sesi.masuk);\n  app.post(\"/keluar\", sesi.keluar);\n  app.use(ruteAlat(db));\n  app.use(rutePinjaman(db));\n\n  return app;\n}\n"
+        },
+        {
+          "id": "aud-server",
+          "kind": "kode",
+          "name": "src/server.js",
+          "lang": "js",
+          "content": "import { buatDb } from \"./db.js\";\nimport { buatApp } from \"./app.js\";\n\n// Alamat sengaja ditulis mati. Jangan pernah menggantinya dengan 0.0.0.0.\nconst HOST = \"127.0.0.1\";\nconst PORT = Number(process.env.PORT) || 3000;\n\nbuatApp(buatDb()).listen(PORT, HOST, (err) => {\n  if (err) throw err;\n  console.log(`Lab latihan: http://${HOST}:${PORT} (hanya bisa dibuka dari komputer ini)`);\n});\n"
+        },
+        {
+          "id": "aud-bantu",
+          "kind": "kode",
+          "name": "lab/bantu.js",
+          "lang": "js",
+          "content": "// Dipakai bersama oleh bukti/ dan test/. Semua request dipagari ke 127.0.0.1.\nimport { once } from \"node:events\";\nimport { buatDb } from \"../src/db.js\";\nimport { buatApp } from \"../src/app.js\";\n\nexport function pastikanLokal(url) {\n  const { hostname } = new URL(url);\n  if (hostname !== \"127.0.0.1\") throw new Error(`Di luar cakupan: ${hostname}`);\n}\n\nexport async function nyalakanLab(t) {\n  const server = buatApp(buatDb()).listen(0, \"127.0.0.1\"); // port 0: pilih port kosong\n  await once(server, \"listening\");\n  t.after(() => {\n    server.closeAllConnections();\n    server.close();\n  });\n  const dasar = `http://127.0.0.1:${server.address().port}`;\n\n  async function minta(jalur, { cookie, form } = {}) {\n    const url = new URL(jalur, dasar);\n    pastikanLokal(url);\n    const res = await fetch(url, {\n      method: form ? \"POST\" : \"GET\",\n      body: form ? new URLSearchParams(form) : undefined,\n      headers: cookie ? { cookie } : {},\n      redirect: \"manual\",\n    });\n    return { status: res.status, headers: res.headers, teks: await res.text() };\n  }\n\n  async function masuk(nama) {\n    const res = await minta(\"/masuk\", { form: { nama, sandi: `latihan-${nama}` } });\n    if (res.status !== 303) throw new Error(`Gagal masuk sebagai ${nama}: ${res.status}`);\n    return res.headers.get(\"set-cookie\").split(\";\")[0];\n  }\n\n  return { server, dasar, minta, masuk };\n}\n"
+        },
+        {
+          "id": "aud-tes-lab",
+          "kind": "kode",
+          "name": "test/lab.test.js",
+          "lang": "js",
+          "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { get } from \"node:http\";\nimport { nyalakanLab, pastikanLokal } from \"../lab/bantu.js\";\n\ntest(\"pagar cakupan menolak target selain 127.0.0.1\", () => {\n  assert.throws(() => pastikanLokal(\"http://example.com/\"), /Di luar cakupan/);\n  assert.throws(() => pastikanLokal(\"http://192.168.1.1/\"), /Di luar cakupan/);\n  pastikanLokal(\"http://127.0.0.1:3000/alat\");\n});\n\ntest(\"aplikasi menolak nama host asing\", async (t) => {\n  const { server } = await nyalakanLab(t);\n  const status = await new Promise((selesai, gagal) => {\n    const opsi = { host: \"127.0.0.1\", port: server.address().port, headers: { host: \"situs-lain.example\" } };\n    get(opsi, (res) => {\n      res.resume();\n      selesai(res.statusCode);\n    }).on(\"error\", gagal);\n  });\n  assert.equal(status, 421);\n});\n\ntest(\"akun latihan bisa masuk, sandi salah ditolak\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"ani\");\n  assert.match((await minta(\"/\", { cookie })).teks, /Halo, ani/);\n  assert.equal((await minta(\"/masuk\", { form: { nama: \"ani\", sandi: \"salah\" } })).status, 401);\n});\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-lab-tes",
+          "text": "npm test lulus 3 tes."
+        },
+        {
+          "id": "aud-lab-jalan",
+          "text": "Aku bisa masuk sebagai ani dan sari di http://127.0.0.1:3000."
+        },
+        {
+          "id": "aud-lab-host",
+          "text": "server.js hanya mendengarkan di 127.0.0.1 dan tidak kuubah."
+        },
+        {
+          "id": "aud-lab-commit",
+          "text": "Lab sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "buktikan-akses-kontrol",
+      "title": "Buktikan celah kontrol akses (F-01 dan F-04)",
+      "est_minutes": 75,
+      "body": "## Dua pertanyaan yang berbeda\n\n- **Autentikasi**: kamu siapa? Aplikasi ini sudah menanyakannya.\n- **Otorisasi**: kamu boleh apa? Di sinilah lubangnya.\n\n## Buktikan dengan tangan dulu\n\n1. `npm start`, masuk sebagai `budi` (sandi `latihan-budi`).\n2. Buka pinjamanmu sendiri, perhatikan alamatnya: `/pinjaman/2`.\n3. Ganti angkanya menjadi `1`. Kamu sedang membaca catatan dan nomor telepon (palsu) milik Ani. Ini **IDOR** (*Insecure Direct Object Reference*).\n4. Masih sebagai budi, ketik `/petugas/pinjaman` di alamat. Tautannya tidak tampil untuk siswa, tetapi halamannya terbuka. **Menyembunyikan tautan bukan kontrol akses.**\n5. Buka `src/routes/pinjaman.js` dan temukan query serta rute penyebabnya.\n\n## Ubah menjadi bukti yang bisa diulang\n\nBuat `bukti/akses.test.js` dari bagian Bahan, lalu:\n\n```bash\nnpm run bukti\n```\n\nPerhatikan arah logikanya: tes di folder `bukti/` **lulus kalau celahnya ada**. Kedua tes harus lulus sekarang.\n\n## Catat\n\nUntuk tiap temuan tulis di catatanmu: akun yang dipakai, langkah, apa yang terlihat, dan baris kode penyebabnya. Cukup buka satu data milik orang lain. Auditor tidak perlu mengumpulkan semuanya untuk membuktikan celah.\n\nCommit: `git add . && git commit -m \"Bukti F-01 IDOR dan F-04 kontrol akses\"`.\n",
+      "materials": [
+        {
+          "id": "aud-bukti-akses",
+          "kind": "kode",
+          "name": "bukti/akses.test.js",
+          "lang": "js",
+          "content": "// BUKTI: tes ini LULUS kalau kerentanannya ADA.\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { nyalakanLab } from \"../lab/bantu.js\";\n\ntest(\"F-01 IDOR: budi bisa membaca pinjaman milik ani\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"budi\");\n  const res = await minta(\"/pinjaman/1\", { cookie });\n  assert.equal(res.status, 200);\n  assert.match(res.teks, /Nomor palsu Ani/);\n});\n\ntest(\"F-04 kontrol akses fungsi: siswa bisa membuka halaman petugas\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"budi\");\n  const res = await minta(\"/petugas/pinjaman\", { cookie });\n  assert.equal(res.status, 200);\n  assert.match(res.teks, /Nomor palsu Ani/);\n});\n"
+        },
+        {
+          "id": "aud-cs-idor",
+          "kind": "tautan",
+          "name": "OWASP: IDOR Prevention Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html"
+        },
+        {
+          "id": "aud-owasp-a01",
+          "kind": "tautan",
+          "name": "OWASP A01:2025 Broken Access Control",
+          "url": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-aks-idor",
+          "text": "Sebagai budi aku berhasil membuka pinjaman milik ani di lab."
+        },
+        {
+          "id": "aud-aks-fungsi",
+          "text": "Sebagai budi aku berhasil membuka halaman petugas."
+        },
+        {
+          "id": "aud-aks-tes",
+          "text": "npm run bukti lulus untuk F-01 dan F-04."
+        },
+        {
+          "id": "aud-aks-akar",
+          "text": "Aku bisa menunjuk baris kode penyebab keduanya."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "buktikan-injeksi-dan-konfigurasi",
+      "title": "Buktikan SQL injection, XSS, dan konfigurasi lemah",
+      "est_minutes": 90,
+      "body": "## Akar yang sama: data dianggap perintah\n\nSQL injection dan XSS terjadi ketika teks dari pengguna ditempel ke dalam bahasa lain (SQL atau HTML) sehingga ikut dibaca sebagai perintah.\n\nSemua percobaan berikut **hanya** di `http://127.0.0.1:3000`.\n\n## F-02 SQL injection\n\n1. Sebagai `budi`, cari dengan kata kosong. Alat arsip \"ruang server\" tidak muncul.\n2. Cari satu tanda kutip `'`. Muncul error: tanda kutipmu merusak sintaks SQL.\n3. Cari `x%' OR 1=1 --`. Tanda kutip menutup teks, `OR 1=1` membuat syaratnya selalu benar, dan `--` mengomentari sisanya. Alat arsip muncul.\n\nItu sudah cukup sebagai bukti. Tidak perlu menggali tabel lain.\n\n## F-03 XSS\n\n1. Sebagai `budi`, pinjam alat dengan catatan `<img src=x onerror=\"this.outerHTML='<mark>SKRIP JALAN</mark>'\">`.\n2. Keluar, masuk sebagai `sari`, buka **Semua pinjaman**.\n\n![Halaman petugas sebelum diperbaiki: catatan budi berubah menjadi tulisan SKRIP JALAN, artinya kode miliknya berjalan di browser petugas](/studio/audit-keamanan-aplikasi-web/xss-sebelum.webp)\n\nPenanda itu tidak berbahaya, tapi membuktikan JavaScript pilihan budi berjalan di sesi sari. Coba juga di Console DevTools: `document.cookie` menampilkan `sid`.\n\n## F-05 konfigurasi\n\nLihat kembali error dari tanda kutip tadi: ada stack trace berisi jalur berkas di komputermu. Di DevTools tab Network, periksa header respons: ada `X-Powered-By`, tidak ada `Content-Security-Policy`, dan cookie tanpa `HttpOnly`.\n\n## Jadikan bukti\n\n1. Buat `bukti/injeksi.test.js`, `bukti-manual.sh`, dan `scripts/bersihkan-bukti.js` dari bagian Bahan.\n2. `npm run bukti`: lima tes lulus. Stack trace yang tercetak di terminal memang bagian dari bukti F-05.\n3. Simpan buktinya:\n\n```bash\nnpm run bukti > laporan/bukti/sebelum.txt 2>&1\nnpm start\n# di terminal kedua:\nbash bukti-manual.sh > laporan/bukti/manual-sebelum.txt\n# kembali ke terminal pertama, tekan Ctrl+C\n```\n\n4. Stack trace di bukti memuat jalur folder komputermu, termasuk nama penggunamu. Samarkan **sebelum** commit, lalu tandai versi rentan dengan tag:\n\n```bash\nnode scripts/bersihkan-bukti.js\ngit add .\ngit commit -m \"Bukti F-02, F-03, F-05\"\ngit tag rentan\n```\n\n**F-06** (login tanpa batas percobaan) cukup dibuktikan dengan membaca `src/sesi.js`. Tidak perlu menebak sandi berulang-ulang.\n",
+      "materials": [
+        {
+          "id": "aud-bukti-injeksi",
+          "kind": "kode",
+          "name": "bukti/injeksi.test.js",
+          "lang": "js",
+          "content": "// BUKTI: tes ini LULUS kalau kerentanannya ADA.\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { nyalakanLab } from \"../lab/bantu.js\";\n\nconst cari = (q) => `/alat?q=${encodeURIComponent(q)}`;\n\ntest(\"F-02 SQL injection: kata cari mengubah arti query\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"budi\");\n  assert.doesNotMatch((await minta(cari(\"\"), { cookie })).teks, /ruang server/);\n  const res = await minta(cari(\"x%' OR 1=1 --\"), { cookie });\n  assert.match(res.teks, /ruang server/); // alat arsip yang seharusnya tersembunyi\n});\n\ntest(\"F-03 XSS: catatan dan kata cari menjadi HTML sungguhan\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"budi\");\n  const penanda = '<b data-uji=\"xss\">tebal</b>';\n  const buat = await minta(\"/pinjaman\", { cookie, form: { alat_id: \"1\", catatan: penanda } });\n  const petugas = await masuk(\"sari\");\n  assert.ok((await minta(buat.headers.get(\"location\"), { cookie: petugas })).teks.includes(penanda));\n  assert.ok((await minta(\"/petugas/pinjaman\", { cookie: petugas })).teks.includes(penanda));\n  const pantul = \"<i data-uji=pantul>x</i>\";\n  assert.ok((await minta(`/alat?q=${encodeURIComponent(pantul)}`, { cookie })).teks.includes(pantul));\n});\n\ntest(\"F-05 konfigurasi: header kurang, cookie longgar, error membocorkan isi server\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const login = await minta(\"/masuk\", { form: { nama: \"budi\", sandi: \"latihan-budi\" } });\n  assert.doesNotMatch(login.headers.get(\"set-cookie\"), /HttpOnly/i);\n  const cookie = await masuk(\"budi\");\n  const res = await minta(cari(\"'\"), { cookie });\n  assert.equal(res.status, 500);\n  assert.match(res.teks, /node_modules|routes/); // stack trace berisi jalur berkas\n  assert.equal(res.headers.get(\"x-powered-by\"), \"Express\");\n  assert.equal((await minta(\"/\")).headers.get(\"content-security-policy\"), null);\n});\n"
+        },
+        {
+          "id": "aud-manual",
+          "kind": "kode",
+          "name": "bukti-manual.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# Bukti manual dengan curl. Alamat sengaja ditulis mati: hanya lab di komputermu.\n# Jalankan \"npm start\" di terminal lain, lalu: bash bukti-manual.sh\nset -u\nBASE=http://127.0.0.1:3000\nTOPLES=$(mktemp -d)\ntrap 'rm -rf \"$TOPLES\"' EXIT\n\nfor nama in budi sari; do\n  curl -s -o /dev/null -c \"$TOPLES/$nama\" -d \"nama=$nama\" -d \"sandi=latihan-$nama\" \"$BASE/masuk\"\ndone\n\ntampil() { echo; echo \"=== $1\"; shift; curl -s -i \"$@\"; echo; }\n\ntampil \"F-01 budi membuka pinjaman 1 (milik ani)\" -b \"$TOPLES/budi\" \"$BASE/pinjaman/1\"\ntampil \"F-02 kata cari mengubah query\" -b \"$TOPLES/budi\" -G --data-urlencode \"q=x%' OR 1=1 --\" \"$BASE/alat\"\ntampil \"F-03 kata cari dipantulkan sebagai HTML\" -b \"$TOPLES/budi\" -G --data-urlencode \"q=<i data-uji>x</i>\" \"$BASE/alat\"\ntampil \"F-04 budi membuka halaman petugas\" -b \"$TOPLES/budi\" \"$BASE/petugas/pinjaman\"\ntampil \"F-05 satu tanda kutip\" -b \"$TOPLES/budi\" -G --data-urlencode \"q='\" \"$BASE/alat\"\ntampil \"F-05 header dan cookie saat masuk\" -d nama=budi -d sandi=latihan-budi \"$BASE/masuk\"\n"
+        },
+        {
+          "id": "aud-bersihkan",
+          "kind": "kode",
+          "name": "scripts/bersihkan-bukti.js",
+          "lang": "js",
+          "content": "// Mengganti jalur folder di komputermu dengan \".\" pada semua berkas bukti.\nimport { readdirSync, readFileSync, writeFileSync } from \"node:fs\";\n\nfor (const nama of readdirSync(\"laporan/bukti\")) {\n  const berkas = `laporan/bukti/${nama}`;\n  writeFileSync(berkas, readFileSync(berkas, \"utf8\").replaceAll(process.cwd(), \".\"));\n}\nconsole.log(\"Jalur folder di laporan/bukti sudah disamarkan.\");\n"
+        },
+        {
+          "id": "aud-cs-sqli",
+          "kind": "tautan",
+          "name": "OWASP: SQL Injection Prevention Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"
+        },
+        {
+          "id": "aud-cs-xss",
+          "kind": "tautan",
+          "name": "OWASP: Cross Site Scripting Prevention Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-inj-sql",
+          "text": "Aku membuktikan kata cari bisa memunculkan alat arsip."
+        },
+        {
+          "id": "aud-inj-xss",
+          "text": "Penanda SKRIP JALAN tampil di halaman petugas."
+        },
+        {
+          "id": "aud-inj-tes",
+          "text": "npm run bukti lulus 5 tes dan hasilnya tersimpan di laporan/bukti/."
+        },
+        {
+          "id": "aud-inj-tag",
+          "text": "Versi rentan sudah di-commit dan diberi tag rentan."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "perbaiki-kontrol-akses",
+      "title": "Perbaiki kontrol akses",
+      "est_minutes": 60,
+      "body": "## Prinsip\n\n1. **Tolak secara bawaan.** Akses diberikan hanya kalau ada aturan yang mengizinkan.\n2. **Periksa di server, pada setiap request.** Browser dan tautan tersembunyi tidak bisa dipercaya.\n3. **Satukan syarat dengan pengambilan data.** Query yang sudah menyaring pemilik tidak bisa \"lupa dicek\".\n\n## Yang perlu kamu kerjakan\n\n1. Coba dulu perbaiki sendiri selama 20 menit dengan matriks akses di tanganmu.\n2. Buat `src/akses.js` dari bagian Bahan.\n3. Ganti isi `src/routes/pinjaman.js` dengan versi aman. Yang berubah: import `wajibPeran`, query detail menyaring pemilik atau petugas, dan rute petugas memeriksa peran.\n4. Jalankan:\n\n```bash\nnpm run bukti\n```\n\nSekarang F-01 dan F-04 harus **gagal**: celahnya tidak bisa direproduksi lagi. F-02, F-03, dan F-05 masih lulus karena belum disentuh.\n\n5. Buka browser dan pastikan yang sah tetap jalan: budi membuka `/pinjaman/2`, sari membuka semua pinjaman.\n6. Commit: `git add . && git commit -m \"Perbaiki F-01 IDOR dan F-04 kontrol akses\"`.\n\n## Yang bukan perbaikan\n\n- Mengganti id angka dengan UUID tanpa memeriksa pemilik. Id acak mempersulit tebakan, tetapi tautan bisa bocor.\n- Menyembunyikan tombol di tampilan.\n- Mengambil `user_id` atau peran dari form atau query. Identitas hanya boleh berasal dari sesi di server.\n",
+      "materials": [
+        {
+          "id": "aud-akses",
+          "kind": "kode",
+          "name": "src/akses.js",
+          "lang": "js",
+          "content": "// Satu tempat untuk aturan \"siapa boleh apa\".\nexport function wajibPeran(...peran) {\n  return (req, res, next) => {\n    if (!peran.includes(req.user?.peran)) return res.status(403).send(\"Akses ditolak.\");\n    next();\n  };\n}\n"
+        },
+        {
+          "id": "aud-pinjaman-aman",
+          "kind": "kode",
+          "name": "src/routes/pinjaman.js (versi aman)",
+          "lang": "js",
+          "content": "import { Router } from \"express\";\nimport { wajibMasuk } from \"../sesi.js\";\nimport { wajibPeran } from \"../akses.js\";\nimport { halamanBeranda, halamanDetail, halamanMasuk, halamanSemua } from \"../views.js\";\n\nconst PILIH = `SELECT p.id, p.user_id, p.catatan, a.nama AS alat, u.nama AS peminjam\n  FROM pinjaman p JOIN alat a ON a.id = p.alat_id JOIN users u ON u.id = p.user_id`;\n\nexport function rutePinjaman(db) {\n  const rute = Router();\n\n  rute.get(\"/\", (req, res) => {\n    if (!req.user) return res.send(halamanMasuk());\n    const milikku = db.prepare(`${PILIH} WHERE p.user_id = ? ORDER BY p.id`).all(req.user.id);\n    const alat = db.prepare(\"SELECT id, nama FROM alat WHERE aktif = 1 ORDER BY id\").all();\n    res.send(halamanBeranda(req.user, milikku, alat));\n  });\n\n  rute.post(\"/pinjaman\", wajibMasuk, (req, res) => {\n    const alatId = Number(req.body?.alat_id);\n    const catatan = String(req.body?.catatan ?? \"\").trim();\n    const ada = db.prepare(\"SELECT id FROM alat WHERE id = ? AND aktif = 1\");\n    if (!Number.isInteger(alatId) || !ada.get(alatId) || !catatan || catatan.length > 200) {\n      return res.status(422).send(\"Isian tidak valid.\");\n    }\n    const { lastInsertRowid } = db\n      .prepare(\"INSERT INTO pinjaman (user_id, alat_id, catatan) VALUES (?, ?, ?)\")\n      .run(req.user.id, alatId, catatan);\n    res.redirect(303, `/pinjaman/${lastInsertRowid}`);\n  });\n\n  rute.get(\"/pinjaman/:id\", wajibMasuk, (req, res) => {\n    // Syarat kepemilikan ada di query: pemiliknya sendiri, atau petugas.\n    const p = db\n      .prepare(`${PILIH} WHERE p.id = ? AND (p.user_id = ? OR ? = 'petugas')`)\n      .get(Number(req.params.id) || 0, req.user.id, req.user.peran);\n    // Milik orang lain dan yang tidak ada dijawab sama, supaya nomor tidak bisa ditebak-tebak.\n    if (!p) return res.status(404).send(\"Tidak ditemukan.\");\n    res.send(halamanDetail(p));\n  });\n\n  rute.get(\"/petugas/pinjaman\", wajibMasuk, wajibPeran(\"petugas\"), (req, res) => {\n    res.send(halamanSemua(db.prepare(`${PILIH} ORDER BY p.id`).all()));\n  });\n\n  return rute;\n}\n"
+        },
+        {
+          "id": "aud-cs-authz-lagi",
+          "kind": "tautan",
+          "name": "OWASP: Authorization Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-fix-idor",
+          "text": "budi mendapat 404 saat membuka /pinjaman/1."
+        },
+        {
+          "id": "aud-fix-peran",
+          "text": "budi mendapat Akses ditolak di /petugas/pinjaman, sari tetap bisa."
+        },
+        {
+          "id": "aud-fix-bukti",
+          "text": "npm run bukti gagal tepat pada F-01 dan F-04."
+        },
+        {
+          "id": "aud-fix-akses-commit",
+          "text": "Perbaikan kontrol akses sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "perbaiki-injeksi-dan-konfigurasi",
+      "title": "Perbaiki SQL injection, XSS, cookie, header, dan error",
+      "est_minutes": 90,
+      "body": "## Empat perbaikan\n\n**1. Query berparameter** (`src/routes/alat.js`). SQL dan nilai dikirim terpisah, jadi tanda kutip hanyalah huruf. `instr` dipakai agar `%` dan `_` dari pengguna juga tidak punya arti khusus.\n\n**2. Escape saat menulis HTML** (`src/views.js`). Fungsi `html` meng-escape **semua** sisipan secara bawaan. Ini lebih aman daripada mengingat `escape()` di puluhan tempat: satu yang lupa sudah cukup untuk celah.\n\n**3. Cookie sesi** (`src/sesi.js`). Hanya satu baris yang berubah:\n\n```js\nres.cookie(\"sid\", token, { httpOnly: true, sameSite: \"strict\", maxAge: 60 * 60 * 1000 });\n```\n\n`HttpOnly` membuat JavaScript tidak bisa membaca cookie. `SameSite=Strict` membuat browser tidak mengirimnya pada request dari situs lain. `Secure` belum dipakai karena lab berjalan di HTTP lokal, dan di server HTTPS sungguhan wajib dipasang. `maxAge` hanya mengatur browser: token di server baru hilang saat keluar atau server berhenti.\n\n**4. Header dan error** (`src/pelindung.js`, dipasang di `src/app.js`). Content-Security-Policy menjadi lapis kedua kalau suatu hari ada escape yang terlewat. Detail error hanya masuk log server.\n\n## Yang perlu kamu kerjakan\n\n1. Ganti `src/routes/alat.js`, `src/views.js`, `src/sesi.js`, dan `src/app.js` dengan versi aman dari bagian Bahan. Buat `src/pelindung.js`.\n2. Jalankan `npm run bukti`. **Kelima** tes harus gagal.\n3. Nyalakan lab, ulangi langkah manual F-02, F-03, dan F-05 di browser. Ingat: database kembali segar tiap server dinyalakan, jadi buat lagi catatan XSS-nya.\n4. `npm test` tetap lulus.\n5. Commit: `git add . && git commit -m \"Perbaiki F-02, F-03, F-05\"`.\n\n![Kirim request dan ikuti urutannya. Di lab, headerAman berada di awal rantai dan tanganiError di paling akhir](sim:middleware-flow)\n\n> Jangan memperbaiki dengan daftar hitam, misalnya membuang tanda kutip atau kata `script`. Selalu ada bentuk yang lolos, dan nama seperti O'Brien ikut rusak.\n",
+      "materials": [
+        {
+          "id": "aud-alat-aman",
+          "kind": "kode",
+          "name": "src/routes/alat.js (versi aman)",
+          "lang": "js",
+          "content": "import { Router } from \"express\";\nimport { wajibMasuk } from \"../sesi.js\";\nimport { halamanCari } from \"../views.js\";\n\nexport function ruteAlat(db) {\n  const rute = Router();\n\n  rute.get(\"/alat\", wajibMasuk, (req, res) => {\n    const q = String(req.query.q ?? \"\");\n    // Parameter ? dikirim terpisah dari SQL, jadi isinya selalu dianggap data.\n    const hasil = db\n      .prepare(\"SELECT id, nama FROM alat WHERE aktif = 1 AND instr(lower(nama), lower(?)) > 0 ORDER BY id\")\n      .all(q);\n    res.send(halamanCari(q, hasil));\n  });\n\n  return rute;\n}\n"
+        },
+        {
+          "id": "aud-views-aman",
+          "kind": "kode",
+          "name": "src/views.js (versi aman)",
+          "lang": "js",
+          "content": "// Semua nilai yang disisipkan ke html`...` di-escape otomatis, kecuali hasil html`...` lain.\nconst ENTITAS = { \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\", \"'\": \"&#39;\" };\n\nclass Aman {\n  constructor(teks) {\n    this.teks = teks;\n  }\n  toString() {\n    return this.teks;\n  }\n}\n\nfunction lolos(nilai) {\n  if (Array.isArray(nilai)) return nilai.map(lolos).join(\"\");\n  if (nilai instanceof Aman) return nilai.teks;\n  return String(nilai).replace(/[&<>\"']/g, (c) => ENTITAS[c]);\n}\n\nexport function html(bagian, ...nilai) {\n  return new Aman(bagian.reduce((hasil, teks, i) => hasil + lolos(nilai[i - 1]) + teks));\n}\n\nexport function halaman(judul, isi) {\n  return String(html`<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>${judul} | Pinjam Alat (LATIHAN)</title>\n  <link rel=\"stylesheet\" href=\"/gaya.css\">\n</head>\n<body>\n  <p class=\"awas\">LAB LATIHAN: aplikasi ini untuk diaudit di komputer sendiri. Semua datanya palsu.</p>\n  <h1>${judul}</h1>\n  ${isi}\n</body>\n</html>`);\n}\n\nexport function halamanMasuk(pesan = \"\") {\n  return halaman(\"Masuk\", html`\n  <p role=\"alert\">${pesan}</p>\n  <form method=\"post\" action=\"/masuk\">\n    <label>Nama <input name=\"nama\" autocomplete=\"username\" required></label>\n    <label>Sandi <input name=\"sandi\" type=\"password\" autocomplete=\"current-password\" required></label>\n    <button>Masuk</button>\n  </form>`);\n}\n\nexport function halamanBeranda(user, pinjaman, alat) {\n  return halaman(`Halo, ${user.nama}`, html`\n  <form method=\"get\" action=\"/alat\">\n    <label>Cari alat <input name=\"q\"></label>\n    <button>Cari</button>\n  </form>\n  <h2>Pinjamanku</h2>\n  <ul>${pinjaman.length ? pinjaman.map((p) => html`<li><a href=\"/pinjaman/${p.id}\">${p.alat}</a></li>`) : html`<li>Belum ada.</li>`}</ul>\n  <h2>Pinjam alat</h2>\n  <form method=\"post\" action=\"/pinjaman\">\n    <label>Alat <select name=\"alat_id\">${alat.map((a) => html`<option value=\"${a.id}\">${a.nama}</option>`)}</select></label>\n    <label>Catatan <input name=\"catatan\" required maxlength=\"200\"></label>\n    <button>Pinjam</button>\n  </form>\n  ${user.peran === \"petugas\" ? html`<p><a href=\"/petugas/pinjaman\">Semua pinjaman</a></p>` : \"\"}\n  <form method=\"post\" action=\"/keluar\"><button>Keluar</button></form>`);\n}\n\nexport function halamanCari(q, hasil) {\n  return halaman(\"Cari alat\", html`\n  <p>Hasil untuk: ${q}</p>\n  <ul>${hasil.length ? hasil.map((a) => html`<li>${a.nama}</li>`) : html`<li>Tidak ada.</li>`}</ul>\n  <p><a href=\"/\">Kembali</a></p>`);\n}\n\nexport function halamanDetail(p) {\n  return halaman(`Pinjaman #${p.id}`, html`\n  <p>Peminjam: ${p.peminjam}</p>\n  <p>Alat: ${p.alat}</p>\n  <p>Catatan: ${p.catatan}</p>\n  <p><a href=\"/\">Kembali</a></p>`);\n}\n\nexport function halamanSemua(daftar) {\n  return halaman(\"Semua pinjaman\", html`\n  <table>\n    <tr><th>No</th><th>Peminjam</th><th>Alat</th><th>Catatan</th></tr>\n    ${daftar.map((p) => html`<tr><td>${p.id}</td><td>${p.peminjam}</td><td>${p.alat}</td><td>${p.catatan}</td></tr>`)}\n  </table>\n  <p><a href=\"/\">Kembali</a></p>`);\n}\n"
+        },
+        {
+          "id": "aud-sesi-aman",
+          "kind": "kode",
+          "name": "src/sesi.js (versi aman)",
+          "lang": "js",
+          "content": "import { randomBytes } from \"node:crypto\";\nimport { sandiCocok } from \"./db.js\";\nimport { halamanMasuk } from \"./views.js\";\n\nexport function buatSesi(db) {\n  const sesi = new Map(); // token -> id user, hilang saat server berhenti\n  const cariId = db.prepare(\"SELECT id, nama, peran FROM users WHERE id = ?\");\n  const cariNama = db.prepare(\"SELECT id, sandi FROM users WHERE nama = ?\");\n\n  function bacaToken(req) {\n    return /(?:^|;\\s*)sid=([a-f0-9]+)/.exec(req.headers.cookie ?? \"\")?.[1];\n  }\n\n  return {\n    muat(req, res, next) {\n      const id = sesi.get(bacaToken(req));\n      req.user = id ? cariId.get(id) : undefined;\n      next();\n    },\n    masuk(req, res) {\n      const user = cariNama.get(String(req.body?.nama ?? \"\"));\n      if (!user || !sandiCocok(String(req.body?.sandi ?? \"\"), user.sandi)) {\n        return res.status(401).send(halamanMasuk(\"Nama atau sandi salah.\"));\n      }\n      const token = randomBytes(24).toString(\"hex\");\n      sesi.set(token, user.id);\n      // Tanpa Secure karena lab berjalan di http://127.0.0.1. Di server HTTPS sungguhan, wajib true.\n      res.cookie(\"sid\", token, { httpOnly: true, sameSite: \"strict\", maxAge: 60 * 60 * 1000 });\n      res.redirect(303, \"/\");\n    },\n    keluar(req, res) {\n      sesi.delete(bacaToken(req));\n      res.clearCookie(\"sid\");\n      res.redirect(303, \"/\");\n    },\n  };\n}\n\nexport function wajibMasuk(req, res, next) {\n  if (!req.user) return res.status(401).send(halamanMasuk(\"Silakan masuk dulu.\"));\n  next();\n}\n"
+        },
+        {
+          "id": "aud-pelindung",
+          "kind": "kode",
+          "name": "src/pelindung.js",
+          "lang": "js",
+          "content": "const CSP = \"default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\";\n\nexport function headerAman(req, res, next) {\n  res.set({\n    \"Content-Security-Policy\": CSP,\n    \"X-Content-Type-Options\": \"nosniff\",\n    \"Referrer-Policy\": \"no-referrer\",\n    \"Cache-Control\": \"no-store\",\n  });\n  next();\n}\n\n// Detail error hanya ke log server. Pengguna cukup tahu bahwa permintaannya gagal.\nexport function tanganiError(err, req, res, next) {\n  const status = err.status >= 400 && err.status < 500 ? err.status : 500;\n  if (status === 500) console.error(err);\n  res.status(status).type(\"text\").send(status === 500 ? \"Terjadi kesalahan di server.\" : \"Permintaan tidak bisa diproses.\");\n}\n"
+        },
+        {
+          "id": "aud-app-aman",
+          "kind": "kode",
+          "name": "src/app.js (versi aman)",
+          "lang": "js",
+          "content": "import express from \"express\";\nimport { buatSesi } from \"./sesi.js\";\nimport { ruteAlat } from \"./routes/alat.js\";\nimport { rutePinjaman } from \"./routes/pinjaman.js\";\nimport { headerAman, tanganiError } from \"./pelindung.js\";\n\nconst HOST_LOKAL = /^(127\\.0\\.0\\.1|localhost)(:\\d+)?$/;\nconst GAYA = `body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}\nlabel{display:block;margin:.5rem 0}input,select,button{font:inherit;padding:.3rem}\ntable{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:.3rem;text-align:left;vertical-align:top}\n.awas{background:#fff1b8;border:2px solid #8a6d00;padding:.5rem}`;\n\nexport function buatApp(db) {\n  const app = express();\n  const sesi = buatSesi(db);\n  app.disable(\"x-powered-by\");\n  app.use(headerAman);\n\n  // Pagar lab: tolak nama host selain localhost (menahan DNS rebinding dari situs lain).\n  app.use((req, res, next) => {\n    if (HOST_LOKAL.test(req.headers.host ?? \"\")) return next();\n    res.status(421).send(\"Lab ini hanya melayani localhost.\");\n  });\n\n  app.use(express.urlencoded({ extended: false, limit: \"10kb\" }));\n  app.get(\"/gaya.css\", (req, res) => res.type(\"css\").send(GAYA));\n  app.use(sesi.muat);\n  app.post(\"/masuk\", sesi.masuk);\n  app.post(\"/keluar\", sesi.keluar);\n  app.use(ruteAlat(db));\n  app.use(rutePinjaman(db));\n  app.use(tanganiError); // harus paling akhir\n\n  return app;\n}\n"
+        },
+        {
+          "id": "aud-cs-header",
+          "kind": "tautan",
+          "name": "OWASP: HTTP Headers Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html"
+        },
+        {
+          "id": "aud-mdn-csp",
+          "kind": "tautan",
+          "name": "MDN: Content Security Policy",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP"
+        },
+        {
+          "id": "aud-mdn-cookie",
+          "kind": "tautan",
+          "name": "MDN: header Set-Cookie",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-amn-bukti",
+          "text": "npm run bukti gagal pada kelima tes."
+        },
+        {
+          "id": "aud-amn-teks",
+          "text": "Catatan berisi tag HTML tampil sebagai teks di halaman petugas."
+        },
+        {
+          "id": "aud-amn-header",
+          "text": "Respons punya CSP dan nosniff, cookie HttpOnly, tanpa X-Powered-By."
+        },
+        {
+          "id": "aud-amn-sah",
+          "text": "Cari alat dan pinjam alat masih berfungsi."
+        },
+        {
+          "id": "aud-amn-commit",
+          "text": "Perbaikan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "tulis-tes-regresi",
+      "title": "Tulis tes regresi keamanan",
+      "est_minutes": 60,
+      "body": "## Bukti gagal belum cukup\n\nTes di `bukti/` yang gagal bisa berarti celahnya tertutup, **atau** aplikasinya rusak total. Tes **regresi** menuntut dua hal sekaligus: serangannya ditolak **dan** fitur sahnya tetap jalan. Arahnya terbalik dari bukti: lulus berarti aman.\n\n![Bandingkan dua baris: tes bukti lulus hanya di versi rentan, tes regresi lulus hanya di versi yang sudah diperbaiki](/studio/audit-keamanan-aplikasi-web/dua-arah-tes.svg)\n\n## Yang perlu kamu kerjakan\n\n1. Sebelum menyalin, tulis sendiri minimal tes F-01 dan F-04.\n2. Buat `test/keamanan.test.js` dari bagian Bahan. Nama tiap tes diawali ID temuan; skrip laporan nanti mencarinya.\n3. `npm test`: delapan tes lulus.\n4. Buktikan tesnya benar-benar bisa gagal, dengan menjalankannya terhadap kode rentan:\n\n```bash\ngit add .\ngit commit -m \"Tes regresi keamanan\"\ngit checkout rentan -- src\nnpm test\ngit checkout HEAD -- src\nnpm test\n```\n\nPada `npm test` pertama, kelima tes F harus **gagal**. Setelah dikembalikan, semuanya lulus. (`src/akses.js` dan `src/pelindung.js` tetap ada saat itu, tetapi tidak dipakai kode lama.)\n\n5. Tambahkan satu tes buatanmu, misalnya tamu yang mencoba `POST /pinjaman` mendapat 401, atau catatan lebih dari 200 huruf ditolak 422.\n6. Commit lagi.\n",
+      "materials": [
+        {
+          "id": "aud-tes-aman",
+          "kind": "kode",
+          "name": "test/keamanan.test.js",
+          "lang": "js",
+          "content": "// REGRESI: tes ini LULUS kalau kerentanannya TIDAK ADA, dan fitur sahnya tetap jalan.\nimport { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { nyalakanLab } from \"../lab/bantu.js\";\n\nconst cari = (q) => `/alat?q=${encodeURIComponent(q)}`;\n\ntest(\"F-01 pinjaman hanya terbaca oleh pemiliknya dan petugas\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const budi = await masuk(\"budi\");\n  const ditolak = await minta(\"/pinjaman/1\", { cookie: budi });\n  assert.equal(ditolak.status, 404);\n  assert.doesNotMatch(ditolak.teks, /Nomor palsu Ani/);\n  assert.equal((await minta(\"/pinjaman/2\", { cookie: budi })).status, 200);\n  assert.equal((await minta(\"/pinjaman/1\", { cookie: await masuk(\"ani\") })).status, 200);\n  assert.equal((await minta(\"/pinjaman/1\", { cookie: await masuk(\"sari\") })).status, 200);\n  assert.equal((await minta(\"/pinjaman/1\")).status, 401);\n});\n\ntest(\"F-02 kata cari selalu dianggap data, bukan SQL\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"budi\");\n  for (const q of [\"x%' OR 1=1 --\", \"'\", \"%\", \"_\"]) {\n    const res = await minta(cari(q), { cookie });\n    assert.equal(res.status, 200, q);\n    assert.doesNotMatch(res.teks, /ruang server/, q);\n  }\n  assert.match((await minta(cari(\"kamera\"), { cookie })).teks, /Kamera dokumentasi/);\n});\n\ntest(\"F-03 masukan pengguna tampil sebagai teks\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  const cookie = await masuk(\"budi\");\n  const catatan = `<b data-uji=\"xss\">A & B 'c'</b>`;\n  const buat = await minta(\"/pinjaman\", { cookie, form: { alat_id: \"1\", catatan } });\n  const petugas = await masuk(\"sari\");\n  for (const jalur of [buat.headers.get(\"location\"), \"/petugas/pinjaman\"]) {\n    const { teks } = await minta(jalur, { cookie: petugas });\n    assert.ok(!teks.includes(\"<b data-uji\"), jalur);\n    assert.ok(teks.includes(\"&lt;b data-uji=&quot;xss&quot;&gt;A &amp; B &#39;c&#39;&lt;/b&gt;\"), jalur);\n  }\n  const pantul = await minta(cari('\"><i data-uji=pantul>'), { cookie });\n  assert.ok(!pantul.teks.includes(\"<i data-uji\"));\n});\n\ntest(\"F-04 halaman petugas hanya untuk petugas\", async (t) => {\n  const { minta, masuk } = await nyalakanLab(t);\n  assert.equal((await minta(\"/petugas/pinjaman\")).status, 401);\n  assert.equal((await minta(\"/petugas/pinjaman\", { cookie: await masuk(\"budi\") })).status, 403);\n  assert.equal((await minta(\"/petugas/pinjaman\", { cookie: await masuk(\"sari\") })).status, 200);\n});\n\ntest(\"F-05 header terpasang, cookie ketat, error tidak membocorkan isi server\", async (t) => {\n  const { minta } = await nyalakanLab(t);\n  const login = await minta(\"/masuk\", { form: { nama: \"budi\", sandi: \"latihan-budi\" } });\n  assert.match(login.headers.get(\"set-cookie\"), /HttpOnly/);\n  assert.match(login.headers.get(\"set-cookie\"), /SameSite=Strict/);\n  const { headers } = await minta(\"/\");\n  assert.match(headers.get(\"content-security-policy\"), /default-src 'none'/);\n  assert.equal(headers.get(\"x-content-type-options\"), \"nosniff\");\n  assert.equal(headers.get(\"referrer-policy\"), \"no-referrer\");\n  assert.equal(headers.get(\"x-powered-by\"), null);\n  const besar = await minta(\"/masuk\", { form: { nama: \"x\".repeat(20_000) } });\n  assert.equal(besar.status, 413);\n  assert.doesNotMatch(besar.teks, /node_modules|\\bat /);\n});\n"
+        },
+        {
+          "id": "aud-node-test",
+          "kind": "tautan",
+          "name": "Node.js: dokumentasi test runner",
+          "url": "https://nodejs.org/api/test.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-reg-lulus",
+          "text": "npm test lulus di kode yang sudah diperbaiki."
+        },
+        {
+          "id": "aud-reg-gagal",
+          "text": "Terhadap kode tag rentan, kelima tes F gagal."
+        },
+        {
+          "id": "aud-reg-sah",
+          "text": "Tiap perbaikan akses juga punya tes untuk pengguna yang berhak."
+        },
+        {
+          "id": "aud-reg-sendiri",
+          "text": "Aku menambah minimal satu tes sendiri."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "uji-ulang-dan-laporan",
+      "title": "Uji ulang dan tulis laporan temuan ber-CVSS",
+      "est_minutes": 90,
+      "body": "## 1. Uji ulang\n\n```bash\nnpm run bukti > laporan/bukti/sesudah.txt 2>&1\nnpm start\n# di terminal kedua:\nbash bukti-manual.sh > laporan/bukti/manual-sesudah.txt\n# kembali ke terminal pertama, tekan Ctrl+C, lalu:\nnode scripts/bersihkan-bukti.js\n```\n\nBandingkan `manual-sebelum.txt` dengan `manual-sesudah.txt`. Tiap temuan harus berubah: 404, hasil \"Tidak ada\", HTML ter-escape, 403, dan header baru. `sesudah.txt` berisi tes bukti yang gagal, dan itu yang diharapkan.\n\nUlangi juga XSS di browser:\n\n![Halaman petugas setelah diperbaiki: catatan yang sama kini tampil apa adanya sebagai teks](/studio/audit-keamanan-aplikasi-web/xss-sesudah.webp)\n\n## 2. Skor dengan CVSS 4.0\n\nAturan agar skormu bisa dipertanggungjawabkan:\n\n- Tulis asumsinya. Di sini: \"seandainya dipakai di jaringan sekolah\", sehingga `AV:N`. Kalau dinilai sebagai aplikasi localhost saja, hasilnya akan lain.\n- `PR:L` bila penyerang harus punya akun siswa. `PR:N` bila tamu pun bisa.\n- Untuk XSS, korban cukup membuka halaman yang biasa ia buka: `UI:P`. Dampaknya terjadi di browser korban, jadi dicatat di `SC` dan `SI`.\n- Nilai yang **terbukti**, bukan skenario terburuk yang kamu bayangkan. F-02 di lab hanya membaca, jadi `VI:N`.\n\nAuditor lain boleh berbeda pendapat pada satu metrik. Yang penting alasannya tertulis.\n\n## 3. Bangun laporan\n\n1. Pasang kalkulatornya: `npm install -D ae-cvss-calculator@^1.0.13`\n2. Buat `laporan/temuan.json` dan `scripts/buat-laporan.js` dari bagian Bahan.\n3. Isi `auditor` dan `tanggal`. **Tulis ulang** `dampak` dan `perbaikan` dengan kata-katamu, sesuaikan vektor bila kamu punya alasan, dan tambahkan temuan H-7 bila terbukti.\n4. Jalankan `npm run laporan`. Skrip menolak vektor yang tidak lengkap, temuan \"diperbaiki\" tanpa tes regresi, dan temuan \"terbuka\" tanpa rencana.\n5. Baca `laporan/LAPORAN.md` seolah kamu petugas lab yang bukan programmer. Apakah ia tahu apa yang harus dikerjakan dulu?\n6. Commit.\n\n## F-06 sengaja dibiarkan terbuka\n\nLaporan yang jujur memuat yang belum beres. Kalau mau menutupnya, tambahkan pembatas percobaan login beserta tes `test(\"F-06 ...`, baru ubah statusnya.\n",
+      "materials": [
+        {
+          "id": "aud-temuan",
+          "kind": "kode",
+          "name": "laporan/temuan.json",
+          "lang": "json",
+          "content": "{\n  \"judul\": \"Laporan Audit Keamanan: Pinjam Alat (lab latihan)\",\n  \"auditor\": \"___\",\n  \"tanggal\": \"2026-12-04\",\n  \"cakupan\": \"Aplikasi latihan buatan sendiri di http://127.0.0.1:3000, data palsu. Lihat SCOPE.md.\",\n  \"asumsiSkor\": \"Skor dihitung seandainya aplikasi ini dipakai di jaringan sekolah (AV:N), bukan hanya di localhost.\",\n  \"temuan\": [\n    {\n      \"id\": \"F-01\",\n      \"judul\": \"IDOR pada detail pinjaman\",\n      \"kategori\": \"OWASP A01:2025 Broken Access Control, CWE-639\",\n      \"vektor\": \"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N\",\n      \"lokasi\": \"GET /pinjaman/:id (src/routes/pinjaman.js)\",\n      \"langkah\": [\"Masuk sebagai budi.\", \"Buka /pinjaman/1 (milik ani).\"],\n      \"dampak\": \"Setiap siswa bisa membaca catatan dan nomor telepon peminjam lain dengan mengganti angka di alamat.\",\n      \"perbaikan\": \"Syarat pemilik atau peran petugas dimasukkan ke query. Milik orang lain dijawab 404.\",\n      \"status\": \"diperbaiki\"\n    },\n    {\n      \"id\": \"F-02\",\n      \"judul\": \"SQL injection pada pencarian alat\",\n      \"kategori\": \"OWASP A05:2025 Injection, CWE-89\",\n      \"vektor\": \"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N\",\n      \"lokasi\": \"GET /alat?q= (src/routes/alat.js)\",\n      \"langkah\": [\"Masuk sebagai budi.\", \"Cari x%' OR 1=1 -- dan lihat alat arsip yang seharusnya tersembunyi muncul.\"],\n      \"dampak\": \"Pengguna bisa mengubah arti query dan membaca data yang tidak pernah ditampilkan aplikasi.\",\n      \"perbaikan\": \"Query berparameter dengan placeholder.\",\n      \"status\": \"diperbaiki\"\n    },\n    {\n      \"id\": \"F-03\",\n      \"judul\": \"XSS tersimpan dan terpantul\",\n      \"kategori\": \"OWASP A05:2025 Injection, CWE-79\",\n      \"vektor\": \"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N\",\n      \"lokasi\": \"Catatan pinjaman dan kata cari (src/views.js)\",\n      \"langkah\": [\"Masuk sebagai budi, buat pinjaman dengan catatan berisi tag HTML.\", \"Masuk sebagai sari, buka Semua pinjaman: tag dijalankan browser.\"],\n      \"dampak\": \"Skrip milik penyerang berjalan di browser petugas dan bisa bertindak atas nama petugas.\",\n      \"perbaikan\": \"Template html`` yang meng-escape semua sisipan, ditambah Content-Security-Policy sebagai lapis kedua.\",\n      \"status\": \"diperbaiki\"\n    },\n    {\n      \"id\": \"F-04\",\n      \"judul\": \"Halaman petugas bisa dibuka siswa\",\n      \"kategori\": \"OWASP A01:2025 Broken Access Control, CWE-862\",\n      \"vektor\": \"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N\",\n      \"lokasi\": \"GET /petugas/pinjaman (src/routes/pinjaman.js)\",\n      \"langkah\": [\"Masuk sebagai budi.\", \"Ketik alamat /petugas/pinjaman langsung.\"],\n      \"dampak\": \"Seluruh data pinjaman semua siswa terbaca. Menyembunyikan tautan bukan kontrol akses.\",\n      \"perbaikan\": \"Middleware wajibPeran memeriksa peran di server.\",\n      \"status\": \"diperbaiki\"\n    },\n    {\n      \"id\": \"F-05\",\n      \"judul\": \"Konfigurasi lemah: error rinci, cookie longgar, header kurang\",\n      \"kategori\": \"OWASP A02:2025 Security Misconfiguration, CWE-209, CWE-1004\",\n      \"vektor\": \"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N\",\n      \"lokasi\": \"src/app.js, src/sesi.js\",\n      \"langkah\": [\"Masuk, lalu cari satu tanda kutip: stack trace berisi jalur berkas tampil.\", \"Periksa header dan Set-Cookie dengan curl -i.\"],\n      \"dampak\": \"Isi server terbongkar, dan cookie sesi bisa dibaca JavaScript bila ada XSS.\",\n      \"perbaikan\": \"Penangan error sendiri, cookie HttpOnly dan SameSite=Strict, header keamanan, x-powered-by dimatikan.\",\n      \"status\": \"diperbaiki\"\n    },\n    {\n      \"id\": \"F-06\",\n      \"judul\": \"Percobaan login tidak dibatasi\",\n      \"kategori\": \"OWASP A07:2025 Authentication Failures, CWE-307\",\n      \"vektor\": \"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N\",\n      \"lokasi\": \"POST /masuk (src/sesi.js)\",\n      \"langkah\": [\"Baca fungsi masuk: tidak ada hitungan percobaan gagal.\"],\n      \"dampak\": \"Sandi yang lemah bisa ditebak berulang-ulang.\",\n      \"perbaikan\": \"Belum diperbaiki.\",\n      \"status\": \"terbuka\",\n      \"rencana\": \"Batasi percobaan per nama akun dan per alamat IP, lalu catat kegagalan di log.\"\n    }\n  ]\n}\n"
+        },
+        {
+          "id": "aud-buat-laporan",
+          "kind": "kode",
+          "name": "scripts/buat-laporan.js",
+          "lang": "js",
+          "content": "// Memeriksa laporan/temuan.json, menghitung skor CVSS 4.0, lalu menulis laporan/LAPORAN.md.\nimport { readdirSync, readFileSync, writeFileSync } from \"node:fs\";\nimport cvss from \"ae-cvss-calculator\";\n\nconst BASE = /^CVSS:4\\.0\\/AV:[NALP]\\/AC:[LH]\\/AT:[NP]\\/PR:[NLH]\\/UI:[NPA]\\/VC:[HLN]\\/VI:[HLN]\\/VA:[HLN]\\/SC:[HLN]\\/SI:[HLN]\\/SA:[HLN]$/;\nconst WAJIB = [\"id\", \"judul\", \"kategori\", \"vektor\", \"lokasi\", \"dampak\", \"perbaikan\", \"status\"];\n\nconst data = JSON.parse(readFileSync(\"laporan/temuan.json\", \"utf8\"));\nconst tes = readdirSync(\"test\").map((f) => readFileSync(`test/${f}`, \"utf8\")).join(\"\\n\");\nconst salah = [];\n\nfunction tingkat(skor) {\n  if (skor >= 9) return \"Kritis\";\n  if (skor >= 7) return \"Tinggi\";\n  if (skor >= 4) return \"Sedang\";\n  return skor > 0 ? \"Rendah\" : \"Info\";\n}\n\nconst temuan = data.temuan.map((t) => {\n  for (const k of WAJIB) if (!t[k]) salah.push(`${t.id}: ${k} kosong`);\n  if (!t.langkah?.length) salah.push(`${t.id}: langkah reproduksi kosong`);\n  if (![\"diperbaiki\", \"terbuka\"].includes(t.status)) salah.push(`${t.id}: status harus diperbaiki atau terbuka`);\n  if (t.status === \"diperbaiki\" && !tes.includes(`test(\"${t.id} `)) salah.push(`${t.id}: belum ada tes regresi`);\n  if (t.status === \"terbuka\" && !t.rencana) salah.push(`${t.id}: temuan terbuka wajib punya rencana`);\n  if (!BASE.test(t.vektor)) {\n    salah.push(`${t.id}: vektor CVSS 4.0 tidak lengkap atau salah`);\n    return { ...t, skor: 0 };\n  }\n  return { ...t, skor: new cvss.Cvss4P0(t.vektor).calculateScores().overall };\n});\n\nif (salah.length) {\n  console.error(salah.join(\"\\n\"));\n  process.exit(1);\n}\n\ntemuan.sort((a, b) => b.skor - a.skor || a.id.localeCompare(b.id));\n\nconst ringkas = temuan.map((t) => `| ${t.id} | ${t.judul} | ${t.skor.toFixed(1)} ${tingkat(t.skor)} | ${t.status} |`);\nconst rinci = temuan.map((t) => `## ${t.id} ${t.judul}\n\n- Tingkat: **${tingkat(t.skor)} (${t.skor.toFixed(1)})**\n- Vektor: \\`${t.vektor}\\`\n- Kategori: ${t.kategori}\n- Lokasi: ${t.lokasi}\n- Status: ${t.status}\n\n**Langkah reproduksi (hanya di lab)**\n\n${t.langkah.map((l, i) => `${i + 1}. ${l}`).join(\"\\n\")}\n\n**Dampak.** ${t.dampak}\n\n**Perbaikan.** ${t.perbaikan}${t.rencana ? `\\n\\n**Rencana.** ${t.rencana}` : \"\"}\n`);\n\nwriteFileSync(\"laporan/LAPORAN.md\", `# ${data.judul}\n\nAuditor: ${data.auditor}. Tanggal: ${data.tanggal}.\n\n**Cakupan.** ${data.cakupan}\n\n**Asumsi penilaian.** ${data.asumsiSkor} Skor adalah CVSS-B (metrik dasar) versi 4.0.\n\n## Ringkasan\n\n| ID | Temuan | CVSS 4.0 | Status |\n| --- | --- | --- | --- |\n${ringkas.join(\"\\n\")}\n\n${rinci.join(\"\\n\")}`);\nconsole.log(`laporan/LAPORAN.md ditulis: ${temuan.length} temuan.`);\n"
+        },
+        {
+          "id": "aud-cvss-spec",
+          "kind": "tautan",
+          "name": "FIRST: spesifikasi CVSS 4.0",
+          "url": "https://www.first.org/cvss/v4.0/specification-document"
+        },
+        {
+          "id": "aud-cvss-contoh",
+          "kind": "tautan",
+          "name": "FIRST: contoh penilaian CVSS 4.0",
+          "url": "https://www.first.org/cvss/v4.0/examples"
+        },
+        {
+          "id": "aud-cvss-pkg",
+          "kind": "tautan",
+          "name": "ae-cvss-calculator di GitHub",
+          "url": "https://github.com/org-metaeffekt/metaeffekt-universal-cvss-calculator"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-lap-ulang",
+          "text": "Bukti sebelum dan sesudah tersimpan, dan tiap temuan berubah sesuai rencana uji."
+        },
+        {
+          "id": "aud-lap-skor",
+          "text": "Setiap temuan punya vektor CVSS 4.0 yang bisa kujelaskan per metrik."
+        },
+        {
+          "id": "aud-lap-jalan",
+          "text": "npm run laporan berhasil membuat laporan/LAPORAN.md."
+        },
+        {
+          "id": "aud-lap-bahasa",
+          "text": "Dampak dan perbaikan sudah kutulis ulang dengan kata-kataku."
+        },
+        {
+          "id": "aud-lap-terbuka",
+          "text": "Temuan yang belum diperbaiki tercatat beserta rencananya."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "terbitkan-repo-dan-ci",
+      "title": "Terbitkan repositori dengan CI, bukan server",
+      "est_minutes": 45,
+      "body": "## Yang di-deploy adalah pipeline penjaganya\n\nAplikasi ini **tidak dipasang di hosting mana pun**. Walaupun sudah diperbaiki, ia lab: akun dan sandinya tertulis di kode, dan F-06 masih terbuka. Yang kamu online-kan adalah repositori, dengan CI yang menjalankan tes keamanan pada setiap perubahan.\n\n## Sebelum push\n\n1. Periksa tidak ada data asli: nama pengguna komputermu di `laporan/bukti/`, jalur folder rumah, email, atau token. `git grep -n \"/home/\\|/Users/\\|C:.Users\" HEAD rentan` membantu menemukannya di versi terakhir dan di tag.\n2. Ingat bahwa **riwayat Git ikut terbit**, termasuk versi rentan dan semua bukti yang pernah di-commit. Kalau ada data asli di commit lama, menghapus di commit baru tidak cukup. Untuk repositori latihan baru, cara paling sederhana adalah memulai riwayat ulang atau menjadikannya privat.\n\n## Pasang CI\n\n1. Buat `.github/workflows/ci.yml` dan `.github/dependabot.yml` dari bagian Bahan.\n2. Perhatikan: izin hanya `contents: read`, action dipatok ke SHA commit lengkap, dan `npm ci` memasang persis isi `package-lock.json`.\n3. Jalankan dulu di komputermu hal yang sama dengan CI:\n\n```bash\nnpm ci && npm test && npm run laporan && git diff --exit-code laporan/LAPORAN.md && npm audit --audit-level=high\n```\n\n4. Commit.\n\n## Push ke GitHub\n\nBuat repositori **kosong** bernama `audit-pinjam-alat`, lalu:\n\n```bash\ngit remote add origin https://github.com/USERNAME/audit-pinjam-alat.git\ngit push -u origin main\ngit push origin rentan\n```\n\n5. Buka tab **Actions**: job untuk Node 24 dan 26 harus hijau.\n6. Buktikan penjaganya bekerja: buat branch, hapus `wajibPeran(\"petugas\")` dari rute petugas, push, buka pull request. CI harus **merah** pada F-04. Tutup PR-nya tanpa merge.\n7. Di **Settings**, bagian keamanan repositori, nyalakan **Dependabot alerts** dan **secret scanning** bila belum aktif.\n",
+      "materials": [
+        {
+          "id": "aud-ci",
+          "kind": "kode",
+          "name": ".github/workflows/ci.yml",
+          "lang": "yaml",
+          "content": "name: CI\n\non:\n  push:\n    branches: [main]\n  pull_request:\n\npermissions:\n  contents: read\n\njobs:\n  keamanan:\n    name: Regresi keamanan (Node ${{ matrix.node }})\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        node: [24, 26]\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0\n        with:\n          node-version: ${{ matrix.node }}\n          cache: npm\n      - run: npm ci\n      - run: npm test\n      - run: npm run laporan\n      - run: git diff --exit-code laporan/LAPORAN.md\n      - run: npm audit --audit-level=high\n"
+        },
+        {
+          "id": "aud-dependabot",
+          "kind": "kode",
+          "name": ".github/dependabot.yml",
+          "lang": "yaml",
+          "content": "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      interval: weekly\n"
+        },
+        {
+          "id": "aud-gh-actions",
+          "kind": "tautan",
+          "name": "GitHub: menulis workflow",
+          "url": "https://docs.github.com/en/actions/how-tos/write-workflows"
+        },
+        {
+          "id": "aud-gh-secure",
+          "kind": "tautan",
+          "name": "GitHub Actions: pemakaian yang aman",
+          "url": "https://docs.github.com/en/actions/reference/security/secure-use"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-dep-bersih",
+          "text": "Tidak ada data asli di berkas maupun riwayat yang kupush."
+        },
+        {
+          "id": "aud-dep-hijau",
+          "text": "CI hijau di GitHub untuk Node 24 dan 26."
+        },
+        {
+          "id": "aud-dep-merah",
+          "text": "PR yang sengaja membuka kembali F-04 membuat CI merah."
+        },
+        {
+          "id": "aud-dep-lokal",
+          "text": "Aplikasi latihan tidak kupasang di server atau tunnel mana pun."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-dan-kumpulkan",
+      "title": "Tulis README dan kumpulkan hasil auditmu",
+      "est_minutes": 45,
+      "body": "## Yang dilihat pembaca\n\nPerekrut keamanan ingin tahu: apakah kamu bekerja dalam batas izin, apakah temuanmu bisa direproduksi, apakah perbaikannya menyentuh akar, dan apakah kamu jujur soal sisanya.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `README.md` dari bagian Bahan. Biarkan peringatan di paling atas.\n2. Isi **Hasil**, **Keputusan perbaikan** (tiga, masing-masing satu kalimat alasan), **Yang belum dikerjakan**, dan **Yang kupelajari**.\n3. Uji petunjuknya dari clone baru:\n\n```bash\ngit clone https://github.com/USERNAME/audit-pinjam-alat.git coba-baca\ncd coba-baca\nnpm ci && npm test\ngit checkout rentan && npm ci && npm run bukti\n```\n\n4. Isi deskripsi repositori: \"Audit keamanan aplikasi latihan lokal: bukti, perbaikan, tes regresi, laporan CVSS 4.0\".\n5. Commit dan push, tunggu CI hijau.\n6. Kirim tautan repositorimu di kolom pengumpulan pada halaman ringkasan proyek ini. Tidak ada tautan aplikasi live, dan itu disengaja. Kalau repositorimu privat, ubah menjadi publik dulu setelah memeriksa isinya.\n\n## Setelah ini\n\nIde lanjutan, semuanya tetap di lab sendiri: tutup F-06, tambahkan token CSRF pada form, catat kejadian login gagal dan akses ditolak (OWASP A09), atau minta temanmu me-review laporanmu dan perdebatkan satu skor CVSS.\n",
+      "materials": [
+        {
+          "id": "aud-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Audit Keamanan Aplikasi Web: Pinjam Alat\n\n> **Peringatan.** Riwayat Git repositori ini (tag `rentan`) berisi aplikasi yang SENGAJA RENTAN untuk latihan. Jalankan hanya di komputer sendiri. Jangan pernah memasangnya di server, jaringan, atau tunnel publik.\n\nAku membangun aplikasi peminjaman alat kecil dengan data palsu, mengauditnya dalam cakupan yang tertulis, memperbaiki temuannya, dan menjaga perbaikan itu dengan tes regresi.\n\n## Hasil\n\n- Laporan temuan: [laporan/LAPORAN.md](laporan/LAPORAN.md)\n- Cakupan dan izin: [SCOPE.md](SCOPE.md)\n- Temuan diperbaiki: ___ dari ___. Yang masih terbuka: ___.\n\n## Menjalankan di komputer sendiri\n\nButuh Node.js 24 atau lebih baru.\n\n```bash\nnpm ci\nnpm test          # tes regresi, harus lulus semua\nnpm start         # http://127.0.0.1:3000\nnpm run laporan   # bangun ulang laporan dari laporan/temuan.json\n```\n\nAkun latihan (palsu): `ani`, `budi` (siswa), `sari` (petugas), sandinya `latihan-<nama>`.\n\nMelihat celah aslinya (hanya di lab):\n\n```bash\ngit checkout rentan\nnpm ci\nnpm run bukti     # lulus berarti celahnya ada\ngit checkout main\n```\n\n## Keputusan perbaikan\n\n1. ___\n2. ___\n3. ___\n\n## Yang belum dikerjakan\n\n- ___\n\n## Yang kupelajari\n\n- ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "aud-dok-readme",
+          "text": "README berisi peringatan, hasil, keputusan perbaikan, dan yang belum dikerjakan."
+        },
+        {
+          "id": "aud-dok-clone",
+          "text": "Petunjuk di README jalan dari clone baru."
+        },
+        {
+          "id": "aud-dok-kirim",
+          "text": "Tautan repositori sudah kukirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
