@@ -4657,7 +4657,103 @@ class Matrix(Sec):
         text(s, x + 1.7, y, w - 1.9, h, note, 14, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
-STYLES = {"kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
+# ---------- Angular: component tree ----------
+class Tree(St):
+    head = "Ubuntu"; body = "Ubuntu"; tsize = 28
+    pad, gap = 0.3, 0.6
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        nodes = ((10.2, 1.1), (8.9, 3.0), (11.5, 3.0), (8.2, 4.9), (9.8, 4.9), (11.5, 4.9))
+        for a, b in ((0, 1), (0, 2), (1, 3), (1, 4), (2, 5)):
+            poly(s, [(nodes[a][0] + 0.6, nodes[a][1] + 0.9), (nodes[b][0] + 0.6, nodes[b][1])], T.accent, 3)
+        for i, (x, y) in enumerate(nodes):
+            rrect(s, x, y, 1.2, 0.9, T.accent if i == 0 else T.deep, line=T.accent, adj=0.18)
+            text(s, x, y, 1.2, 0.9, "</>", 18, True, WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER, font=MONO)
+        logo(s, "white", 0.8, 0.8, 1.1)
+        text(s, 0.8, 2.3, 6, 0.3, spec.get("kicker", "KELAS"), 14, True, T.accent, gap=0, spc=3)
+        text(s, 0.8, 2.8, 7.0, 2.2, sl["title"], 44, True, WHITE, gap=0, font=self.head)
+        text(s, 0.8, 5.2, 6.6, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 0.35, H, T.ink); rect(s, 0.35, 0, 0.08, H, T.accent)
+        rrect(s, 0.8, 0.35, 3.6, 0.36, T.light, adj=0.5)
+        text(s, 0.8, 0.35, 3.6, 0.36, "<" + sl.get("kicker", "KELAS").lower().replace(" ", "-") + " />", 11, color=T.accent, gap=0, font=MONO, anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER)
+        self.title(s, 0.8, 0.85, 11, sl["title"])
+        logo(s, "accent", 12.2, 0.4, 0.6)
+        return (0.8, 1.9, 11.9, 4.9)
+
+    def rowbg(self, s, x, y, w, h, i):
+        rrect(s, x, y + 0.06, w, h - 0.12, T.card, line=T.line, adj=0.15)
+
+    def mark(self, s, x, cy, i):
+        poly(s, [(x, cy - 0.22), (x, cy), (x + 0.28, cy)], T.accent, 2.5)
+        oval(s, x + 0.24, cy - 0.08, 0.16, 0.16, T.accent)
+
+
+# ---------- Dart: target boards ----------
+class Dartboard(St):
+    head = "DejaVu Sans"; tsize = 27
+    pad, gap = 0.2, 0.7
+
+    def rings(self, s, cx, cy, r, colors):
+        for i, c in enumerate(colors):
+            k = r * (1 - i / len(colors))
+            oval(s, cx - k, cy - k, 2 * k, 2 * k, c)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.rings(s, 10.3, 3.75, 2.7, (T.deep, T.accent, T.light, T.accent, WHITE))
+        shape(s, M.RIGHT_ARROW, 10.3, 2.35, 2.3, 0.4, T.amber, rot=-35)
+        logo(s, "white", 0.8, 0.8, 1.1)
+        text(s, 0.8, 2.3, 6, 0.3, spec.get("kicker", "KELAS"), 14, True, T.amber, gap=0, spc=3)
+        text(s, 0.8, 2.8, 6.6, 2.2, sl["title"], 42, True, WHITE, gap=0, font=self.head)
+        text(s, 0.8, 5.2, 6.4, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 1.55, T.card); rect(s, 0, 1.55, W, 0.04, T.accent)
+        text(s, 0.6, 0.25, 8, 0.3, sl.get("kicker", "KELAS"), 12, True, T.accent, gap=0, spc=2)
+        self.title(s, 0.6, 0.62, 10.8, sl["title"])
+        self.rings(s, 12.3, 0.78, 0.55, (T.ink, WHITE, T.accent, WHITE, T.ink))
+        return (0.6, 1.9, 12.1, 4.9)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x + 0.8, y + h - 0.02, w - 0.8, 0.015, T.line)
+
+    def mark(self, s, x, cy, i):
+        self.rings(s, x + 0.22, cy, 0.22, (T.accent, WHITE, T.accent))
+
+
+# ---------- Go: channel pipeline ----------
+class Pipeline(St):
+    head = "Liberation Sans"; body = "Liberation Sans"; tsize = 31
+    pad, gap = 0.2, 0.75
+
+    def pipe(self, s, y):
+        rect(s, 0, y, W, 0.07, T.accent)
+        for k in range(6): rrect(s, 1.0 + k * 2.2, y - 0.09, 0.5, 0.25, T.ink, line=T.accent, adj=0.5)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.accent)
+        rect(s, 0, 4.9, W, 2.6, T.ink); self.pipe(s, 4.87)
+        logo(s, "white", 10.3, 1.0, 2.3)
+        text(s, 0.8, 1.0, 6, 0.3, spec.get("kicker", "KELAS"), 14, True, T.ink, gap=0, spc=3)
+        text(s, 0.8, 1.5, 9.0, 2.8, sl["title"], 46, True, T.ink, gap=0, font=self.head)
+        text(s, 0.8, 5.6, 10, 1.0, spec.get("subtitle", ""), 18, color=WHITE, gap=0)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.3, 8, 0.3, "// " + sl.get("kicker", "KELAS").lower(), 13, color=T.grey, gap=0, font=MONO)
+        self.title(s, 0.6, 0.7, 11, sl["title"])
+        self.pipe(s, 1.55)
+        logo(s, "accent", 12.0, 0.35, 0.8)
+        return (0.6, 2.0, 12.1, 4.8)
+
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x, y + 0.06, w, h - 0.12, T.card, adj=0.5)
+
+    def mark(self, s, x, cy, i):
+        shape(s, M.CHEVRON, x + 0.05, cy - 0.14, 0.4, 0.28, T.accent)
+
+
+STYLES = {"angular": Tree, "dart": Dartboard, "golang": Pipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
           "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
