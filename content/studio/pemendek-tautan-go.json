@@ -1,0 +1,526 @@
+{
+  "slug": "pemendek-tautan-go",
+  "title": "API Pemendek Tautan dengan Go",
+  "summary": "Bangun REST API pemendek tautan dengan Go dan net/http: alias dan kode acak, pengalihan 302 dengan hitungan klik, penyimpanan SQLite, validasi URL, API key, test dengan httptest, lalu online-kan di Render.",
+  "level": "menengah",
+  "est_hours": 11,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "brief-pemendek-tautan",
+      "title": "Pahami apa yang akan kamu bangun",
+      "est_minutes": 20,
+      "body": "## Tautan panjang, masalah nyata\n\nAlamat seperti `https://contoh.sch.id/pengumuman/2026/11/jadwal-ujian-akhir-semester-ganjil?utm_source=grup` susah diketik, jelek di poster, dan sering terpotong saat dibagikan. Pemendek tautan menukarnya dengan sesuatu seperti `https://tautanmu.example/ujian`, lalu mengalihkan pengunjung ke alamat asli sambil menghitung jumlah kunjungan.\n\nKamu akan membangun layanan itu sebagai **REST API** dengan Go. Tidak ada tampilan web di versi pertama: yang dinilai adalah kontrak API yang jelas, kode yang rapi, dan keamanan dasar.\n\n## Yang perlu kamu kerjakan\n\n1. Lengkapi kalimat: **\"Layanan ini dipakai oleh ___ untuk ___.\"** Contoh: \"dipakai panitia acara sekolah untuk membagikan tautan pendaftaran dan melihat berapa kali diklik\".\n2. Tulis siapa yang boleh **membuat** tautan dan siapa yang boleh **mengunjungi** tautan. Jawaban untuk keduanya berbeda, dan itu memengaruhi rancangan keamananmu.\n3. Tulis batas versi pertama. Saran: satu pemilik dengan satu API key, tanpa akun pengguna, tanpa dasbor web.\n4. Salin template di bagian Bahan ke catatanmu.\n\n## Bekal sebelum mulai\n\nKamu perlu sudah nyaman dengan dasar Go (struct, error, interface, `net/http`) dan pernah memakai terminal serta Git. Kalau belum, kerjakan kelas Go lebih dulu.\n\n> Pemendek tautan yang bisa dipakai siapa saja cepat disalahgunakan untuk menyamarkan tautan penipuan. Karena itu hanya pemegang API key yang boleh membuat tautan.",
+      "materials": [
+        {
+          "id": "pt-brief-templat",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "markdown",
+          "content": "# Brief pemendek tautan\n\nDipakai oleh: ___ untuk ___\nYang boleh membuat tautan: ___\nYang boleh mengunjungi: ___\nTidak dikerjakan di versi pertama: ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-brief-pemakai",
+          "text": "Aku sudah menulis siapa pemakai layanan ini dan untuk apa."
+        },
+        {
+          "id": "pt-brief-akses",
+          "text": "Aku bisa membedakan siapa yang boleh membuat dan siapa yang boleh mengunjungi tautan."
+        },
+        {
+          "id": "pt-brief-batas",
+          "text": "Aku sudah menulis batas versi pertama."
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "fitur-dan-risiko-tautan",
+      "title": "Petakan fitur dan hal yang bisa salah",
+      "est_minutes": 30,
+      "body": "## Dari keinginan ke fitur\n\nTulis dulu keinginan pemakai dengan bahasa sehari-hari, baru terjemahkan menjadi operasi pada satu data: **tautan**.\n\n| Keinginan | Operasi | Prioritas |\n| --- | --- | --- |\n| Memendekkan alamat | buat | wajib |\n| Memilih nama sendiri, misalnya `/ujian` | buat dengan alias | wajib |\n| Dialihkan saat tautan pendek dibuka | kunjungi | wajib |\n| Melihat jumlah klik | baca | wajib |\n| Menghapus tautan yang sudah tidak dipakai | hapus | wajib |\n| Tautan kedaluwarsa otomatis | | nanti |\n| Kode QR | | nanti |\n\n## Yang perlu kamu kerjakan\n\n1. Salin tabel di atas, lalu sesuaikan prioritasnya dengan brief-mu. Jaga daftar **wajib** tetap kecil.\n2. Tulis minimal lima hal yang bisa salah. Pancingan: alamat tidak sah, alias sudah dipakai, kode tidak ada, orang tanpa izin mencoba membuat tautan, body request sangat besar.\n3. Pikirkan penyalahgunaan: apa jadinya bila seseorang menyimpan `javascript:alert(1)` sebagai \"alamat tujuan\"? Atau alamat seperti `https://bank.example@situs-jahat.example`, yang sengaja terlihat seperti situs bank?\n4. Tulis apa yang terjadi bila dua pengunjung membuka tautan yang sama pada saat yang persis sama. Hitungan klik tidak boleh hilang.\n\nDaftar \"yang bisa salah\" ini nanti berubah menjadi kode status HTTP dan kasus test.",
+      "materials": [],
+      "checks": [
+        {
+          "id": "pt-ide-prioritas",
+          "text": "Setiap fitur sudah kutandai wajib atau nanti."
+        },
+        {
+          "id": "pt-ide-gagal",
+          "text": "Aku menulis minimal lima hal yang bisa salah."
+        },
+        {
+          "id": "pt-ide-salahguna",
+          "text": "Aku menulis minimal satu cara layanan ini bisa disalahgunakan."
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-stack-go",
+      "title": "Siapkan Go dan pahami pilihan stack",
+      "est_minutes": 25,
+      "body": "## Sesedikit mungkin dependensi\n\n| Bagian | Pilihan | Alasan singkat |\n| --- | --- | --- |\n| Bahasa | Go 1.27 | Hasilnya satu berkas biner, alat test bawaan |\n| HTTP dan routing | `net/http` (pustaka standar) | Sejak Go 1.22 router bawaan mengerti method dan `{wildcard}` |\n| JSON | `encoding/json` | Bawaan |\n| Database | SQLite lewat `database/sql` | Satu berkas, tanpa server database terpisah |\n| Driver | `modernc.org/sqlite` | Ditulis dalam Go murni, jadi tidak butuh compiler C untuk membangun aplikasi |\n| Test | `testing` + `net/http/httptest` | Menguji handler tanpa membuka port |\n\nSatu-satunya dependensi luar adalah driver database. Framework seperti Gin atau Echo sah dipakai, tetapi untuk enam route kamu belum membutuhkannya.\n\nSQLite cocok untuk layanan kecil dengan satu instance. Kalau nanti aplikasimu berjalan di beberapa server sekaligus, pindah ke PostgreSQL. Karena kodenya memakai `database/sql`, yang berubah terutama driver dan sedikit SQL.\n\n## Yang perlu kamu siapkan\n\n1. Pasang Go dari go.dev/dl, lalu jalankan `go version`. Proyek ini butuh Go 1.26 atau lebih baru (ditulis dan diuji dengan Go 1.27.4).\n2. Pastikan `git` dan `curl` tersedia. Di Windows, jalankan perintah proyek ini di **Git Bash** atau WSL agar tanda kutip pada `curl` berperilaku sama.\n3. Siapkan editor, misalnya VS Code dengan ekstensi Go.\n4. Buat akun GitHub kalau belum punya.",
+      "materials": [
+        {
+          "id": "pt-tek-unduh",
+          "kind": "tautan",
+          "name": "Unduh Go",
+          "url": "https://go.dev/dl/"
+        },
+        {
+          "id": "pt-tek-route",
+          "kind": "tautan",
+          "name": "Blog Go: routing di Go 1.22",
+          "url": "https://go.dev/blog/routing-enhancements"
+        },
+        {
+          "id": "pt-tek-sqlite",
+          "kind": "tautan",
+          "name": "Dokumentasi driver modernc.org/sqlite",
+          "url": "https://pkg.go.dev/modernc.org/sqlite"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-tek-go",
+          "text": "go version menampilkan Go 1.26 atau lebih baru."
+        },
+        {
+          "id": "pt-tek-alat",
+          "text": "git dan curl bisa dijalankan dari terminalku."
+        },
+        {
+          "id": "pt-tek-alasan",
+          "text": "Aku bisa menjelaskan kenapa proyek ini memakai SQLite dan net/http."
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-api-dan-tabel-tautan",
+      "title": "Rancang endpoint, status, dan tabel",
+      "est_minutes": 45,
+      "body": "## Kontrak dulu\n\n![Enam endpoint dengan kode status sukses dan gagalnya, tanda mana yang butuh API key, dan kolom tabel links](/studio/pemendek-tautan-go/kontrak-api.svg)\n\nPerhatikan pembagiannya. Semua yang berada di bawah `/api/` adalah urusan **pemilik** dan butuh API key. `GET /{code}` terbuka untuk **siapa saja**, karena itulah tautan yang dibagikan.\n\n## Keputusan yang perlu kamu pahami\n\n- **302, bukan 301.** Status 301 berarti pindah permanen, sehingga browser menyimpannya dan kunjungan berikutnya tidak sampai ke servermu. Klik jadi tidak terhitung dan tautan yang dihapus masih \"hidup\" di browser orang.\n- **409 Conflict** untuk alias yang sudah dipakai. Request-nya sah, tetapi bertabrakan dengan data yang ada.\n- **422** untuk data yang terbaca tetapi melanggar aturan, **400** untuk body yang tidak bisa dibaca.\n- Alias `api` dan `health` dilarang karena bentrok dengan route aplikasi.\n- Kode acak 7 karakter dibuat dengan `crypto/rand`, sehingga tidak berurutan dan sulit ditebak.\n\n## Yang perlu kamu kerjakan\n\n1. Salin rancangan di bagian Bahan ke `rancangan.md`, lalu sesuaikan dengan hasil brainstorming-mu.\n2. Cocokkan setiap \"hal yang bisa salah\" yang kamu tulis dengan satu kode status.\n3. Tulis contoh satu request dan satu respons untuk `POST /api/links`.",
+      "materials": [
+        {
+          "id": "pt-ran-rancangan",
+          "kind": "kode",
+          "name": "rancangan.md",
+          "lang": "markdown",
+          "content": "# Rancangan API pemendek tautan\n\n| Method | Path | API key | Sukses | Gagal |\n| --- | --- | --- | --- | --- |\n| GET | /health | tidak | 200 | 500 |\n| POST | /api/links | ya | 201 | 400, 401, 409, 413, 422 |\n| GET | /api/links?limit=20 | ya | 200 | 400, 401 |\n| GET | /api/links/{code} | ya | 200 | 401, 404 |\n| DELETE | /api/links/{code} | ya | 204 | 401, 404 |\n| GET | /{code} | tidak | 302 | 404 |\n\n## Bentuk data\n\nRequest `POST /api/links`:\n\n    {\"url\": \"https://go.dev/doc/\", \"alias\": \"dok-go\"}\n\n`alias` boleh dikosongkan. Respons 201:\n\n    {\"code\": \"dok-go\", \"url\": \"https://go.dev/doc/\", \"hits\": 0,\n     \"created_at\": \"2026-12-05T10:00:00Z\", \"short_url\": \"http://localhost:8080/dok-go\"}\n\nSemua error: `{\"error\": \"pesan\"}`\n\n## Tabel links\n\n| Kolom | Tipe | Aturan |\n| --- | --- | --- |\n| code | TEXT | PRIMARY KEY |\n| url | TEXT | NOT NULL, hanya http atau https |\n| hits | INTEGER | NOT NULL DEFAULT 0 |\n| created_at | INTEGER | NOT NULL, waktu Unix |\n\n## Aturan alias\n\n3-32 karakter: huruf, angka, `-`, `_`. Tidak boleh `api` atau `health`.\n"
+        },
+        {
+          "id": "pt-ran-status",
+          "kind": "tautan",
+          "name": "MDN: kode status HTTP",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-ran-tabel",
+          "text": "Aku punya tabel endpoint beserta kode status sukses dan gagalnya."
+        },
+        {
+          "id": "pt-ran-redirect",
+          "text": "Aku bisa menjelaskan kenapa pengalihan memakai 302, bukan 301."
+        },
+        {
+          "id": "pt-ran-contoh",
+          "text": "rancangan.md memuat contoh request dan respons POST /api/links."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "kerangka-server-go",
+      "title": "Buat kerangka server yang bisa dimatikan rapi",
+      "est_minutes": 45,
+      "body": "## Target: server menyala\n\nDi akhir langkah ini `GET /health` menjawab `ok`, dan Ctrl+C mematikan server dengan rapi.\n\n## Langkah-langkah\n\n1. Buat proyek. Ganti `NAMAMU` dengan nama akun GitHub-mu:\n\n```bash\nmkdir pemendek-tautan\ncd pemendek-tautan\ngit init\ngo mod init github.com/NAMAMU/pemendek-tautan\n```\n\n2. Buat `.gitignore` dan `main.go` dari bagian Bahan.\n3. Jalankan `go run .`, lalu di terminal kedua jalankan `curl -i localhost:8080/health`.\n4. Tekan Ctrl+C di terminal server. Harus muncul `mematikan server`, tanpa pesan error.\n5. Commit:\n\n```bash\ngit add .\ngit commit -m \"Kerangka server\"\n```\n\n## Kenapa `main` memanggil `jalankan`\n\n`log.Fatal` langsung menghentikan proses tanpa menjalankan `defer`. Dengan memindahkan isi program ke `jalankan() error`, semua `defer` (misalnya menutup database nanti) sempat berjalan, dan `log.Fatal` hanya ada di satu tempat.\n\nServer berjalan di goroutine terpisah. `select` menunggu salah satu dari dua kejadian: server gagal menyala (misalnya port dipakai program lain), atau sistem mengirim sinyal berhenti. Pada kasus kedua, `Shutdown` memberi request yang sedang berjalan waktu sampai 10 detik untuk selesai.\n\nTimeout pada `http.Server` juga penting: tanpanya, klien yang sengaja lambat bisa menahan koneksi sangat lama.",
+      "materials": [
+        {
+          "id": "pt-ker-gitignore",
+          "kind": "kode",
+          "name": ".gitignore",
+          "lang": "text",
+          "content": "pemendek-tautan\n/app\nlinks.db\n.env\n"
+        },
+        {
+          "id": "pt-ker-main",
+          "kind": "kode",
+          "name": "main.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"cmp\"\n\t\"context\"\n\t\"fmt\"\n\t\"log\"\n\t\"net/http\"\n\t\"os\"\n\t\"os/signal\"\n\t\"syscall\"\n\t\"time\"\n)\n\nfunc main() {\n\tif err := jalankan(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n\nfunc jalankan() error {\n\tport := cmp.Or(os.Getenv(\"PORT\"), \"8080\")\n\n\tmux := http.NewServeMux()\n\tmux.HandleFunc(\"GET /health\", func(w http.ResponseWriter, r *http.Request) {\n\t\tfmt.Fprintln(w, \"ok\")\n\t})\n\n\tsrv := &http.Server{\n\t\tAddr:              \":\" + port,\n\t\tHandler:           mux,\n\t\tReadHeaderTimeout: 5 * time.Second,\n\t\tReadTimeout:       10 * time.Second,\n\t\tWriteTimeout:      10 * time.Second,\n\t\tIdleTimeout:       60 * time.Second,\n\t}\n\n\tctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\n\tdefer stop()\n\n\tgalat := make(chan error, 1)\n\tgo func() { galat <- srv.ListenAndServe() }()\n\tlog.Printf(\"mendengarkan di :%s\", port)\n\n\tselect {\n\tcase err := <-galat:\n\t\treturn err // misalnya port sedang dipakai\n\tcase <-ctx.Done():\n\t}\n\n\tbatas, batal := context.WithTimeout(context.Background(), 10*time.Second)\n\tdefer batal()\n\tlog.Println(\"mematikan server\")\n\treturn srv.Shutdown(batas)\n}\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-ker-health",
+          "text": "curl ke /health menjawab 200 dengan teks ok."
+        },
+        {
+          "id": "pt-ker-henti",
+          "text": "Ctrl+C mematikan server tanpa pesan error."
+        },
+        {
+          "id": "pt-ker-commit",
+          "text": "Kerangka server sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "lapisan-data-sqlite",
+      "title": "Tulis lapisan data dengan SQLite",
+      "est_minutes": 75,
+      "body": "## Satu tempat untuk semua SQL\n\n`store.go` adalah satu-satunya berkas yang tahu soal database. Handler nanti hanya memanggil method seperti `Buat` atau `Kunjungi`, dan mengenali kegagalan lewat dua sentinel error: `errTidakAda` dan `errTerpakai`.\n\n## Langkah-langkah\n\n1. Buat `store.go` dari bagian Bahan.\n2. Unduh driver dan rapikan modul:\n\n```bash\ngo get modernc.org/sqlite@v1.64.0\ngo mod tidy\ngo vet ./...\n```\n\nKompilasi pertama driver ini agak lama. Berikutnya hasilnya diambil dari cache.\n\n3. Buka `go.mod` dan `go.sum`. Keduanya ikut di-commit.\n4. Commit dengan pesan `Tambah lapisan data SQLite`.\n\n## Bagian yang layak dibaca pelan-pelan\n\n- **Placeholder `?`.** Nilai dari pengguna dikirim terpisah dari teks SQL, sehingga tidak bisa berubah menjadi perintah SQL. Jangan pernah menyusun query dengan menyambung string dari input.\n- **`ON CONFLICT (code) DO NOTHING RETURNING`.** Kalau kode sudah ada, tidak ada baris yang dikembalikan, lalu `Scan` menghasilkan `sql.ErrNoRows`. Kamu tidak perlu memeriksa dulu baru menyimpan, yang rawan balapan antar-request.\n- **`hits = hits + 1`** dikerjakan database dalam satu perintah. Kalau kamu membaca angkanya, menambah di Go, lalu menulis kembali, dua klik bersamaan bisa terhitung satu.\n- **`defer rows.Close()`** dan **`rows.Err()`** wajib saat membaca banyak baris.\n- **`SetMaxOpenConns(1)`** mencegah error `database is locked` dengan mengantrekan semua query lewat satu koneksi.\n\nMethod di `store.go` belum dipakai `main`. Itu wajar: Go hanya menolak import dan variabel lokal yang tidak dipakai.",
+      "materials": [
+        {
+          "id": "pt-dat-store",
+          "kind": "kode",
+          "name": "store.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"context\"\n\t\"database/sql\"\n\t\"errors\"\n\t\"fmt\"\n\t\"time\"\n\n\t_ \"modernc.org/sqlite\" // mendaftarkan driver \"sqlite\" ke database/sql\n)\n\nvar (\n\terrTidakAda = errors.New(\"tautan tidak ditemukan\")\n\terrTerpakai = errors.New(\"kode sudah dipakai\")\n)\n\ntype Link struct {\n\tCode      string    `json:\"code\"`\n\tURL       string    `json:\"url\"`\n\tHits      int       `json:\"hits\"`\n\tCreatedAt time.Time `json:\"created_at\"`\n}\n\ntype Store struct{ db *sql.DB }\n\nconst skema = `\nCREATE TABLE IF NOT EXISTS links (\n\tcode       TEXT    PRIMARY KEY,\n\turl        TEXT    NOT NULL,\n\thits       INTEGER NOT NULL DEFAULT 0,\n\tcreated_at INTEGER NOT NULL\n)`\n\nconst kolom = \"code, url, hits, created_at\"\n\nfunc bukaStore(path string) (*Store, error) {\n\tdb, err := sql.Open(\"sqlite\", path)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"buka database: %w\", err)\n\t}\n\t// Satu koneksi: SQLite hanya mengizinkan satu penulis pada satu waktu.\n\t// Cukup untuk proyek ini; bila trafik besar, pindah ke PostgreSQL.\n\tdb.SetMaxOpenConns(1)\n\tif _, err := db.Exec(skema); err != nil {\n\t\tdb.Close()\n\t\treturn nil, fmt.Errorf(\"buat tabel: %w\", err)\n\t}\n\treturn &Store{db: db}, nil\n}\n\nfunc (s *Store) Close() error { return s.db.Close() }\n\nfunc (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }\n\n// scan dipenuhi oleh *sql.Row dan *sql.Rows.\ntype scanner interface{ Scan(dest ...any) error }\n\nfunc bacaLink(r scanner) (Link, error) {\n\tvar l Link\n\tvar dibuat int64\n\tif err := r.Scan(&l.Code, &l.URL, &l.Hits, &dibuat); err != nil {\n\t\treturn Link{}, err\n\t}\n\tl.CreatedAt = time.Unix(dibuat, 0).UTC()\n\treturn l, nil\n}\n\nfunc (s *Store) Buat(ctx context.Context, code, url string) (Link, error) {\n\tl, err := bacaLink(s.db.QueryRowContext(ctx,\n\t\t\"INSERT INTO links (code, url, created_at) VALUES (?, ?, ?) ON CONFLICT (code) DO NOTHING RETURNING \"+kolom,\n\t\tcode, url, time.Now().Unix()))\n\tif errors.Is(err, sql.ErrNoRows) {\n\t\treturn Link{}, errTerpakai\n\t}\n\treturn l, err\n}\n\nfunc (s *Store) Ambil(ctx context.Context, code string) (Link, error) {\n\tl, err := bacaLink(s.db.QueryRowContext(ctx, \"SELECT \"+kolom+\" FROM links WHERE code = ?\", code))\n\tif errors.Is(err, sql.ErrNoRows) {\n\t\treturn Link{}, errTidakAda\n\t}\n\treturn l, err\n}\n\n// Kunjungi menambah hits dan mengembalikan URL tujuan dalam satu perintah SQL,\n// sehingga dua kunjungan bersamaan tidak saling menimpa hitungan.\nfunc (s *Store) Kunjungi(ctx context.Context, code string) (string, error) {\n\tvar url string\n\terr := s.db.QueryRowContext(ctx, \"UPDATE links SET hits = hits + 1 WHERE code = ? RETURNING url\", code).Scan(&url)\n\tif errors.Is(err, sql.ErrNoRows) {\n\t\treturn \"\", errTidakAda\n\t}\n\treturn url, err\n}\n\nfunc (s *Store) Daftar(ctx context.Context, limit int) ([]Link, error) {\n\trows, err := s.db.QueryContext(ctx, \"SELECT \"+kolom+\" FROM links ORDER BY created_at DESC, rowid DESC LIMIT ?\", limit)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\n\tdaftar := []Link{} // bukan nil, agar JSON-nya [] dan bukan null\n\tfor rows.Next() {\n\t\tl, err := bacaLink(rows)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tdaftar = append(daftar, l)\n\t}\n\treturn daftar, rows.Err()\n}\n\nfunc (s *Store) Hapus(ctx context.Context, code string) error {\n\thasil, err := s.db.ExecContext(ctx, \"DELETE FROM links WHERE code = ?\", code)\n\tif err != nil {\n\t\treturn err\n\t}\n\tn, err := hasil.RowsAffected()\n\tif err != nil {\n\t\treturn err\n\t}\n\tif n == 0 {\n\t\treturn errTidakAda\n\t}\n\treturn nil\n}\n"
+        },
+        {
+          "id": "pt-dat-sql",
+          "kind": "tautan",
+          "name": "Tutorial Go: mengakses database relasional",
+          "url": "https://go.dev/doc/tutorial/database-access"
+        },
+        {
+          "id": "pt-dat-injeksi",
+          "kind": "tautan",
+          "name": "Go: menghindari SQL injection",
+          "url": "https://go.dev/doc/database/sql-injection"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-dat-vet",
+          "text": "go vet ./... lolos tanpa pesan."
+        },
+        {
+          "id": "pt-dat-modul",
+          "text": "go.mod memuat modernc.org/sqlite dan go.sum sudah terbentuk."
+        },
+        {
+          "id": "pt-dat-placeholder",
+          "text": "Aku bisa menjelaskan kenapa query memakai placeholder ?."
+        },
+        {
+          "id": "pt-dat-commit",
+          "text": "Lapisan data sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "endpoint-buat-tautan",
+      "title": "Buat endpoint pemendek dengan validasi",
+      "est_minutes": 75,
+      "body": "## Jangan percaya input\n\n`POST /api/links` menerima data dari luar, jadi urutannya selalu: batasi ukuran, baca JSON, periksa isi, baru simpan.\n\n## Langkah-langkah\n\n1. Buat `validate.go`, `handlers.go`, dan `routes.go` dari bagian Bahan.\n2. Ganti **seluruh isi** `main.go` dengan versi di bagian Bahan. Sekarang ia membuka database dan membuat `App`.\n3. Jalankan `go run .`, lalu dari terminal kedua:\n\n```bash\ncurl -i localhost:8080/api/links -d '{\"url\":\"https://go.dev/doc/\",\"alias\":\"dok-go\"}'\ncurl -i localhost:8080/api/links -d '{\"url\":\"https://go.dev\"}'\ncurl -i localhost:8080/api/links -d '{\"url\":\"javascript:alert(1)\"}'\n```\n\nHasil yang diharapkan: 201, 201 dengan kode acak 7 karakter, lalu 422. Jalankan perintah pertama sekali lagi, kamu harus mendapat 409.\n\n4. Commit dengan pesan `Tambah endpoint buat tautan`. Berkas `links.db` tidak ikut karena sudah ada di `.gitignore`.\n\n## Perhatikan\n\n- `periksaURL` hanya meloloskan `http` dan `https`. Tanpa ini, orang bisa menyimpan skema berbahaya.\n- `http.MaxBytesReader` menghentikan pembacaan body di 4 KiB. `errors.AsType` mengenali error-nya agar bisa dijawab 413.\n- `DisallowUnknownFields` menolak field asing, misalnya `hits`, sehingga klien tahu ia salah kirim.\n- `linkRespons` **menanam** `Link`, jadi semua field-nya ikut menjadi JSON, ditambah `short_url`.\n- Error database dicatat di log, tetapi klien hanya menerima pesan umum.\n\n> Untuk sementara siapa pun yang bisa mencapai server boleh membuat tautan. Pengaman API key dipasang dua langkah lagi, sebelum layanan online.",
+      "materials": [
+        {
+          "id": "pt-buat-validate",
+          "kind": "kode",
+          "name": "validate.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"crypto/rand\"\n\t\"errors\"\n\t\"net/url\"\n\t\"regexp\"\n\t\"strings\"\n)\n\nvar polaAlias = regexp.MustCompile(`^[A-Za-z0-9_-]{3,32}$`)\n\n// Alias ini bentrok dengan route milik aplikasi.\nvar aliasTerlarang = map[string]bool{\"api\": true, \"health\": true}\n\nfunc periksaURL(mentah string) error {\n\tif len(mentah) > 2048 {\n\t\treturn errors.New(\"url paling panjang 2048 karakter\")\n\t}\n\tu, err := url.Parse(mentah)\n\tif err != nil || (u.Scheme != \"http\" && u.Scheme != \"https\") || u.Hostname() == \"\" {\n\t\treturn errors.New(\"url harus diawali http:// atau https:// dan punya nama host\")\n\t}\n\tif u.User != nil {\n\t\treturn errors.New(\"url tidak boleh memuat nama pengguna atau kata sandi\")\n\t}\n\treturn nil\n}\n\nfunc periksaAlias(alias string) error {\n\tif !polaAlias.MatchString(alias) {\n\t\treturn errors.New(\"alias 3-32 karakter: huruf, angka, - atau _\")\n\t}\n\tif aliasTerlarang[strings.ToLower(alias)] {\n\t\treturn errors.New(\"alias itu dipakai aplikasi\")\n\t}\n\treturn nil\n}\n\n// kodeAcak menghasilkan 7 karakter (a-z, 2-7), sekitar 34 miliar kemungkinan.\nfunc kodeAcak() string {\n\treturn strings.ToLower(rand.Text()[:7])\n}\n"
+        },
+        {
+          "id": "pt-buat-handlers",
+          "kind": "kode",
+          "name": "handlers.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"encoding/json\"\n\t\"errors\"\n\t\"log\"\n\t\"net/http\"\n\t\"strings\"\n)\n\ntype linkRespons struct {\n\tLink\n\tShortURL string `json:\"short_url\"`\n}\n\nfunc (a *App) respons(l Link) linkRespons {\n\treturn linkRespons{Link: l, ShortURL: a.baseURL + \"/\" + l.Code}\n}\n\nfunc kirimJSON(w http.ResponseWriter, status int, v any) {\n\tw.Header().Set(\"Content-Type\", \"application/json\")\n\tw.WriteHeader(status)\n\tif err := json.NewEncoder(w).Encode(v); err != nil {\n\t\tlog.Println(\"encode:\", err)\n\t}\n}\n\nfunc kirimError(w http.ResponseWriter, status int, pesan string) {\n\tkirimJSON(w, status, map[string]string{\"error\": pesan})\n}\n\n// gagalServer mencatat detail di log, tetapi klien hanya menerima pesan umum.\nfunc gagalServer(w http.ResponseWriter, err error) {\n\tlog.Println(\"error:\", err)\n\tkirimError(w, http.StatusInternalServerError, \"terjadi kesalahan di server\")\n}\n\nfunc (a *App) health(w http.ResponseWriter, r *http.Request) {\n\tif err := a.store.Ping(r.Context()); err != nil {\n\t\tgagalServer(w, err)\n\t\treturn\n\t}\n\tkirimJSON(w, http.StatusOK, map[string]string{\"status\": \"ok\"})\n}\n\nfunc (a *App) buat(w http.ResponseWriter, r *http.Request) {\n\tr.Body = http.MaxBytesReader(w, r.Body, 4<<10) // 4 KiB sudah lebih dari cukup\n\n\tvar masuk struct {\n\t\tURL   string `json:\"url\"`\n\t\tAlias string `json:\"alias\"`\n\t}\n\tdec := json.NewDecoder(r.Body)\n\tdec.DisallowUnknownFields()\n\tif err := dec.Decode(&masuk); err != nil {\n\t\tif _, ok := errors.AsType[*http.MaxBytesError](err); ok {\n\t\t\tkirimError(w, http.StatusRequestEntityTooLarge, \"body terlalu besar\")\n\t\t\treturn\n\t\t}\n\t\tkirimError(w, http.StatusBadRequest, \"body harus JSON berisi url dan, bila perlu, alias\")\n\t\treturn\n\t}\n\n\tmasuk.URL = strings.TrimSpace(masuk.URL)\n\tif err := periksaURL(masuk.URL); err != nil {\n\t\tkirimError(w, http.StatusUnprocessableEntity, err.Error())\n\t\treturn\n\t}\n\tif masuk.Alias != \"\" {\n\t\tif err := periksaAlias(masuk.Alias); err != nil {\n\t\t\tkirimError(w, http.StatusUnprocessableEntity, err.Error())\n\t\t\treturn\n\t\t}\n\t}\n\n\tvar l Link\n\tvar err error\n\tif masuk.Alias != \"\" {\n\t\tl, err = a.store.Buat(r.Context(), masuk.Alias, masuk.URL)\n\t} else {\n\t\t// Kode acak hampir tidak pernah bentrok; coba lagi bila terjadi.\n\t\tfor range 5 {\n\t\t\tl, err = a.store.Buat(r.Context(), kodeAcak(), masuk.URL)\n\t\t\tif !errors.Is(err, errTerpakai) {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t}\n\tswitch {\n\tcase errors.Is(err, errTerpakai):\n\t\tkirimError(w, http.StatusConflict, err.Error())\n\tcase err != nil:\n\t\tgagalServer(w, err)\n\tdefault:\n\t\tw.Header().Set(\"Location\", \"/api/links/\"+l.Code)\n\t\tkirimJSON(w, http.StatusCreated, a.respons(l))\n\t}\n}\n"
+        },
+        {
+          "id": "pt-buat-routes",
+          "kind": "kode",
+          "name": "routes.go",
+          "lang": "go",
+          "content": "package main\n\nimport \"net/http\"\n\ntype App struct {\n\tstore   *Store\n\tbaseURL string\n}\n\nfunc (a *App) routes() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc(\"GET /health\", a.health)\n\tmux.HandleFunc(\"POST /api/links\", a.buat)\n\treturn mux\n}\n"
+        },
+        {
+          "id": "pt-buat-main",
+          "kind": "kode",
+          "name": "main.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"cmp\"\n\t\"context\"\n\t\"log\"\n\t\"net/http\"\n\t\"os\"\n\t\"os/signal\"\n\t\"strings\"\n\t\"syscall\"\n\t\"time\"\n)\n\nfunc main() {\n\tif err := jalankan(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n\nfunc jalankan() error {\n\tport := cmp.Or(os.Getenv(\"PORT\"), \"8080\")\n\n\tstore, err := bukaStore(cmp.Or(os.Getenv(\"DB_PATH\"), \"links.db\"))\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer store.Close()\n\n\tapp := &App{\n\t\tstore:   store,\n\t\tbaseURL: strings.TrimRight(cmp.Or(os.Getenv(\"BASE_URL\"), os.Getenv(\"RENDER_EXTERNAL_URL\"), \"http://localhost:\"+port), \"/\"),\n\t}\n\n\tsrv := &http.Server{\n\t\tAddr:              \":\" + port,\n\t\tHandler:           app.routes(),\n\t\tReadHeaderTimeout: 5 * time.Second,\n\t\tReadTimeout:       10 * time.Second,\n\t\tWriteTimeout:      10 * time.Second,\n\t\tIdleTimeout:       60 * time.Second,\n\t}\n\n\tctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\n\tdefer stop()\n\n\tgalat := make(chan error, 1)\n\tgo func() { galat <- srv.ListenAndServe() }()\n\tlog.Printf(\"mendengarkan di :%s\", port)\n\n\tselect {\n\tcase err := <-galat:\n\t\treturn err // misalnya port sedang dipakai\n\tcase <-ctx.Done():\n\t}\n\n\tbatas, batal := context.WithTimeout(context.Background(), 10*time.Second)\n\tdefer batal()\n\tlog.Println(\"mematikan server\")\n\treturn srv.Shutdown(batas)\n}\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-buat-201",
+          "text": "POST dengan alamat sah menjawab 201 beserta short_url."
+        },
+        {
+          "id": "pt-buat-409",
+          "text": "Alias yang sama dikirim dua kali menjawab 409."
+        },
+        {
+          "id": "pt-buat-422",
+          "text": "Alamat berskema javascript: ditolak dengan 422."
+        },
+        {
+          "id": "pt-buat-commit",
+          "text": "Endpoint buat tautan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "alihkan-dan-kelola-tautan",
+      "title": "Alihkan pengunjung dan kelola tautan",
+      "est_minutes": 60,
+      "body": "## Membuat tautannya hidup\n\nSekarang empat route sisanya: pengalihan, statistik, daftar, dan hapus.\n\n## Langkah-langkah\n\n1. Buat `read.go` dari bagian Bahan.\n2. Ganti isi `routes.go` dengan versi di bagian Bahan.\n3. Jalankan `go run .`, lalu:\n\n```bash\ncurl -i localhost:8080/api/links -d '{\"url\":\"https://go.dev\",\"alias\":\"coba\"}'\ncurl -i localhost:8080/coba\ncurl -i localhost:8080/api/links/coba\ncurl -i \"localhost:8080/api/links?limit=5\"\ncurl -i -X DELETE localhost:8080/api/links/coba\ncurl -i localhost:8080/coba\n```\n\nPerhatikan header `Location` pada respons 302, angka `hits` yang menjadi 1, lalu 204 dan 404 di akhir.\n\n4. Buka `http://localhost:8080/alamat-yang-kamu-buat` di browser dan lihat kamu benar-benar dialihkan.\n5. Commit dengan pesan `Tambah pengalihan dan pengelolaan tautan`.\n\n## Cara router memilih\n\n`GET /{code}` menangkap satu segmen apa pun, termasuk `/health`. Router `net/http` memilih pola yang **paling spesifik**, jadi `GET /health` tetap menang. Request `POST /coba` otomatis dijawab 405 karena hanya GET (dan HEAD) yang terdaftar.\n\nKonsekuensi kecil yang perlu kamu tahu: request `HEAD`, misalnya dari bot pratinjau tautan, juga menambah hitungan.",
+      "materials": [
+        {
+          "id": "pt-alih-read",
+          "kind": "kode",
+          "name": "read.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"errors\"\n\t\"net/http\"\n\t\"strconv\"\n)\n\n// gagalCari menjawab 404 untuk kode yang tidak ada dan 500 untuk sisanya.\nfunc gagalCari(w http.ResponseWriter, err error) {\n\tif errors.Is(err, errTidakAda) {\n\t\tkirimError(w, http.StatusNotFound, err.Error())\n\t\treturn\n\t}\n\tgagalServer(w, err)\n}\n\nfunc (a *App) alihkan(w http.ResponseWriter, r *http.Request) {\n\ttujuan, err := a.store.Kunjungi(r.Context(), r.PathValue(\"code\"))\n\tif err != nil {\n\t\tgagalCari(w, err)\n\t\treturn\n\t}\n\t// 302, bukan 301: browser menyimpan 301, sehingga kunjungan berikutnya\n\t// tidak sampai ke server dan tidak terhitung.\n\thttp.Redirect(w, r, tujuan, http.StatusFound)\n}\n\nfunc (a *App) detail(w http.ResponseWriter, r *http.Request) {\n\tl, err := a.store.Ambil(r.Context(), r.PathValue(\"code\"))\n\tif err != nil {\n\t\tgagalCari(w, err)\n\t\treturn\n\t}\n\tkirimJSON(w, http.StatusOK, a.respons(l))\n}\n\nfunc (a *App) daftar(w http.ResponseWriter, r *http.Request) {\n\tlimit := 20\n\tif teks := r.URL.Query().Get(\"limit\"); teks != \"\" {\n\t\tn, err := strconv.Atoi(teks)\n\t\tif err != nil || n < 1 || n > 100 {\n\t\t\tkirimError(w, http.StatusBadRequest, \"limit harus angka 1 sampai 100\")\n\t\t\treturn\n\t\t}\n\t\tlimit = n\n\t}\n\tdaftar, err := a.store.Daftar(r.Context(), limit)\n\tif err != nil {\n\t\tgagalServer(w, err)\n\t\treturn\n\t}\n\thasil := make([]linkRespons, 0, len(daftar))\n\tfor _, l := range daftar {\n\t\thasil = append(hasil, a.respons(l))\n\t}\n\tkirimJSON(w, http.StatusOK, hasil)\n}\n\nfunc (a *App) hapus(w http.ResponseWriter, r *http.Request) {\n\tif err := a.store.Hapus(r.Context(), r.PathValue(\"code\")); err != nil {\n\t\tgagalCari(w, err)\n\t\treturn\n\t}\n\tw.WriteHeader(http.StatusNoContent)\n}\n"
+        },
+        {
+          "id": "pt-alih-routes",
+          "kind": "kode",
+          "name": "routes.go",
+          "lang": "go",
+          "content": "package main\n\nimport \"net/http\"\n\ntype App struct {\n\tstore   *Store\n\tbaseURL string\n}\n\nfunc (a *App) routes() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc(\"GET /health\", a.health)\n\tmux.HandleFunc(\"POST /api/links\", a.buat)\n\tmux.HandleFunc(\"GET /api/links\", a.daftar)\n\tmux.HandleFunc(\"GET /api/links/{code}\", a.detail)\n\tmux.HandleFunc(\"DELETE /api/links/{code}\", a.hapus)\n\tmux.HandleFunc(\"GET /{code}\", a.alihkan)\n\treturn mux\n}\n"
+        },
+        {
+          "id": "pt-alih-mux",
+          "kind": "tautan",
+          "name": "Dokumentasi ServeMux: pola dan prioritas",
+          "url": "https://pkg.go.dev/net/http#hdr-Patterns-ServeMux"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-alih-302",
+          "text": "Membuka tautan pendek menjawab 302 ke alamat asli."
+        },
+        {
+          "id": "pt-alih-hits",
+          "text": "Angka hits bertambah setelah tautan dikunjungi."
+        },
+        {
+          "id": "pt-alih-hapus",
+          "text": "Hapus menjawab 204, lalu tautan itu menjawab 404."
+        },
+        {
+          "id": "pt-alih-commit",
+          "text": "Pengalihan dan pengelolaan tautan sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "api-key-dan-log",
+      "title": "Kunci endpoint pemilik dan catat request",
+      "est_minutes": 60,
+      "body": "## Dua middleware\n\n![Perjalanan request: log membungkus semua route, API key hanya menjaga route di bawah /api, pengalihan tetap terbuka](/studio/pemendek-tautan-go/alur-request.svg)\n\nMiddleware adalah fungsi yang membungkus handler. `catat` membungkus seluruh router, sedangkan `wajibKunci` hanya membungkus route milik pemilik.\n\n## Langkah-langkah\n\n1. Buat `middleware.go` dari bagian Bahan.\n2. Ganti isi `routes.go` dan `main.go` dengan versi terbaru di bagian Bahan.\n3. Buat API key acak, lalu jalankan server:\n\n```bash\nexport API_KEY=$(openssl rand -hex 24)\necho $API_KEY\ngo run .\n```\n\nTidak ada `openssl`? Isi `API_KEY` dengan teks acak panjang buatanmu, minimal 16 karakter.\n\n4. Di terminal kedua, isi variabel yang sama (`export API_KEY=...`), lalu coba:\n\n```bash\ncurl -i localhost:8080/api/links\ncurl -i localhost:8080/api/links -H \"Authorization: Bearer $API_KEY\"\n```\n\nYang pertama harus 401, yang kedua 200.\n\n5. Commit dengan pesan `Tambah API key dan log request`. Jangan pernah menulis kunci asli di kode atau README.\n\n## Kenapa begini\n\n- Server **menolak menyala** tanpa `API_KEY` yang cukup panjang. Lebih baik gagal saat start daripada diam-diam terbuka untuk umum.\n- `subtle.ConstantTimeCompare` membandingkan dalam waktu tetap. Perbandingan biasa bisa berhenti di karakter pertama yang beda, dan selisih waktunya membocorkan petunjuk.\n- `perekam` menanam `http.ResponseWriter` dan hanya mengganti `WriteHeader`, supaya status bisa ikut dicatat.\n- Log memakai `%q` untuk path, sehingga karakter aneh dari penyerang tidak bisa memalsukan baris log.\n- Kunci tidak pernah dicatat.",
+      "materials": [
+        {
+          "id": "pt-kunci-middleware",
+          "kind": "kode",
+          "name": "middleware.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"crypto/sha256\"\n\t\"crypto/subtle\"\n\t\"log\"\n\t\"net/http\"\n\t\"strings\"\n\t\"time\"\n)\n\n// wajibKunci hanya meneruskan request dengan header Authorization: Bearer <API_KEY>.\nfunc (a *App) wajibKunci(next http.HandlerFunc) http.HandlerFunc {\n\tbenar := sha256.Sum256([]byte(a.apiKey))\n\treturn func(w http.ResponseWriter, r *http.Request) {\n\t\tkunci, ok := strings.CutPrefix(r.Header.Get(\"Authorization\"), \"Bearer \")\n\t\t// Bandingkan hash dalam waktu tetap, agar lama respons tidak membocorkan isi kunci.\n\t\tdikirim := sha256.Sum256([]byte(kunci))\n\t\tif !ok || subtle.ConstantTimeCompare(dikirim[:], benar[:]) != 1 {\n\t\t\tw.Header().Set(\"WWW-Authenticate\", \"Bearer\")\n\t\t\tkirimError(w, http.StatusUnauthorized, \"API key tidak ada atau salah\")\n\t\t\treturn\n\t\t}\n\t\tnext(w, r)\n\t}\n}\n\n// perekam menyimpan status yang dikirim handler agar bisa dicatat di log.\ntype perekam struct {\n\thttp.ResponseWriter\n\tstatus int\n}\n\nfunc (p *perekam) WriteHeader(status int) {\n\tp.status = status\n\tp.ResponseWriter.WriteHeader(status)\n}\n\nfunc catat(next http.Handler) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tmulai := time.Now()\n\t\tp := &perekam{ResponseWriter: w, status: http.StatusOK}\n\t\tnext.ServeHTTP(p, r)\n\t\tlog.Printf(\"%s %q %d %s\", r.Method, r.URL.Path, p.status, time.Since(mulai).Round(time.Microsecond))\n\t})\n}\n"
+        },
+        {
+          "id": "pt-kunci-routes",
+          "kind": "kode",
+          "name": "routes.go",
+          "lang": "go",
+          "content": "package main\n\nimport \"net/http\"\n\ntype App struct {\n\tstore   *Store\n\tbaseURL string\n\tapiKey  string\n}\n\nfunc (a *App) routes() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc(\"GET /health\", a.health)\n\tmux.HandleFunc(\"POST /api/links\", a.wajibKunci(a.buat))\n\tmux.HandleFunc(\"GET /api/links\", a.wajibKunci(a.daftar))\n\tmux.HandleFunc(\"GET /api/links/{code}\", a.wajibKunci(a.detail))\n\tmux.HandleFunc(\"DELETE /api/links/{code}\", a.wajibKunci(a.hapus))\n\tmux.HandleFunc(\"GET /{code}\", a.alihkan) // satu-satunya yang publik selain health\n\treturn catat(mux)\n}\n"
+        },
+        {
+          "id": "pt-kunci-main",
+          "kind": "kode",
+          "name": "main.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"cmp\"\n\t\"context\"\n\t\"errors\"\n\t\"log\"\n\t\"net/http\"\n\t\"os\"\n\t\"os/signal\"\n\t\"strings\"\n\t\"syscall\"\n\t\"time\"\n)\n\nfunc main() {\n\tif err := jalankan(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n\nfunc jalankan() error {\n\tport := cmp.Or(os.Getenv(\"PORT\"), \"8080\")\n\n\tapiKey := os.Getenv(\"API_KEY\")\n\tif len(apiKey) < 16 {\n\t\treturn errors.New(\"API_KEY wajib diisi, minimal 16 karakter\")\n\t}\n\n\tstore, err := bukaStore(cmp.Or(os.Getenv(\"DB_PATH\"), \"links.db\"))\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer store.Close()\n\n\tapp := &App{\n\t\tstore:   store,\n\t\tapiKey:  apiKey,\n\t\tbaseURL: strings.TrimRight(cmp.Or(os.Getenv(\"BASE_URL\"), os.Getenv(\"RENDER_EXTERNAL_URL\"), \"http://localhost:\"+port), \"/\"),\n\t}\n\n\tsrv := &http.Server{\n\t\tAddr:              \":\" + port,\n\t\tHandler:           app.routes(),\n\t\tReadHeaderTimeout: 5 * time.Second,\n\t\tReadTimeout:       10 * time.Second,\n\t\tWriteTimeout:      10 * time.Second,\n\t\tIdleTimeout:       60 * time.Second,\n\t}\n\n\tctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)\n\tdefer stop()\n\n\tgalat := make(chan error, 1)\n\tgo func() { galat <- srv.ListenAndServe() }()\n\tlog.Printf(\"mendengarkan di :%s\", port)\n\n\tselect {\n\tcase err := <-galat:\n\t\treturn err // misalnya port sedang dipakai\n\tcase <-ctx.Done():\n\t}\n\n\tbatas, batal := context.WithTimeout(context.Background(), 10*time.Second)\n\tdefer batal()\n\tlog.Println(\"mematikan server\")\n\treturn srv.Shutdown(batas)\n}\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-kunci-start",
+          "text": "Server menolak menyala bila API_KEY kosong."
+        },
+        {
+          "id": "pt-kunci-401",
+          "text": "Request ke /api/links tanpa kunci menjawab 401."
+        },
+        {
+          "id": "pt-kunci-publik",
+          "text": "Tautan pendek tetap bisa dibuka tanpa kunci."
+        },
+        {
+          "id": "pt-kunci-log",
+          "text": "Setiap request tercatat dengan method, path, status, dan durasi."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "test-otomatis-httptest",
+      "title": "Tulis test otomatis dengan httptest",
+      "est_minutes": 75,
+      "body": "## Test tanpa membuka port\n\n`httptest` memanggil handler langsung, dan `bukaStore(\":memory:\")` memberi tiap test database kosong di memori. Tidak ada berkas yang perlu dibersihkan.\n\n## Langkah-langkah\n\n1. Buat `app_test.go` dari bagian Bahan.\n2. Jalankan:\n\n```bash\ngo test -v ./...\ngo test -cover ./...\ngo test -race ./...\n```\n\n`-race` memerlukan compiler C (misalnya `gcc`). Kalau perintah itu mengeluh soal `cgo` dan kamu tidak bisa memasangnya, lewati di laptop dan jalankan di Linux atau WSL.\n\n3. Baca `TestBuatDitolak`. Ini table-driven test: satu baris per cara request bisa ditolak.\n4. Baca `TestHitsBersamaan`. Lima puluh goroutine mengunjungi tautan yang sama, dan hitungannya harus tepat 50.\n5. Rusak kode dengan sengaja, misalnya ganti `http.StatusFound` menjadi `http.StatusMovedPermanently`. Pastikan test gagal, lalu kembalikan.\n6. Tambahkan minimal satu kasus buatanmu, misalnya `ftp://contoh.test` yang harus 422.\n7. Commit dengan pesan `Tambah test`.\n\nLog request yang muncul di sela keluaran test berasal dari middleware `catat`. Itu normal.",
+      "materials": [
+        {
+          "id": "pt-test-berkas",
+          "kind": "kode",
+          "name": "app_test.go",
+          "lang": "go",
+          "content": "package main\n\nimport (\n\t\"encoding/json\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"strings\"\n\t\"sync\"\n\t\"testing\"\n)\n\nconst kunciUji = \"kunci-khusus-untuk-test\"\n\nfunc appUji(t *testing.T) http.Handler {\n\tt.Helper()\n\tstore, err := bukaStore(\":memory:\") // database di memori, hilang setelah test\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tt.Cleanup(func() { store.Close() })\n\tapp := &App{store: store, baseURL: \"http://contoh.test\", apiKey: kunciUji}\n\treturn app.routes()\n}\n\nfunc minta(h http.Handler, method, path, body, kunci string) *httptest.ResponseRecorder {\n\treq := httptest.NewRequest(method, path, strings.NewReader(body))\n\tif kunci != \"\" {\n\t\treq.Header.Set(\"Authorization\", \"Bearer \"+kunci)\n\t}\n\trec := httptest.NewRecorder()\n\th.ServeHTTP(rec, req)\n\treturn rec\n}\n\nfunc TestBuatDitolak(t *testing.T) {\n\tkasus := []struct {\n\t\tnama, body, kunci string\n\t\tstatus            int\n\t}{\n\t\t{\"tanpa kunci\", `{\"url\":\"https://go.dev\"}`, \"\", 401},\n\t\t{\"kunci salah\", `{\"url\":\"https://go.dev\"}`, \"tebakan\", 401},\n\t\t{\"bukan JSON\", `url=go.dev`, kunciUji, 400},\n\t\t{\"field asing\", `{\"url\":\"https://go.dev\",\"hits\":99}`, kunciUji, 400},\n\t\t{\"skema javascript\", `{\"url\":\"javascript:alert(1)\"}`, kunciUji, 422},\n\t\t{\"tanpa host\", `{\"url\":\"https://\"}`, kunciUji, 422},\n\t\t{\"memuat kata sandi\", `{\"url\":\"https://a:b@go.dev\"}`, kunciUji, 422},\n\t\t{\"alias terlarang\", `{\"url\":\"https://go.dev\",\"alias\":\"health\"}`, kunciUji, 422},\n\t\t{\"alias berspasi\", `{\"url\":\"https://go.dev\",\"alias\":\"a b c\"}`, kunciUji, 422},\n\t\t{\"body raksasa\", `{\"url\":\"https://go.dev/` + strings.Repeat(\"a\", 5000) + `\"}`, kunciUji, 413},\n\t}\n\th := appUji(t)\n\tfor _, tc := range kasus {\n\t\tt.Run(tc.nama, func(t *testing.T) {\n\t\t\trec := minta(h, \"POST\", \"/api/links\", tc.body, tc.kunci)\n\t\t\tif rec.Code != tc.status {\n\t\t\t\tt.Errorf(\"status %d, want %d, body %s\", rec.Code, tc.status, rec.Body)\n\t\t\t}\n\t\t})\n\t}\n}\n\nfunc TestAlurLengkap(t *testing.T) {\n\th := appUji(t)\n\n\trec := minta(h, \"POST\", \"/api/links\", `{\"url\":\"https://go.dev/doc/\"}`, kunciUji)\n\tif rec.Code != http.StatusCreated {\n\t\tt.Fatalf(\"buat: status %d, body %s\", rec.Code, rec.Body)\n\t}\n\tvar baru linkRespons\n\tif err := json.NewDecoder(rec.Body).Decode(&baru); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif len(baru.Code) != 7 || baru.ShortURL != \"http://contoh.test/\"+baru.Code {\n\t\tt.Fatalf(\"respons tidak sesuai: %+v\", baru)\n\t}\n\n\trec = minta(h, \"GET\", \"/\"+baru.Code, \"\", \"\")\n\tif rec.Code != http.StatusFound || rec.Header().Get(\"Location\") != \"https://go.dev/doc/\" {\n\t\tt.Fatalf(\"alihkan: status %d, Location %q\", rec.Code, rec.Header().Get(\"Location\"))\n\t}\n\n\trec = minta(h, \"GET\", \"/api/links/\"+baru.Code, \"\", kunciUji)\n\tif !strings.Contains(rec.Body.String(), `\"hits\":1`) {\n\t\tt.Errorf(\"hits belum 1: %s\", rec.Body)\n\t}\n\n\tif rec = minta(h, \"DELETE\", \"/api/links/\"+baru.Code, \"\", kunciUji); rec.Code != http.StatusNoContent {\n\t\tt.Fatalf(\"hapus: status %d\", rec.Code)\n\t}\n\tif rec = minta(h, \"GET\", \"/\"+baru.Code, \"\", \"\"); rec.Code != http.StatusNotFound {\n\t\tt.Errorf(\"setelah dihapus: status %d, want 404\", rec.Code)\n\t}\n}\n\nfunc TestAliasBentrokDanDaftar(t *testing.T) {\n\th := appUji(t)\n\n\tif rec := minta(h, \"GET\", \"/api/links\", \"\", kunciUji); strings.TrimSpace(rec.Body.String()) != \"[]\" {\n\t\tt.Errorf(\"daftar kosong = %s, want []\", rec.Body)\n\t}\n\tbody := `{\"url\":\"https://go.dev\",\"alias\":\"go\"}`\n\tif rec := minta(h, \"POST\", \"/api/links\", body, kunciUji); rec.Code != http.StatusUnprocessableEntity {\n\t\tt.Errorf(\"alias terlalu pendek: status %d\", rec.Code)\n\t}\n\tbody = `{\"url\":\"https://go.dev\",\"alias\":\"belajar-go\"}`\n\tif rec := minta(h, \"POST\", \"/api/links\", body, kunciUji); rec.Code != http.StatusCreated {\n\t\tt.Fatalf(\"alias pertama: status %d\", rec.Code)\n\t}\n\tif rec := minta(h, \"POST\", \"/api/links\", body, kunciUji); rec.Code != http.StatusConflict {\n\t\tt.Errorf(\"alias kedua: status %d, want 409\", rec.Code)\n\t}\n\tif rec := minta(h, \"GET\", \"/api/links?limit=0\", \"\", kunciUji); rec.Code != http.StatusBadRequest {\n\t\tt.Errorf(\"limit=0: status %d, want 400\", rec.Code)\n\t}\n}\n\nfunc TestHitsBersamaan(t *testing.T) {\n\th := appUji(t)\n\tminta(h, \"POST\", \"/api/links\", `{\"url\":\"https://go.dev\",\"alias\":\"ramai\"}`, kunciUji)\n\n\tvar wg sync.WaitGroup\n\tfor range 50 {\n\t\twg.Go(func() { minta(h, \"GET\", \"/ramai\", \"\", \"\") })\n\t}\n\twg.Wait()\n\n\trec := minta(h, \"GET\", \"/api/links/ramai\", \"\", kunciUji)\n\tif !strings.Contains(rec.Body.String(), `\"hits\":50`) {\n\t\tt.Errorf(\"hits tidak 50: %s\", rec.Body)\n\t}\n}\n"
+        },
+        {
+          "id": "pt-test-httptest",
+          "kind": "tautan",
+          "name": "Dokumentasi net/http/httptest",
+          "url": "https://pkg.go.dev/net/http/httptest"
+        },
+        {
+          "id": "pt-test-race",
+          "kind": "tautan",
+          "name": "Go: data race detector",
+          "url": "https://go.dev/doc/articles/race_detector"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-test-lulus",
+          "text": "go test ./... lulus."
+        },
+        {
+          "id": "pt-test-rusak",
+          "text": "Aku sudah melihat test gagal saat kode sengaja kurusak."
+        },
+        {
+          "id": "pt-test-sendiri",
+          "text": "Aku menambah minimal satu kasus test sendiri."
+        },
+        {
+          "id": "pt-test-commit",
+          "text": "Test sudah di-commit."
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "uji-manual-pemendek",
+      "title": "Uji seluruh alur dengan curl",
+      "est_minutes": 30,
+      "body": "## Lihat seperti klien melihatnya\n\nTest otomatis menguji handler. Uji manual memastikan program yang **benar-benar berjalan** berperilaku sama: variabel lingkungan terbaca, database tersimpan di berkas, dan header sampai ke klien.\n\n## Langkah-langkah\n\n1. Hapus `links.db` bila ada, supaya alias `dok-go` masih bebas.\n2. Jalankan server dengan `API_KEY`.\n3. Simpan `uji-manual.sh` dari bagian Bahan, lalu di terminal kedua: `API_KEY=kunci-yang-sama bash uji-manual.sh`.\n4. Cocokkan setiap status dengan angka dalam kurung pada judulnya.\n5. Buat satu tautan lagi, matikan server dengan Ctrl+C, nyalakan lagi, lalu buka tautan itu. Tautannya harus masih ada karena tersimpan di `links.db`.\n6. Lihat log server. Pastikan tidak ada API key yang ikut tercetak.\n7. Commit `uji-manual.sh`.\n\n## Kalau hasilnya berbeda\n\n- Semua dijawab 401: nilai `API_KEY` di dua terminal tidak sama.\n- `address already in use`: masih ada server lama. Matikan, atau jalankan dengan `PORT=8081` dan `BASE=http://localhost:8081`.\n- Alias pertama langsung 409: `links.db` lama masih memuat alias itu.",
+      "materials": [
+        {
+          "id": "pt-man-skrip",
+          "kind": "kode",
+          "name": "uji-manual.sh",
+          "lang": "bash",
+          "content": "#!/usr/bin/env bash\n# Pakai: API_KEY=kunci-yang-sama-dengan-server bash uji-manual.sh\nBASE=${BASE:-http://localhost:8080}\n: \"${API_KEY:?isi variabel API_KEY dulu}\"\nAUTH=\"Authorization: Bearer $API_KEY\"\n\nlangkah() { printf '\\n\\n== %s\\n' \"$1\"; }\n\nlangkah \"health (200)\"\ncurl -sS -i \"$BASE/health\"\nlangkah \"buat tanpa kunci (401)\"\ncurl -sS -i \"$BASE/api/links\" -d '{\"url\":\"https://go.dev\"}'\nlangkah \"buat dengan alias (201)\"\ncurl -sS -i \"$BASE/api/links\" -H \"$AUTH\" -d '{\"url\":\"https://go.dev/doc/\",\"alias\":\"dok-go\"}'\nlangkah \"alias yang sama lagi (409)\"\ncurl -sS -i \"$BASE/api/links\" -H \"$AUTH\" -d '{\"url\":\"https://go.dev\",\"alias\":\"dok-go\"}'\nlangkah \"buat dengan kode acak (201)\"\ncurl -sS -i \"$BASE/api/links\" -H \"$AUTH\" -d '{\"url\":\"https://pkg.go.dev/net/http\"}'\nlangkah \"skema berbahaya (422)\"\ncurl -sS -i \"$BASE/api/links\" -H \"$AUTH\" -d '{\"url\":\"javascript:alert(1)\"}'\nlangkah \"bukan JSON (400)\"\ncurl -sS -i \"$BASE/api/links\" -H \"$AUTH\" -d 'halo'\nlangkah \"kunjungi tautan pendek (302)\"\ncurl -sS -i \"$BASE/dok-go\"\nlangkah \"statistik (200, hits bertambah)\"\ncurl -sS -i \"$BASE/api/links/dok-go\" -H \"$AUTH\"\nlangkah \"daftar (200)\"\ncurl -sS -i \"$BASE/api/links?limit=5\" -H \"$AUTH\"\nlangkah \"hapus (204)\"\ncurl -sS -i -X DELETE \"$BASE/api/links/dok-go\" -H \"$AUTH\"\nlangkah \"kunjungi setelah dihapus (404)\"\ncurl -sS -i \"$BASE/dok-go\"\necho\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-man-status",
+          "text": "Semua status dari uji-manual.sh sesuai harapan."
+        },
+        {
+          "id": "pt-man-awet",
+          "text": "Tautan masih ada setelah server dimatikan lalu dinyalakan lagi."
+        },
+        {
+          "id": "pt-man-log",
+          "text": "Log server tidak memuat API key."
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "deploy-pemendek-render",
+      "title": "Online-kan di Render",
+      "est_minutes": 60,
+      "body": "## Satu biner, satu layanan\n\n![GitHub memicu build di Render, pemilik dan pengunjung masuk lewat HTTPS, dan berkas SQLite hidup di disk sementara milik layanan](/studio/pemendek-tautan-go/deploy-render.svg)\n\nTampilan dashboard bisa berubah. Kalau berbeda, ikuti dokumentasi resmi di bagian Bahan.\n\n## Baca ini dulu: data di paket gratis tidak awet\n\nDisk layanan gratis Render bersifat **sementara**. Berkas SQLite, beserta semua tautanmu, hilang setiap kali layanan di-deploy ulang, restart, atau tidur karena 15 menit tanpa pengunjung. Paket gratis cocok untuk demo portofolio, bukan untuk tautan yang akan dicetak di poster.\n\nBila tautan harus awet: pakai layanan berbayar dengan **persistent disk**, pasang di misalnya `/var/data`, lalu isi `DB_PATH=/var/data/links.db`. Pilihan lain adalah memindahkan data ke PostgreSQL.\n\n## Langkah-langkah\n\n1. Coba dulu perintah build yang akan dipakai Render:\n\n```bash\ngo build -tags netgo -ldflags '-s -w' -o app\nAPI_KEY=kunci-percobaan-lokal ./app\n```\n\nHentikan dengan Ctrl+C.\n\n2. Buat repositori `pemendek-tautan` di GitHub, lalu push:\n\n```bash\ngit branch -M main\ngit remote add origin https://github.com/NAMAMU/pemendek-tautan.git\ngit push -u origin main\n```\n\n3. Di Render, buat **Web Service** baru dan hubungkan ke repositori itu.\n4. Isi: Language `Go`, Build Command `go build -tags netgo -ldflags '-s -w' -o app`, Start Command `./app`, Instance Type **Free**.\n5. Di **Environment**, tambahkan `API_KEY` berisi kunci acak **baru**, bukan yang kamu pakai di laptop. `PORT` dan `RENDER_EXTERNAL_URL` diisi Render sendiri, dan kodemu sudah membaca keduanya, jadi `short_url` otomatis memakai alamat publikmu.\n6. Setelah layanan dibuat, buka **Settings**, bagian **Health Checks**, klik **Edit**, isi `/health`, lalu simpan.\n7. Setelah status **Live**, jalankan: `BASE=https://NAMA-LAYANAN.onrender.com API_KEY=kunci-produksi bash uji-manual.sh`.\n\n## Kalau gagal\n\n- Log menampilkan `API_KEY wajib diisi`: variabel lingkungan belum dipasang atau kurang dari 16 karakter.\n- Request pertama lambat sekitar satu menit: layanan gratis sedang bangun dari tidur.\n- Render selalu memakai rilis Go stabil terbaru untuk layanan Go, jadi pastikan test tetap lulus di versi terbaru.",
+      "materials": [
+        {
+          "id": "pt-dep-go",
+          "kind": "tautan",
+          "name": "Render: deploy aplikasi Go",
+          "url": "https://render.com/docs/deploy-go-gin"
+        },
+        {
+          "id": "pt-dep-gratis",
+          "kind": "tautan",
+          "name": "Render: batasan paket gratis",
+          "url": "https://render.com/docs/free"
+        },
+        {
+          "id": "pt-dep-env",
+          "kind": "tautan",
+          "name": "Render: variabel lingkungan bawaan",
+          "url": "https://render.com/docs/environment-variables"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-dep-live",
+          "text": "/health di alamat publik menjawab 200."
+        },
+        {
+          "id": "pt-dep-kunci",
+          "text": "API_KEY produksi hanya ada di Environment Render, berbeda dari kunci lokal."
+        },
+        {
+          "id": "pt-dep-alur",
+          "text": "uji-manual.sh berjalan sesuai harapan terhadap alamat publik."
+        },
+        {
+          "id": "pt-dep-awet",
+          "text": "Aku paham tautan di paket gratis bisa hilang dan tahu cara mengatasinya."
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-pemendek-tautan",
+      "title": "Tulis README dan kirim hasilmu",
+      "est_minutes": 40,
+      "body": "## README menjual proyekmu\n\nOrang yang membuka repositorimu harus bisa tahu apa gunanya, mencobanya, dan melihat keputusan yang kamu ambil, tanpa membaca kode.\n\n## Yang perlu kamu kerjakan\n\n1. Salin template di bagian Bahan ke `README.md` dan ganti semua `___`.\n2. Cocokkan tabel endpoint dengan `routes.go`.\n3. Ikuti sendiri instruksi \"Jalankan lokal\" di folder hasil `git clone` yang baru. Kalau ada langkah yang kurang, lengkapi.\n4. Isi **Keputusan desain** dengan minimal dua keputusan dan alasannya, dan tulis jujur batasan penyimpanan di paket gratis.\n5. Commit dan push.\n6. Kirim alamat repositori atau layanan live-mu di halaman ringkasan proyek ini supaya tampil di profil publikmu di Ruang Materi.\n\n## Langkah lanjut\n\nPilih satu: tautan kedaluwarsa, pembatasan jumlah request per menit, migrasi ke PostgreSQL, atau halaman web kecil untuk membuat tautan. Selamat, kamu sudah merilis REST API Go yang teruji.",
+      "materials": [
+        {
+          "id": "pt-dok-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "markdown",
+          "content": "# Pemendek Tautan\n\nREST API pemendek tautan dengan Go, `net/http`, dan SQLite. Dibuat untuk ___.\n\nLive: ___\n\n## Endpoint\n\n| Method | Path | API key | Fungsi |\n| --- | --- | --- | --- |\n| GET | /health | tidak | cek layanan |\n| POST | /api/links | ya | buat tautan: `{\"url\": \"...\", \"alias\": \"...\"}` |\n| GET | /api/links?limit=20 | ya | daftar tautan |\n| GET | /api/links/{code} | ya | detail dan jumlah klik |\n| DELETE | /api/links/{code} | ya | hapus |\n| GET | /{code} | tidak | alihkan (302) |\n\nRoute ber-API key memakai header `Authorization: Bearer <API_KEY>`.\n\n## Jalankan lokal\n\n    git clone https://github.com/___/pemendek-tautan.git\n    cd pemendek-tautan\n    export API_KEY=$(openssl rand -hex 24)\n    go run .\n\nTest: `go test ./...`\n\n## Variabel lingkungan\n\n| Nama | Wajib | Bawaan |\n| --- | --- | --- |\n| API_KEY | ya (min. 16 karakter) | |\n| PORT | tidak | 8080 |\n| DB_PATH | tidak | links.db |\n| BASE_URL | tidak | RENDER_EXTERNAL_URL atau http://localhost:PORT |\n\n## Keputusan desain\n\n- ___\n- ___\n\n## Batasan\n\n- Penyimpanan: ___\n- Rencana berikutnya: ___\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "pt-dok-tabel",
+          "text": "README memuat tabel endpoint yang cocok dengan kode."
+        },
+        {
+          "id": "pt-dok-lokal",
+          "text": "Instruksi menjalankan lokal sudah kucoba dari clone baru."
+        },
+        {
+          "id": "pt-dok-keputusan",
+          "text": "Aku menulis dua keputusan desain dan batasan layananku."
+        },
+        {
+          "id": "pt-dok-kirim",
+          "text": "Alamat repositori atau layanan sudah kukirim di halaman ringkasan proyek."
+        }
+      ]
+    }
+  ]
+}
