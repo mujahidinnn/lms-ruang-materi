@@ -222,13 +222,18 @@ export default function ShareProfile(props: Props) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState("");
+  const [ready, setReady] = useState<File | null>(null);
   // Props are fixed for the page load; a saved avatar reloads the page data.
   const key = JSON.stringify(props);
   useEffect(() => {
     let src = "";
     let gone = false;
     drawCard(props, holder.current!.querySelector("svg")!).then(
-      (blob) => !gone && setPreview((src = URL.createObjectURL(blob))),
+      (blob) => {
+        if (gone) return;
+        setPreview((src = URL.createObjectURL(blob)));
+        setReady(new File([blob], "profil-ruang-materi.png", { type: "image/png" }));
+      },
       () => {},
     );
     return () => {
@@ -254,15 +259,6 @@ export default function ShareProfile(props: Props) {
       setBusy(false);
     }
   }
-
-  // Phones hand the image to any app through their share sheet. Elsewhere a
-  // dialog offers the targets; sharing never downloads on its own.
-  const share = () =>
-    run(async () => {
-      const file = await makeFile();
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: caption });
-      else dialog.current?.showModal();
-    });
 
   const download = () =>
     run(async () => {
@@ -316,7 +312,7 @@ export default function ShareProfile(props: Props) {
         {preview && <img src={preview} alt="Pratinjau gambar yang akan dibagikan" className="size-full" />}
       </div>
         <div className="flex gap-2 sm:mt-2 sm:flex-col">
-          <button type="button" disabled={busy} onClick={share} className={`${primaryButton} ${compact} sm:px-3 sm:text-sm`}><Share2 aria-hidden className="size-4" />{busy ? "Menyiapkan" : props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
+          <button type="button" disabled={busy} onClick={() => dialog.current?.showModal()} className={`${primaryButton} ${compact} sm:px-3 sm:text-sm`}><Share2 aria-hidden className="size-4" />{props.lesson ? "Pamerkan" : "Pamerkan profil"}</button>
           <button type="button" disabled={busy} onClick={download} className={`${secondaryButton} ${compact}`}><Download aria-hidden className="size-4" />Unduh gambar</button>
         </div>
         {feedback}
@@ -352,8 +348,12 @@ export default function ShareProfile(props: Props) {
             <button type="button" aria-label="Tutup" onClick={() => dialog.current?.close()} className="grid size-11 cursor-pointer place-items-center rounded-full bg-zinc-800 hover:bg-zinc-700"><X aria-hidden className="size-4" /></button>
           </div>
           {preview && <img src={preview} alt="" className="mx-auto h-44 rounded-xl border-2 border-noir" />}
+          {/* The file is already drawn: share() has to run inside the click, or browsers refuse it. */}
+          {ready && navigator.canShare?.({ files: [ready] }) && (
+            <button type="button" disabled={busy} onClick={() => run(() => navigator.share({ files: [ready], text: caption }))} className={`${secondaryButton} justify-center`}><Share2 aria-hidden className="size-4" />Bagikan lewat aplikasi</button>
+          )}
           <button type="button" disabled={busy} onClick={copyImage} className={`${primaryButton} justify-center`}><ImageIcon aria-hidden className="size-4" />Salin gambar</button>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-4 gap-2 max-[379px]:grid-cols-3">
             {targets.map(({ label, href }) => (
               <a key={label} href={href} target="_blank" rel="noopener noreferrer" className={tile}><Mark label={label} />{label}</a>
             ))}
