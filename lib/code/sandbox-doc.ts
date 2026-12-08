@@ -49,6 +49,12 @@ const PY_LOAD = async (base: string): Promise<Py> => {
 };
 const PY_RUN = async (py: Py, p: { setup: string; code: string; tests: Check[] }, ready: () => void) => {
   await py.loadPackagesFromImports(p.setup + "\n" + p.code); // sqlite3 etc. are separate packages in Pyodide
+  // Import them now too: importing pandas or scipy alone can pass the time limit.
+  // A failed or unparsable import is left for the real run to report.
+  const g = py.globals.get("dict")();
+  g.set("_src", [p.setup, p.code]);
+  py.runPython("import ast, importlib, os\nos.environ.setdefault('MPLBACKEND', 'Agg')\nfor _s in _src:\n    try:\n        for _n in ast.walk(ast.parse(_s)):\n            for _m in [a.name for a in _n.names] if isinstance(_n, ast.Import) else [_n.module] if isinstance(_n, ast.ImportFrom) and not _n.level else []:\n                try:\n                    importlib.import_module(_m)\n                except Exception:\n                    pass\n    except SyntaxError:\n        pass", { globals: g });
+  g.destroy();
   ready();
   const logs: string[] = [];
   py.setStdout({ batched: (s: string) => logs.push(s) });

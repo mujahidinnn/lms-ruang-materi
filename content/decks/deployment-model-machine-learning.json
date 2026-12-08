@@ -1,0 +1,383 @@
+{
+ "theme": "ml",
+ "deck": "Deployment Model Machine Learning",
+ "kicker": "KELAS",
+ "subtitle": "Membawa model dari notebook ke layanan yang teruji, terpantau, dan bisa dibatalkan.",
+ "slides": [
+  {
+   "title": "Deployment Model Machine Learning"
+  },
+  {
+   "title": "Model di notebook belum berguna",
+   "kicker": "DARI NOTEBOOK KE PRODUKSI",
+   "bullets": [
+    "Deployment: membuat model bisa dipakai orang atau sistem lain",
+    "Prediksi harus jalan tanpa kamu menekan Run",
+    "Input datang dari luar dan bisa salah",
+    "Hasil harus bisa diulang, dilacak, dan dibatalkan"
+   ]
+  },
+  {
+   "title": "Bagian-bagian sistem ML",
+   "kicker": "DARI NOTEBOOK KE PRODUKSI",
+   "bullets": [
+    "Artefak model: pipeline praproses dan estimator",
+    "Layanan: API atau job terjadwal",
+    "Lingkungan: versi Python dan pustaka",
+    "Pengawasan: tes, log, metrik, dan drift"
+   ],
+   "note": "Kode model hanya sebagian kecil dari sistemnya."
+  },
+  {
+   "title": "Training-serving skew",
+   "kicker": "DARI NOTEBOOK KE PRODUKSI",
+   "bullets": [
+    "Data saat melatih diproses berbeda dengan saat melayani",
+    "Contoh: satuan, urutan kolom, atau nilai kosong",
+    "Sering tidak menimbulkan error, hanya prediksi salah",
+    "Cegah dengan satu pipeline untuk keduanya"
+   ]
+  },
+  {
+   "title": "Studi kasus: prediksi churn",
+   "kicker": "DARI NOTEBOOK KE PRODUKSI",
+   "bullets": [
+    "Tebak pelanggan internet yang akan berhenti",
+    "Fitur: lama_bulan, tagihan, komplain",
+    "Keluaran: probabilitas churn antara 0 dan 1",
+    "Keputusan: hubungi bila probabilitas melewati ambang"
+   ],
+   "code": "model = make_pipeline(\n    StandardScaler(),\n    LogisticRegression(),\n)\nmodel.fit(X_latih, y_latih)"
+  },
+  {
+   "title": "Simpan sekali, muat berkali-kali",
+   "kicker": "MENYIMPAN MODEL",
+   "bullets": [
+    "Training dan serving adalah proses terpisah",
+    "Yang disimpan: seluruh pipeline, bukan hanya estimator",
+    "Pilihan: pickle, joblib, skops, ONNX",
+    "Sertakan metadata di samping file model"
+   ]
+  },
+  {
+   "title": "joblib",
+   "kicker": "MENYIMPAN MODEL",
+   "bullets": [
+    "Efisien untuk objek berisi array NumPy besar",
+    "Mendukung kompresi dan memory mapping",
+    "Berbasis pickle, risikonya sama",
+    "Muat dengan versi pustaka yang sama"
+   ],
+   "code": "import joblib\n\njoblib.dump(model, \"churn.joblib\")\nmodel = joblib.load(\"churn.joblib\")"
+  },
+  {
+   "title": "Risiko pickle",
+   "kicker": "MENYIMPAN MODEL",
+   "bullets": [
+    "Memuat file pickle bisa menjalankan kode apa saja",
+    "joblib dan cloudpickle punya risiko yang sama",
+    "Jangan muat model dari sumber yang tidak dipercaya",
+    "Checksum membantu mendeteksi file yang tertukar"
+   ],
+   "code": "import os, pickle\n\nclass Jahat:\n    def __reduce__(self):\n        return (os.system, (\"echo diretas\",))\n\npickle.loads(pickle.dumps(Jahat()))",
+   "note": "Perintah berjalan saat loads, sebelum kamu memanggil apa pun."
+  },
+  {
+   "title": "skops.io",
+   "kicker": "MENYIMPAN MODEL",
+   "bullets": [
+    "Hanya memuat tipe yang dipercaya",
+    "Periksa tipe asing sebelum memuat",
+    "Tidak menerima trusted=True",
+    "Fungsi buatan sendiri tidak bisa disimpan"
+   ],
+   "code": "import skops.io as sio\n\nsio.dump(model, \"churn.skops\")\nasing = sio.get_untrusted_types(file=\"churn.skops\")\nprint(asing)  # tinjau satu per satu\nmodel = sio.load(\"churn.skops\", trusted=asing)"
+  },
+  {
+   "title": "Model sebagai layanan HTTP",
+   "kicker": "API PREDIKSI",
+   "bullets": [
+    "Klien mengirim JSON, server membalas prediksi",
+    "POST /prediksi untuk meminta prediksi",
+    "GET /sehat untuk memeriksa layanan",
+    "Sertakan versi model di setiap respons"
+   ],
+   "code": "{\"lama_bulan\": 3, \"tagihan\": 350000, \"komplain\": 2}\n\n{\"probabilitas\": 0.81, \"churn\": true,\n \"versi_model\": \"1.2.0\"}"
+  },
+  {
+   "title": "Validasi dengan Pydantic",
+   "kicker": "API PREDIKSI",
+   "bullets": [
+    "Tipe dan batas nilai ditulis sebagai kelas",
+    "Input salah ditolak dengan status 422",
+    "extra='forbid' menolak kolom tak dikenal",
+    "Mode default masih mengubah \"3\" menjadi 3"
+   ],
+   "code": "class Pelanggan(BaseModel):\n    model_config = ConfigDict(extra=\"forbid\")\n    lama_bulan: int = Field(ge=0, le=600)\n    tagihan: float = Field(gt=0)\n    komplain: int = Field(ge=0)"
+  },
+  {
+   "title": "Muat model saat startup",
+   "kicker": "API PREDIKSI",
+   "bullets": [
+    "lifespan berjalan sebelum request pertama",
+    "Model dimuat sekali, bukan tiap request",
+    "on_event sudah deprecated",
+    "Bila model gagal dimuat, aplikasi gagal start"
+   ],
+   "code": "ml = {}\n\n@asynccontextmanager\nasync def lifespan(app: FastAPI):\n    ml[\"model\"] = joblib.load(\"churn.joblib\")\n    yield\n    ml.clear()\n\napp = FastAPI(lifespan=lifespan)"
+  },
+  {
+   "title": "Endpoint prediksi",
+   "kicker": "API PREDIKSI",
+   "bullets": [
+    "Pakai def biasa untuk komputasi berat CPU",
+    "FastAPI menjalankannya di threadpool",
+    "Urutan kolom harus sama dengan saat training",
+    "Ubah tipe NumPy menjadi float Python"
+   ],
+   "code": "@app.post(\"/prediksi\")\ndef prediksi(p: Pelanggan):\n    X = pd.DataFrame([p.model_dump()])\n    prob = float(ml[\"model\"].predict_proba(X)[0, 1])\n    return {\"probabilitas\": prob}"
+  },
+  {
+   "title": "Menjalankan dan mencoba",
+   "kicker": "API PREDIKSI",
+   "bullets": [
+    "fastapi dev untuk pengembangan",
+    "fastapi run untuk produksi",
+    "Dokumentasi interaktif ada di /docs",
+    "Jangan kirim detail error internal ke klien"
+   ],
+   "code": "pip install \"fastapi[standard]\"\nfastapi dev main.py\nfastapi run main.py"
+  },
+  {
+   "title": "Apa yang harus diberi versi",
+   "kicker": "VERSI MODEL DAN DEPENDENSI",
+   "bullets": [
+    "Kode training dan serving",
+    "Data latih (snapshot yang tidak berubah)",
+    "Artefak model",
+    "Dependensi dan versi Python"
+   ]
+  },
+  {
+   "title": "Mengunci dependensi",
+   "kicker": "VERSI MODEL DAN DEPENDENSI",
+   "bullets": [
+    "Tulis versi persis, termasuk dependensi turunan",
+    "scikit-learn beda versi tidak didukung saat memuat",
+    "InconsistentVersionWarning menandai ketidakcocokan",
+    "Training dan serving memakai kunci yang sama"
+   ],
+   "code": "# requirements.txt (potongan)\nfastapi[standard]==0.165.2\nscikit-learn==1.9.1\nnumpy==2.5.5\njoblib==1.6.0"
+  },
+  {
+   "title": "Metadata model",
+   "kicker": "VERSI MODEL DAN DEPENDENSI",
+   "bullets": [
+    "Versi model dan waktu training",
+    "Skema fitur beserta urutannya",
+    "Versi pustaka dan metrik validasi",
+    "Hash SHA-256 file model"
+   ],
+   "code": "{\"versi\": \"1.2.0\",\n \"fitur\": [\"lama_bulan\", \"tagihan\", \"komplain\"],\n \"sklearn\": \"1.9.1\",\n \"auc_validasi\": 0.86,\n \"sha256\": \"9f2c...\"}"
+  },
+  {
+   "title": "Model registry",
+   "kicker": "VERSI MODEL DAN DEPENDENSI",
+   "bullets": [
+    "Katalog versi model beserta metadatanya",
+    "Versi yang sudah terbit tidak ditimpa",
+    "Alias seperti produksi menunjuk satu versi",
+    "Pindah versi cukup memindahkan penunjuk"
+   ],
+   "note": "Bisa sesederhana folder berversi; alat seperti MLflow menyediakan fitur ini."
+  },
+  {
+   "title": "Mengapa container",
+   "kicker": "DOCKER SEKILAS",
+   "bullets": [
+    "Membekukan sistem, Python, pustaka, dan kode",
+    "Image yang sama diuji lalu dijalankan",
+    "Mengurangi masalah jalan di laptop saya",
+    "Dasar Docker ada di kelas Docker dan Deployment"
+   ]
+  },
+  {
+   "title": "Dockerfile layanan prediksi",
+   "kicker": "DOCKER SEKILAS",
+   "bullets": [
+    "Salin requirements.txt sebelum kode",
+    "Cache layer membuat build ulang cepat",
+    "CMD bentuk exec agar bisa berhenti dengan rapi",
+    "Jalankan sebagai user non-root"
+   ],
+   "code": "FROM python:3.14-slim\nWORKDIR /code\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY main.py churn.joblib ./\nRUN useradd --create-home app\nUSER app\nCMD [\"fastapi\", \"run\", \"main.py\", \"--port\", \"8000\"]"
+  },
+  {
+   "title": "Build dan run",
+   "kicker": "DOCKER SEKILAS",
+   "bullets": [
+    "Beri tag versi, jangan hanya latest",
+    "Petakan port host ke port container",
+    "Rahasia lewat environment, bukan di image",
+    "Satu proses per container di orkestrator"
+   ],
+   "code": "docker build -t churn-api:1.2.0 .\ndocker run -p 8000:8000 churn-api:1.2.0"
+  },
+  {
+   "title": "Dua cara melayani prediksi",
+   "kicker": "BATCH VS REALTIME",
+   "bullets": [
+    "Batch: banyak baris sekaligus sesuai jadwal",
+    "Realtime: satu request, jawaban saat itu juga",
+    "Tanyakan: kapan keputusan dibutuhkan?",
+    "Mulai dari yang paling sederhana yang cukup"
+   ]
+  },
+  {
+   "title": "Job batch",
+   "kicker": "BATCH VS REALTIME",
+   "bullets": [
+    "Baca data, prediksi, tulis hasil berlabel waktu",
+    "Proses per potongan agar hemat memori",
+    "Harus aman dijalankan ulang (idempoten)",
+    "Dijadwalkan dengan cron atau orkestrator"
+   ],
+   "code": "for potong in pd.read_csv(\"pelanggan.csv\", chunksize=10_000):\n    potong[\"prob\"] = model.predict_proba(potong[FITUR])[:, 1]\n    simpan(potong, tanggal_jalan)"
+  },
+  {
+   "title": "Memilih pola",
+   "kicker": "BATCH VS REALTIME",
+   "bullets": [
+    "Batch: laporan harian, daftar telepon tim retensi",
+    "Realtime: deteksi penipuan saat transaksi",
+    "Realtime butuh latensi rendah dan selalu hidup",
+    "Pola campuran: skor batch, disajikan lewat API"
+   ]
+  },
+  {
+   "title": "Apa yang diuji",
+   "kicker": "PENGUJIAN",
+   "bullets": [
+    "Unit: fungsi praproses dan aturan ambang",
+    "Kontrak: input valid diterima, input salah ditolak",
+    "Model: metrik minimum pada data acuan",
+    "Integrasi: API memuat model dan menjawab"
+   ]
+  },
+  {
+   "title": "Tes API dengan TestClient",
+   "kicker": "PENGUJIAN",
+   "bullets": [
+    "Tidak perlu menjalankan server",
+    "Pakai with agar lifespan ikut berjalan",
+    "Tes fungsi pytest diawali test_",
+    "Butuh pytest dan httpx"
+   ],
+   "code": "def test_input_negatif_ditolak():\n    with TestClient(app) as klien:\n        r = klien.post(\"/prediksi\", json={\n            \"lama_bulan\": -1, \"tagihan\": 1, \"komplain\": 0})\n        assert r.status_code == 422"
+  },
+  {
+   "title": "Tes perilaku model",
+   "kicker": "PENGUJIAN",
+   "bullets": [
+    "Keluaran selalu di rentang 0 sampai 1",
+    "Contoh acuan memberi hasil dalam toleransi",
+    "Metrik tidak turun melewati batas",
+    "Jalankan di CI sebelum rilis"
+   ],
+   "note": "Tes model memeriksa batas wajar, bukan angka persis sampai desimal terakhir."
+  },
+  {
+   "title": "Logging prediksi",
+   "kicker": "LOGGING DAN MONITORING",
+   "bullets": [
+    "Catat id request, versi model, latensi, hasil",
+    "Pakai modul logging, bukan print",
+    "logger.exception menyertakan traceback",
+    "Jangan catat data pribadi atau rahasia"
+   ],
+   "code": "logger = logging.getLogger(\"churn\")\nlogger.info(\"prediksi id=%s versi=%s ms=%.1f\",\n            rid, VERSI, ms)"
+  },
+  {
+   "title": "Metrik layanan",
+   "kicker": "LOGGING DAN MONITORING",
+   "bullets": [
+    "Traffic: jumlah request",
+    "Error: persentase gagal",
+    "Latensi: lihat p95, bukan hanya rata-rata",
+    "Saturasi: CPU dan memori"
+   ]
+  },
+  {
+   "title": "Metrik model",
+   "kicker": "LOGGING DAN MONITORING",
+   "bullets": [
+    "Sebaran input dan keluaran dari waktu ke waktu",
+    "Persentase nilai kosong atau di luar rentang",
+    "Akurasi menyusul setelah label tersedia",
+    "Setiap alarm punya tindakan yang jelas"
+   ]
+  },
+  {
+   "title": "Jenis drift",
+   "kicker": "DATA DRIFT",
+   "bullets": [
+    "Data drift: sebaran fitur berubah",
+    "Label shift: proporsi kelas berubah",
+    "Concept drift: hubungan fitur dan label berubah",
+    "Bug pipeline bisa tampak seperti drift"
+   ]
+  },
+  {
+   "title": "Population Stability Index",
+   "kicker": "DATA DRIFT",
+   "bullets": [
+    "Bandingkan proporsi per bin: acuan vs sekarang",
+    "PSI = jumlah (a - e) x ln(a / e)",
+    "Patokan umum: 0,1 dan 0,25",
+    "Patokan itu kebiasaan, bukan hukum statistik"
+   ],
+   "code": "psi = sum((a - e) * math.log(a / e)\n          for e, a in zip(acuan, kini))"
+  },
+  {
+   "title": "Menanggapi drift",
+   "kicker": "DATA DRIFT",
+   "bullets": [
+    "Periksa dulu sumber data dan pipeline",
+    "Ukur dampaknya pada metrik bila label ada",
+    "Latih ulang dengan data terbaru bila perlu",
+    "Model baru tetap harus lolos evaluasi"
+   ]
+  },
+  {
+   "title": "Rilis bertahap",
+   "kicker": "ROLLBACK DAN RILIS AMAN",
+   "bullets": [
+    "Shadow: model baru menghitung, hasilnya tidak dipakai",
+    "Canary: sebagian kecil traffic ke model baru",
+    "Blue-green: dua lingkungan, traffic dipindah sekaligus",
+    "Bandingkan metrik sebelum memperluas"
+   ]
+  },
+  {
+   "title": "Rollback",
+   "kicker": "ROLLBACK DAN RILIS AMAN",
+   "bullets": [
+    "Kembali ke versi terakhir yang terbukti baik",
+    "Siapkan sebelum rilis, bukan saat insiden",
+    "Model, kode, dan skema harus cocok",
+    "Tentukan pemicu: error, latensi, atau metrik"
+   ],
+   "code": "docker stop churn\ndocker rm churn\ndocker run -d --name churn -p 8000:8000 churn-api:1.1.0"
+  },
+  {
+   "title": "Daftar periksa sebelum rilis",
+   "kicker": "ROLLBACK DAN RILIS AMAN",
+   "bullets": [
+    "Pipeline utuh tersimpan beserta metadata",
+    "Dependensi terkunci dan image berversi",
+    "Tes lolos, log dan alarm aktif",
+    "Cara rollback sudah dicoba"
+   ]
+  }
+ ]
+}

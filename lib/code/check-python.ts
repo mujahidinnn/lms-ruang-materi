@@ -31,7 +31,7 @@ sys.stdout.write(json.dumps(out))
 // input). Learner code never reaches this; it runs only in the browser.
 export function runChecksPython(input: { code: string; setup: string; tests: Check[] }): Promise<Outcome> {
   return new Promise((resolve) => {
-    const child = spawn("python3", ["-I", "-c", CHILD], { env: {} as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(process.env.DRAFT_PYTHON || "python3", ["-I", "-c", CHILD], { env: {} as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "ignore"] });
     let stdout = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000 * (input.tests.length + 2));
     child.stdout.on("data", (d) => (stdout += d));
