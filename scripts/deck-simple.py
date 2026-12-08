@@ -4856,6 +4856,8 @@ STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "
           "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook,
           "layanan": Daemon, "netsec": Firewall,
           "sig": Contour, "leaflet": Tiles, "maplibre": Extrude, "turf": Buffer, "postgis": Geom, "ogc": Layers, "openlayers": Projection, "qgis": Desktop,
+          "dm": Sky, "copy": Editorial, "sosmed": Sky, "ads": Editorial, "ga": Sky,
+          "aidasar": Sky, "aiprompt": Editorial, "aillm": Sky, "airag": Editorial, "aiagent": Sky, "aietika": Editorial, "excel": Sky, "word": Editorial, "ppt": Sky, "powerbi": Editorial,
           "geopandas": Frame, "remote": Raster, "routing": Graph, "tiles": Pyramid}
 st = STYLES[spec["theme"]]()
 
