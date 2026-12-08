@@ -4753,7 +4753,102 @@ class Pipeline(St):
         shape(s, M.CHEVRON, x + 0.05, cy - 0.14, 0.4, 0.28, T.accent)
 
 
-STYLES = {"angular": Tree, "dart": Dartboard, "golang": Pipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
+# ---------- Terraform: state grid ----------
+class Plan(St):
+    head = "Liberation Sans"; body = "Liberation Sans"; tsize = 30
+    pad, gap = 0.2, 0.7
+
+    def blocks(self, s, x, y, k):
+        for col, row, c in ((0, 0, T.accent), (1, 0, T.accent), (1, 1, T.light), (2, 1, T.accent), (1, 2, T.mid)):
+            rect(s, x + col * k, y + row * k, k * 0.9, k * 0.9, c)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.blocks(s, 8.9, 1.9, 1.25)
+        logo(s, "white", 0.8, 0.8, 1.0)
+        text(s, 0.8, 2.3, 6, 0.3, spec.get("kicker", "KELAS"), 14, True, T.amber, gap=0, spc=3)
+        text(s, 0.8, 2.8, 7.4, 2.2, sl["title"], 42, True, WHITE, gap=0, font=self.head)
+        text(s, 0.8, 5.2, 7.2, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 0.28, H, T.accent)
+        text(s, 0.7, 0.3, 8, 0.3, "# " + sl.get("kicker", "KELAS").lower(), 13, color=T.accent, gap=0, font=MONO)
+        self.title(s, 0.7, 0.7, 10.6, sl["title"])
+        self.blocks(s, 11.7, 0.3, 0.36)
+        return (0.7, 1.9, 12.0, 4.9)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, w, h - 0.12, T.card)
+
+    def mark(self, s, x, cy, i): text(s, x, cy - 0.2, 0.4, 0.4, "+", 22, True, T.accent, gap=0, font=MONO)
+
+
+# ---------- Nginx: one door, many upstreams ----------
+class Proxy(St):
+    head = "DejaVu Sans"; tsize = 27
+    pad, gap = 0.2, 0.7
+
+    def hexa(self, s, x, y, k, fill): shape(s, M.HEXAGON, x, y, k, k * 0.87, fill)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for i in range(3):
+            rect(s, 9.4, 1.75 + i * 1.8, 2.2, 0.05, T.accent)
+            self.hexa(s, 11.5, 1.3 + i * 1.8, 1.1, T.mid)
+        rect(s, 9.4, 1.75, 0.05, 3.65, T.accent)
+        self.hexa(s, 8.5, 2.85, 1.8, T.accent)
+        logo(s, "white", 0.8, 0.8, 1.0)
+        text(s, 0.8, 2.3, 6, 0.3, spec.get("kicker", "KELAS"), 14, True, T.amber, gap=0, spc=3)
+        text(s, 0.8, 2.8, 7.0, 2.2, sl["title"], 42, True, WHITE, gap=0, font=self.head)
+        text(s, 0.8, 5.2, 7.0, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 1.55, T.ink)
+        text(s, 0.6, 0.25, 8, 0.3, "location /" + sl.get("kicker", "KELAS").lower().replace(" ", "-"), 12, color=T.amber, gap=0, font=MONO)
+        self.title(s, 0.6, 0.65, 10.8, sl["title"], color=WHITE)
+        logo(s, "white", 12.0, 0.4, 0.75)
+        return (0.6, 1.9, 12.1, 4.9)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x + 0.8, y + h - 0.02, w - 0.8, 0.015, T.line)
+
+    def mark(self, s, x, cy, i): self.hexa(s, x + 0.05, cy - 0.17, 0.4, T.accent)
+
+
+# ---------- Prisma: schema model cards ----------
+class Model(St):
+    head = "Liberation Sans"; body = "Liberation Sans"; tsize = 30
+    pad, gap = 0.25, 0.65
+
+    def card(self, s, x, y, name, fields):
+        rrect(s, x, y, 2.6, 0.55 + 0.4 * len(fields), WHITE, adj=0.06)
+        rect(s, x, y + 0.5, 2.6, 0.04, T.accent)
+        text(s, x + 0.2, y + 0.1, 2.2, 0.35, name, 15, True, T.ink, gap=0, font=MONO)
+        text(s, x + 0.2, y + 0.65, 2.3, 0.4 * len(fields), fields, 13, color=T.grey, gap=4, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        rect(s, 10.0, 3.3, 0.05, 1.1, T.accent)
+        self.card(s, 8.8, 1.2, "model User", ["id    Int", "email String", "posts Post[]"])
+        self.card(s, 9.7, 4.3, "model Post", ["id       Int", "title    String", "authorId Int"])
+        logo(s, "white", 0.8, 0.8, 1.0)
+        text(s, 0.8, 2.3, 6, 0.3, spec.get("kicker", "KELAS"), 14, True, T.amber, gap=0, spc=3)
+        text(s, 0.8, 2.8, 7.2, 2.2, sl["title"], 44, True, WHITE, gap=0, font=self.head)
+        text(s, 0.8, 5.2, 7.0, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
+
+    def chrome(self, s, n, sl):
+        rrect(s, 0.4, 0.3, 12.5, 6.65, WHITE, line=T.line, adj=0.03)
+        rect(s, 0.4, 1.55, 12.5, 0.04, T.accent)
+        text(s, 0.75, 0.45, 8, 0.3, "model " + sl.get("kicker", "KELAS").title().replace(" ", ""), 12, color=T.accent, gap=0, font=MONO)
+        self.title(s, 0.75, 0.8, 10.8, sl["title"], h=0.65)
+        logo(s, "accent", 11.9, 0.55, 0.75)
+        return (0.75, 1.85, 11.8, 4.95)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i % 2 == 0: rect(s, x, y + 0.04, w, h - 0.08, T.card)
+
+    def mark(self, s, x, cy, i): shape(s, M.DIAMOND, x + 0.05, cy - 0.13, 0.26, 0.26, T.accent)
+
+
+STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "dart": Dartboard, "golang": Pipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
           "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,

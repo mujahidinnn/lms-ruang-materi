@@ -170,10 +170,10 @@ type RenderedSlide = { index: number; path: string; width: number; height: numbe
 
 async function render(dir: string, folder: string): Promise<RenderedSlide[]> {
   await run("soffice", ["--headless", "--convert-to", "pdf", "--outdir", dir, path.join(dir, "deck.pptx")], {
-    timeout: 5 * 60 * 1000,
+    timeout: 15 * 60 * 1000,
   });
   await run("pdftoppm", ["-png", "-scale-to", "3200", path.join(dir, "deck.pdf"), path.join(dir, "p")], {
-    timeout: 5 * 60 * 1000,
+    timeout: 15 * 60 * 1000,
   });
 
   const pngs = (await readdir(dir)).filter((f) => /^p-\d+\.png$/.test(f)).sort();

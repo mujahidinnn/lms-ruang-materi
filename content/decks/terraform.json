@@ -1,0 +1,387 @@
+{
+ "theme": "terraform",
+ "deck": "Terraform dan Infrastructure as Code",
+ "kicker": "KELAS",
+ "subtitle": "HCL, resource, variabel, state, modul, drift, dan pipeline yang aman",
+ "slides": [
+  {
+   "title": "Terraform dan Infrastructure as Code"
+  },
+  {
+   "title": "Kenapa infrastruktur ditulis sebagai kode",
+   "kicker": "KONSEP",
+   "bullets": [
+    "Klik di konsol susah diulang dan mudah terlewat satu langkah",
+    "IaC: infrastruktur ditulis di file, disimpan di Git, ditinjau tim",
+    "Lingkungan dev, staging, dan produksi dibuat dari sumber yang sama",
+    "Riwayat commit menjawab siapa mengubah apa dan kapan"
+   ]
+  },
+  {
+   "title": "Deklaratif vs imperatif",
+   "kicker": "KONSEP",
+   "bullets": [
+    "Imperatif: tulis langkah demi langkah, misalnya skrip shell",
+    "Deklaratif: tulis keadaan akhir yang diinginkan",
+    "Terraform menghitung sendiri selisih antara keinginan dan kenyataan",
+    "Menjalankan ulang tanpa perubahan tidak membuat sumber daya ganda"
+   ],
+   "note": "Sifat aman diulang ini disebut idempoten."
+  },
+  {
+   "title": "Terraform dan OpenTofu",
+   "kicker": "KONSEP",
+   "bullets": [
+    "Terraform: alat IaC dari HashiCorp, perintahnya terraform",
+    "Agustus 2023 lisensinya berubah dari MPL 2.0 ke BSL 1.1",
+    "OpenTofu: fork berlisensi MPL 2.0 di bawah Linux Foundation, perintahnya tofu",
+    "Bahasa HCL dan alur kerjanya sangat mirip, fiturnya mulai berbeda"
+   ],
+   "note": "Pilih satu alat per proyek, jangan bergantian pada state yang sama."
+  },
+  {
+   "title": "Cara kerja Terraform",
+   "kicker": "KONSEP",
+   "bullets": [
+    "Core membaca konfigurasi, state, lalu menyusun rencana",
+    "Provider adalah plugin yang berbicara dengan API layanan",
+    "Registry menyediakan provider dan modul siap pakai",
+    "State mencatat pasangan blok konfigurasi dan objek nyata"
+   ],
+   "code": "konfigurasi (.tf) --> Terraform core --> provider --> API\n                          |\n                        state"
+  },
+  {
+   "title": "Pasang dan siapkan",
+   "kicker": "ALUR KERJA",
+   "bullets": [
+    "Pasang dari paket resmi, lalu cek dengan terraform version",
+    "Satu folder berisi file .tf disebut satu modul",
+    "Folder tempat kamu menjalankan perintah adalah root module",
+    "Nama file bebas; semua .tf dalam folder digabung"
+   ],
+   "code": "main.tf\nvariables.tf\noutputs.tf\nterraform.tf"
+  },
+  {
+   "title": "Dasar sintaks HCL",
+   "kicker": "ALUR KERJA",
+   "bullets": [
+    "Blok punya tipe, label, dan isi di dalam kurung kurawal",
+    "Argumen ditulis nama = nilai",
+    "Komentar: #, //, atau /* ... */",
+    "Interpolasi string memakai ${...}"
+   ],
+   "code": "resource \"local_file\" \"halo\" {\n  filename = \"${path.module}/halo.txt\"\n  content  = \"Halo, Terraform\\n\"\n}"
+  },
+  {
+   "title": "Provider dan versi",
+   "kicker": "ALUR KERJA",
+   "bullets": [
+    "required_providers menyebut sumber dan batasan versi",
+    "Blok provider berisi pengaturan seperti region",
+    "~> 6.0 berarti 6.x, tetapi tidak 7.0",
+    ".terraform.lock.hcl mengunci versi terpilih; ikutkan ke Git"
+   ],
+   "code": "terraform {\n  required_providers {\n    aws = {\n      source  = \"hashicorp/aws\"\n      version = \"~> 6.0\"\n    }\n  }\n}\nprovider \"aws\" {\n  region = \"ap-southeast-3\"\n}"
+  },
+  {
+   "title": "init, plan, apply, destroy",
+   "kicker": "ALUR KERJA",
+   "bullets": [
+    "init: unduh provider dan modul, siapkan backend",
+    "plan: tampilkan perubahan tanpa mengubah infrastruktur",
+    "apply: jalankan perubahan setelah kamu setuju",
+    "destroy: hapus semua yang dikelola konfigurasi ini"
+   ],
+   "code": "terraform init\nterraform fmt\nterraform validate\nterraform plan -out=tfplan\nterraform apply tfplan"
+  },
+  {
+   "title": "Resource",
+   "kicker": "RESOURCE",
+   "bullets": [
+    "resource mendeklarasikan objek yang dikelola Terraform",
+    "Dua label: tipe dan nama lokal",
+    "Alamatnya tipe.nama, misalnya aws_s3_bucket.log",
+    "Awalan tipe menunjukkan providernya"
+   ],
+   "code": "resource \"aws_s3_bucket\" \"log\" {\n  bucket = \"toko-log-contoh\"\n  tags = {\n    Env = \"dev\"\n  }\n}"
+  },
+  {
+   "title": "Data source",
+   "kicker": "RESOURCE",
+   "bullets": [
+    "data hanya membaca objek yang sudah ada",
+    "Tidak membuat, mengubah, atau menghapus objek tersebut",
+    "Alamatnya diawali data.",
+    "Dipakai untuk mengambil ID, image terbaru, atau info akun"
+   ],
+   "code": "data \"aws_caller_identity\" \"saya\" {}\n\noutput \"akun\" {\n  value = data.aws_caller_identity.saya.account_id\n}"
+  },
+  {
+   "title": "Dependensi dan grafik",
+   "kicker": "RESOURCE",
+   "bullets": [
+    "Referensi ke atribut lain membuat dependensi implisit",
+    "depends_on dipakai bila hubungan tidak terlihat di referensi",
+    "Terraform menyusun grafik tanpa siklus (DAG)",
+    "Resource yang tidak saling bergantung diproses paralel"
+   ],
+   "code": "resource \"aws_vpc\" \"utama\" {\n  cidr_block = \"10.0.0.0/16\"\n}\nresource \"aws_subnet\" \"web\" {\n  vpc_id     = aws_vpc.utama.id\n  cidr_block = \"10.0.1.0/24\"\n}"
+  },
+  {
+   "title": "Membaca hasil plan",
+   "kicker": "RESOURCE",
+   "bullets": [
+    "+ dibuat, - dihapus, ~ diubah di tempat",
+    "-/+ dihapus lalu dibuat ulang",
+    "+/- dibuat dulu, baru yang lama dihapus",
+    "(known after apply): nilai baru diketahui setelah apply"
+   ],
+   "code": "Plan: 2 to add, 1 to change, 0 to destroy.",
+   "note": "Baca ringkasan dan setiap tanda hapus sebelum mengetik yes."
+  },
+  {
+   "title": "Variabel input",
+   "kicker": "VARIABEL",
+   "bullets": [
+    "variable membuat konfigurasi bisa dipakai ulang",
+    "Tipe: string, number, bool, list, set, map, object, tuple",
+    "Dirujuk dengan var.nama",
+    "Tanpa default, nilainya wajib diberikan"
+   ],
+   "code": "variable \"jumlah_web\" {\n  type        = number\n  default     = 2\n  description = \"Jumlah server web\"\n}"
+  },
+  {
+   "title": "Mengisi nilai dan urutannya",
+   "kicker": "VARIABEL",
+   "bullets": [
+    "Terkuat: -var dan -var-file di baris perintah",
+    "Lalu *.auto.tfvars, terraform.tfvars.json, terraform.tfvars",
+    "Lalu variabel lingkungan TF_VAR_nama",
+    "Terakhir default pada blok variable"
+   ],
+   "code": "export TF_VAR_env=dev\nterraform plan -var-file=prod.tfvars\nterraform plan -var=\"jumlah_web=3\""
+  },
+  {
+   "title": "Validasi dan sensitive",
+   "kicker": "VARIABEL",
+   "bullets": [
+    "validation menolak nilai salah sebelum perubahan dibuat",
+    "sensitive menyamarkan nilai di keluaran CLI",
+    "Nilai sensitive tetap tersimpan di state dan file plan",
+    "ephemeral (1.10+) tidak disimpan di state maupun plan"
+   ],
+   "code": "variable \"env\" {\n  type = string\n  validation {\n    condition     = contains([\"dev\", \"prod\"], var.env)\n    error_message = \"env harus dev atau prod.\"\n  }\n}"
+  },
+  {
+   "title": "Locals dan output",
+   "kicker": "VARIABEL",
+   "bullets": [
+    "locals memberi nama pada ekspresi yang dipakai berulang",
+    "Dirujuk dengan local.nama (tanpa s)",
+    "output menampilkan atau meneruskan nilai",
+    "terraform output membaca nilai dari state"
+   ],
+   "code": "locals {\n  awalan = \"toko-${var.env}\"\n}\noutput \"nama_bucket\" {\n  value = aws_s3_bucket.log.bucket\n}"
+  },
+  {
+   "title": "count dan for_each",
+   "kicker": "EKSPRESI",
+   "bullets": [
+    "count: jumlah salinan, alamat memakai angka [0], [1]",
+    "for_each: map atau set string, alamat memakai kunci",
+    "Keduanya tidak boleh dipakai dalam satu blok",
+    "Hapus elemen tengah pada count menggeser indeks"
+   ],
+   "code": "resource \"aws_s3_bucket\" \"tim\" {\n  for_each = toset([\"web\", \"data\"])\n  bucket   = \"toko-${each.key}-contoh\"\n}"
+  },
+  {
+   "title": "Ekspresi dan fungsi",
+   "kicker": "EKSPRESI",
+   "bullets": [
+    "Kondisional: syarat ? jika_benar : jika_salah",
+    "for membentuk list atau map baru",
+    "Fungsi bawaan: merge, join, lookup, toset, cidrsubnet",
+    "Coba ekspresi di terraform console"
+   ],
+   "code": "[for n in var.nama : upper(n)]\n{ for n in var.nama : n => length(n) }\ncidrsubnet(\"10.0.0.0/16\", 8, 2)\n# \"10.0.2.0/24\""
+  },
+  {
+   "title": "Blok dynamic",
+   "kicker": "EKSPRESI",
+   "bullets": [
+    "dynamic membuat blok bersarang berulang dari koleksi",
+    "content berisi isi tiap blok",
+    "Nama iterator mengikuti label blok",
+    "Pakai seperlunya agar konfigurasi tetap terbaca"
+   ],
+   "code": "dynamic \"ingress\" {\n  for_each = var.port\n  content {\n    from_port   = ingress.value\n    to_port     = ingress.value\n    protocol    = \"tcp\"\n    cidr_blocks = [\"10.0.0.0/16\"]\n  }\n}"
+  },
+  {
+   "title": "lifecycle",
+   "kicker": "EKSPRESI",
+   "bullets": [
+    "create_before_destroy: buat pengganti dulu",
+    "prevent_destroy: tolak rencana yang menghapus objek",
+    "ignore_changes: abaikan selisih atribut tertentu",
+    "replace_triggered_by: ganti saat hal lain berubah"
+   ],
+   "code": "lifecycle {\n  prevent_destroy = true\n  ignore_changes  = [tags]\n}",
+   "note": "prevent_destroy tidak melindungi bila blok resource-nya ikut dihapus."
+  },
+  {
+   "title": "Apa isi state",
+   "kicker": "STATE",
+   "bullets": [
+    "Peta antara alamat resource dan ID objek nyata",
+    "Menyimpan atribut, termasuk yang rahasia",
+    "Bawaan: file lokal terraform.tfstate",
+    "Jangan diedit tangan dan jangan masuk Git"
+   ],
+   "code": "terraform state list\nterraform state show aws_s3_bucket.log\nterraform show"
+  },
+  {
+   "title": "Backend remote",
+   "kicker": "STATE",
+   "bullets": [
+    "Backend menentukan tempat state disimpan",
+    "State bersama: seluruh tim melihat catatan yang sama",
+    "Blok backend tidak boleh memakai variabel",
+    "Setelah ganti backend: init -migrate-state"
+   ],
+   "code": "terraform {\n  backend \"s3\" {\n    bucket       = \"toko-tfstate\"\n    key          = \"prod/jaringan.tfstate\"\n    region       = \"ap-southeast-3\"\n    encrypt      = true\n    use_lockfile = true\n  }\n}"
+  },
+  {
+   "title": "State locking",
+   "kicker": "STATE",
+   "bullets": [
+    "Kunci mencegah dua operasi menulis state bersamaan",
+    "Berjalan otomatis bila backend mendukung",
+    "S3: use_lockfile = true membuat file .tflock",
+    "Penguncian lewat DynamoDB sudah deprecated"
+   ],
+   "code": "terraform plan -lock-timeout=5m\nterraform force-unlock LOCK_ID",
+   "note": "force-unlock hanya bila yakin tidak ada proses lain yang masih berjalan."
+  },
+  {
+   "title": "Memisahkan state",
+   "kicker": "STATE",
+   "bullets": [
+    "Satu state raksasa lambat dan berisiko",
+    "Pisah per komponen dan per lingkungan",
+    "Workspace CLI berbagi backend yang sama",
+    "Untuk dev dan prod terpisah akses, pakai root module terpisah"
+   ],
+   "code": "live/\n  dev/jaringan/\n  dev/aplikasi/\n  prod/jaringan/\n  prod/aplikasi/"
+  },
+  {
+   "title": "Apa itu modul",
+   "kicker": "MODUL",
+   "bullets": [
+    "Modul adalah sekumpulan file .tf dalam satu folder",
+    "Dipanggil lewat blok module",
+    "Input lewat argumen, hasil lewat output",
+    "Setiap modul punya ruang nama sendiri"
+   ],
+   "code": "module \"jaringan\" {\n  source = \"./modules/jaringan\"\n  cidr   = \"10.0.0.0/16\"\n}\n# module.jaringan.vpc_id"
+  },
+  {
+   "title": "Sumber dan versi modul",
+   "kicker": "MODUL",
+   "bullets": [
+    "Lokal: ./ atau ../",
+    "Registry publik: namespace/nama/provider",
+    "Git: git::https://...?ref=v1.2.0",
+    "Argumen version hanya untuk modul dari registry"
+   ],
+   "code": "module \"vpc\" {\n  source  = \"terraform-aws-modules/vpc/aws\"\n  version = \"~> 6.0\"\n}",
+   "note": "Setelah menambah atau mengganti modul, jalankan terraform init."
+  },
+  {
+   "title": "Merancang modul yang baik",
+   "kicker": "MODUL",
+   "bullets": [
+    "Satu tujuan yang jelas, bukan sekadar membungkus satu resource",
+    "Input sedikit, bertipe, dan terdokumentasi",
+    "Provider dikonfigurasi di root, bukan di dalam modul",
+    "Rilis dengan tag versi dan catatan perubahan"
+   ],
+   "code": "modules/jaringan/\n  main.tf\n  variables.tf\n  outputs.tf\n  README.md"
+  },
+  {
+   "title": "Drift",
+   "kicker": "PERUBAHAN",
+   "bullets": [
+    "Drift: kenyataan berbeda dari yang dicatat Terraform",
+    "Penyebab umum: perubahan manual di konsol",
+    "plan menyegarkan data lalu menunjukkan selisih",
+    "-refresh-only hanya menyamakan state dengan kenyataan"
+   ],
+   "code": "terraform plan -refresh-only\nterraform apply -refresh-only"
+  },
+  {
+   "title": "Import infrastruktur lama",
+   "kicker": "PERUBAHAN",
+   "bullets": [
+    "Mengambil alih objek yang sudah ada tanpa membuat ulang",
+    "Blok import terlihat di plan dan bisa ditinjau",
+    "-generate-config-out membantu menulis draf konfigurasi",
+    "Perintah terraform import masih ada"
+   ],
+   "code": "import {\n  to = aws_s3_bucket.arsip\n  id = \"toko-arsip-lama\"\n}\n\nterraform plan -generate-config-out=baru.tf"
+  },
+  {
+   "title": "moved dan removed",
+   "kicker": "PERUBAHAN",
+   "bullets": [
+    "moved: ganti alamat tanpa hapus dan buat ulang",
+    "removed: berhenti mengelola tanpa menghapus objek",
+    "Keduanya tercatat di kode dan muncul di plan",
+    "Lebih aman daripada mengubah state manual"
+   ],
+   "code": "moved {\n  from = aws_instance.web\n  to   = aws_instance.app\n}\nremoved {\n  from = aws_s3_bucket.arsip\n  lifecycle {\n    destroy = false\n  }\n}"
+  },
+  {
+   "title": "Pemeriksaan kualitas",
+   "kicker": "TIM DAN CI/CD",
+   "bullets": [
+    "fmt -check: gagal bila format belum rapi",
+    "validate: periksa konsistensi konfigurasi",
+    "terraform test: uji dengan file .tftest.hcl",
+    "Pemindai kebijakan memeriksa aturan keamanan"
+   ],
+   "code": "run \"nama_benar\" {\n  command = plan\n  assert {\n    condition     = local.awalan == \"toko-dev\"\n    error_message = \"Awalan salah.\"\n  }\n}"
+  },
+  {
+   "title": "Pipeline CI/CD",
+   "kicker": "TIM DAN CI/CD",
+   "bullets": [
+    "Pull request: fmt, validate, test, plan",
+    "Hasil plan ditinjau manusia",
+    "Merge: apply file plan yang sudah disetujui",
+    "Satu apply per state pada satu waktu"
+   ],
+   "code": "terraform fmt -check -recursive\nterraform init -input=false\nterraform validate\nterraform plan -input=false -out=tfplan\nterraform apply -input=false tfplan"
+  },
+  {
+   "title": "Rahasia dan kredensial",
+   "kicker": "TIM DAN CI/CD",
+   "bullets": [
+    "Jangan tulis kunci akses di file .tf atau repositori",
+    "Di CI, utamakan kredensial sementara lewat OIDC",
+    "Beri hak akses sekecil yang dibutuhkan",
+    "State dan file plan dianggap data rahasia"
+   ],
+   "note": "Rahasia yang pernah ter-commit harus diganti, bukan hanya dihapus dari file."
+  },
+  {
+   "title": "Rangkuman dan latihan lanjut",
+   "kicker": "PENUTUP",
+   "bullets": [
+    "Tulis keinginan, baca plan, baru apply",
+    "State remote, terkunci, dan terpisah",
+    "Modul kecil, berversi, dan terdokumentasi",
+    "Proyek: bangun simulator plan dan apply"
+   ]
+  }
+ ]
+}

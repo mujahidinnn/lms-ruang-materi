@@ -1,0 +1,373 @@
+{
+ "theme": "nginx",
+ "deck": "Nginx dan Reverse Proxy",
+ "kicker": "KELAS",
+ "subtitle": "Server block, location, reverse proxy, HTTPS, load balancing, cache, keamanan, dan deploy",
+ "slides": [
+  {
+   "title": "Nginx dan Reverse Proxy"
+  },
+  {
+   "title": "Apa peran Nginx?",
+   "kicker": "DASAR NGINX",
+   "bullets": [
+    "Web server: menyajikan berkas statis dengan cepat",
+    "Reverse proxy: meneruskan permintaan ke aplikasi di belakang",
+    "Load balancer: membagi beban ke beberapa backend",
+    "Cache dan terminasi TLS di satu pintu masuk"
+   ]
+  },
+  {
+   "title": "Struktur konfigurasi",
+   "kicker": "DASAR NGINX",
+   "bullets": [
+    "Direktif sederhana diakhiri titik koma",
+    "Blok memakai kurung kurawal dan membentuk konteks",
+    "Nilai di blok luar diwariskan ke blok dalam"
+   ],
+   "code": "events { }\nhttp {\n    server {\n        listen 80;\n        location / {\n            root /var/www/html;\n        }\n    }\n}"
+  },
+  {
+   "title": "Master, worker, dan reload",
+   "kicker": "DASAR NGINX",
+   "bullets": [
+    "Master membaca konfigurasi dan mengelola worker",
+    "Worker melayani banyak koneksi secara event-driven",
+    "Reload mengganti worker tanpa memutus koneksi berjalan"
+   ],
+   "code": "sudo nginx -t\nsudo systemctl reload nginx\nsudo nginx -T",
+   "note": "Selalu jalankan nginx -t sebelum reload."
+  },
+  {
+   "title": "Satu server, banyak situs",
+   "kicker": "SERVER BLOCK",
+   "bullets": [
+    "Satu blok server mewakili satu virtual host",
+    "Dipilih dari alamat dan port, lalu header Host",
+    "server_name berisi nama domain yang dilayani"
+   ],
+   "code": "server {\n    listen 80;\n    server_name toko.example.com;\n    root /var/www/toko;\n}"
+  },
+  {
+   "title": "Urutan pencocokan server_name",
+   "kicker": "SERVER BLOCK",
+   "bullets": [
+    "1. Nama persis",
+    "2. Wildcard berawalan * yang terpanjang",
+    "3. Wildcard berakhiran * yang terpanjang",
+    "4. Regex pertama menurut urutan di konfigurasi"
+   ]
+  },
+  {
+   "title": "default_server",
+   "kicker": "SERVER BLOCK",
+   "bullets": [
+    "Menangani Host yang tidak cocok dengan server mana pun",
+    "Tanpa penanda, server pertama di port itu jadi default",
+    "default_server milik pasangan alamat dan port"
+   ],
+   "code": "server {\n    listen 80 default_server;\n    server_name _;\n    return 444;\n}",
+   "note": "444 adalah kode khusus nginx: koneksi ditutup tanpa respons."
+  },
+  {
+   "title": "Jenis location",
+   "kicker": "LOCATION",
+   "bullets": [
+    "= cocok persis",
+    "Tanpa modifier: cocok awalan (prefix)",
+    "^~ prefix yang mematikan pemeriksaan regex",
+    "~ regex peka huruf besar, ~* tidak peka"
+   ]
+  },
+  {
+   "title": "Urutan prioritas",
+   "kicker": "LOCATION",
+   "bullets": [
+    "Cocok persis (=) langsung dipakai",
+    "Cari prefix terpanjang lalu ingat",
+    "Jika prefix itu ^~, selesai",
+    "Cek regex berurutan, yang pertama cocok menang",
+    "Tidak ada regex cocok: pakai prefix yang diingat"
+   ]
+  },
+  {
+   "title": "Contoh pencocokan",
+   "kicker": "LOCATION",
+   "bullets": [
+    "/ memakai A, /index.html memakai B",
+    "/images/1.gif memakai C karena ^~",
+    "/doc/1.jpg memakai D karena regex"
+   ],
+   "code": "location = / { }                 # A\nlocation / { }                   # B\nlocation ^~ /images/ { }         # C\nlocation ~* \\.(gif|jpg)$ { }     # D"
+  },
+  {
+   "title": "return, rewrite, dan named location",
+   "kicker": "LOCATION",
+   "bullets": [
+    "return: jawab langsung dengan kode atau redirect",
+    "rewrite: ubah URI memakai regex",
+    "@nama: hanya dipakai pengalihan internal"
+   ],
+   "code": "location = /lama {\n    return 301 /baru;\n}\nlocation @aplikasi {\n    proxy_pass http://127.0.0.1:3000;\n}"
+  },
+  {
+   "title": "root dan alias",
+   "kicker": "BERKAS STATIS",
+   "bullets": [
+    "root: path berkas = root + URI utuh",
+    "alias: bagian yang cocok diganti nilai alias",
+    "Akhiri location dan alias dengan / secara konsisten"
+   ],
+   "code": "location /img/ { root  /srv/a; }\n# /img/x.png -> /srv/a/img/x.png\nlocation /foto/ { alias /srv/b/; }\n# /foto/x.png -> /srv/b/x.png"
+  },
+  {
+   "title": "index dan try_files",
+   "kicker": "BERKAS STATIS",
+   "bullets": [
+    "index menentukan berkas untuk URI folder",
+    "try_files mencoba daftar berkas dari kiri ke kanan",
+    "Argumen terakhir: URI tujuan atau =kode",
+    "Cocok untuk aplikasi single page"
+   ],
+   "code": "location / {\n    try_files $uri $uri/ /index.html;\n}"
+  },
+  {
+   "title": "Kompresi dan cache browser",
+   "kicker": "BERKAS STATIS",
+   "bullets": [
+    "gzip on mengompres respons teks",
+    "text/html selalu ikut, tipe lain lewat gzip_types",
+    "expires mengatur Expires dan Cache-Control"
+   ],
+   "code": "gzip on;\ngzip_types text/css application/javascript;\nlocation /assets/ {\n    expires 1y;\n}",
+   "note": "Cache lama hanya aman bila nama berkas berubah saat isinya berubah."
+  },
+  {
+   "title": "Konsep reverse proxy",
+   "kicker": "REVERSE PROXY",
+   "bullets": [
+    "Klien hanya bicara dengan nginx",
+    "Aplikasi mendengar di 127.0.0.1 atau jaringan privat",
+    "TLS, log, dan pembatasan dipasang di satu tempat"
+   ],
+   "code": "location / {\n    proxy_pass http://127.0.0.1:3000;\n}"
+  },
+  {
+   "title": "proxy_pass dengan dan tanpa URI",
+   "kicker": "REVERSE PROXY",
+   "bullets": [
+    "Tanpa URI: path diteruskan apa adanya",
+    "Dengan URI: bagian yang cocok diganti",
+    "Garis miring di akhir sudah dihitung sebagai URI"
+   ],
+   "code": "location /api/ {\n    proxy_pass http://app:3000;\n}   # /api/user -> /api/user\nlocation /api/ {\n    proxy_pass http://app:3000/;\n}   # /api/user -> /user"
+  },
+  {
+   "title": "Header penting",
+   "kicker": "REVERSE PROXY",
+   "bullets": [
+    "Bawaan Host berisi alamat upstream ($proxy_host)",
+    "Teruskan nama asli, IP klien, dan skema",
+    "Satu proxy_set_header di level ini membatalkan warisan"
+   ],
+   "code": "proxy_set_header Host $host;\nproxy_set_header X-Real-IP $remote_addr;\nproxy_set_header X-Forwarded-For\n    $proxy_add_x_forwarded_for;\nproxy_set_header X-Forwarded-Proto $scheme;"
+  },
+  {
+   "title": "WebSocket, timeout, dan 502",
+   "kicker": "REVERSE PROXY",
+   "bullets": [
+    "WebSocket perlu header Upgrade dan Connection",
+    "proxy_read_timeout bawaan 60 detik",
+    "502: upstream menolak atau jawabannya tidak sah",
+    "504: upstream terlalu lama menjawab"
+   ],
+   "code": "proxy_http_version 1.1;\nproxy_set_header Upgrade $http_upgrade;\nproxy_set_header Connection \"upgrade\";"
+  },
+  {
+   "title": "Terminasi TLS",
+   "kicker": "HTTPS",
+   "bullets": [
+    "Nginx menerima HTTPS, backend boleh HTTP lokal",
+    "listen 443 ssl dengan sertifikat dan kunci",
+    "Protokol bawaan versi baru: TLSv1.2 dan TLSv1.3"
+   ],
+   "code": "listen 443 ssl;\nhttp2 on;\nssl_certificate     .../fullchain.pem;\nssl_certificate_key .../privkey.pem;"
+  },
+  {
+   "title": "Let's Encrypt dan tantangan ACME",
+   "kicker": "HTTPS",
+   "bullets": [
+    "CA gratis yang menerbitkan sertifikat otomatis",
+    "HTTP-01: token diambil lewat port 80",
+    "DNS-01: record TXT, satu-satunya cara untuk wildcard",
+    "TLS-ALPN-01: lewat port 443"
+   ]
+  },
+  {
+   "title": "Certbot untuk nginx",
+   "kicker": "HTTPS",
+   "bullets": [
+    "--nginx mengambil dan memasang sertifikat",
+    "certonly hanya mengambil sertifikat",
+    "Sertifikat ada di /etc/letsencrypt/live/"
+   ],
+   "code": "sudo certbot --nginx \\\n  -d example.com -d www.example.com\nsudo certbot certificates"
+  },
+  {
+   "title": "Perpanjangan otomatis",
+   "kicker": "HTTPS",
+   "bullets": [
+    "Sertifikat 90 hari, jadi 64 hari mulai 10 Feb 2027",
+    "Certbot 4: perpanjang saat sisa kurang dari sepertiga",
+    "Uji dengan renew --dry-run (server staging)",
+    "deploy-hook menjalankan reload setelah berhasil"
+   ],
+   "code": "sudo certbot renew --dry-run\nsystemctl list-timers",
+   "note": "Jangan menghafal tanggal. Otomatiskan lalu pantau."
+  },
+  {
+   "title": "Blok upstream",
+   "kicker": "LOAD BALANCING",
+   "bullets": [
+    "Kumpulan backend yang diberi nama",
+    "Metode bawaan: round robin berbobot",
+    "weight menaikkan jatah server"
+   ],
+   "code": "upstream aplikasi {\n    server 10.0.0.11:3000 weight=3;\n    server 10.0.0.12:3000;\n}\nserver {\n    location / { proxy_pass http://aplikasi; }\n}"
+  },
+  {
+   "title": "Memilih metode",
+   "kicker": "LOAD BALANCING",
+   "bullets": [
+    "round robin: bergiliran sesuai bobot",
+    "least_conn: koneksi aktif paling sedikit",
+    "ip_hash: klien yang sama ke server yang sama",
+    "hash $request_uri consistent: berdasarkan kunci"
+   ]
+  },
+  {
+   "title": "Kegagalan backend",
+   "kicker": "LOAD BALANCING",
+   "bullets": [
+    "max_fails bawaan 1, fail_timeout bawaan 10 detik",
+    "backup hanya dipakai saat server utama tidak tersedia",
+    "down menandai server nonaktif",
+    "Open source memeriksa kesehatan secara pasif"
+   ],
+   "code": "server 10.0.0.11:3000 max_fails=3 fail_timeout=30s;\nserver 10.0.0.13:3000 backup;"
+  },
+  {
+   "title": "proxy_cache",
+   "kicker": "CACHING",
+   "bullets": [
+    "Respons backend disimpan di disk",
+    "keys_zone menyimpan kunci di memori bersama",
+    "inactive bawaan 10 menit, max_size membatasi disk"
+   ],
+   "code": "proxy_cache_path /var/cache/nginx/app\n    levels=1:2 keys_zone=app:10m\n    max_size=1g inactive=60m;\n# di location:\nproxy_cache app;\nproxy_cache_valid 200 10m;"
+  },
+  {
+   "title": "Apa yang tidak boleh di-cache",
+   "kicker": "CACHING",
+   "bullets": [
+    "Hanya GET dan HEAD yang di-cache secara bawaan",
+    "Respons dengan Set-Cookie tidak disimpan",
+    "Lewati cache untuk pengguna yang login",
+    "Header cache dari backend mengalahkan proxy_cache_valid"
+   ],
+   "code": "proxy_cache_bypass $cookie_session;\nproxy_no_cache     $cookie_session;"
+  },
+  {
+   "title": "Memantau cache",
+   "kicker": "CACHING",
+   "bullets": [
+    "$upstream_cache_status: HIT, MISS, BYPASS, EXPIRED",
+    "use_stale menyajikan salinan lama saat backend gagal",
+    "cache_lock mencegah serbuan ke backend"
+   ],
+   "code": "add_header X-Cache-Status $upstream_cache_status;\nproxy_cache_use_stale error timeout updating;\nproxy_cache_lock on;"
+  },
+  {
+   "title": "limit_req",
+   "kicker": "RATE LIMIT DAN KEAMANAN",
+   "bullets": [
+    "Membatasi laju per kunci, misalnya per IP",
+    "Memakai metode leaky bucket",
+    "Zona 1 MB muat sekitar 8 ribu state di 64-bit",
+    "Status penolakan bawaan 503"
+   ],
+   "code": "limit_req_zone $binary_remote_addr\n    zone=login:10m rate=5r/s;\nlocation /login {\n    limit_req zone=login burst=10 nodelay;\n    limit_req_status 429;\n}"
+  },
+  {
+   "title": "burst, nodelay, delay",
+   "kicker": "RATE LIMIT DAN KEAMANAN",
+   "bullets": [
+    "Tanpa burst: kelebihan laju langsung ditolak",
+    "burst: kelebihan diantrekan dan diperlambat",
+    "nodelay: burst diproses langsung tanpa jeda",
+    "delay=N: sebagian langsung, sisanya diperlambat"
+   ]
+  },
+  {
+   "title": "Kontrol akses",
+   "kicker": "RATE LIMIT DAN KEAMANAN",
+   "bullets": [
+    "allow dan deny diperiksa berurutan",
+    "auth_basic meminta nama dan kata sandi",
+    "client_max_body_size bawaan 1m, lebih besar: 413"
+   ],
+   "code": "location /admin/ {\n    allow 203.0.113.10;\n    deny  all;\n    auth_basic \"Admin\";\n    auth_basic_user_file /etc/nginx/.htpasswd;\n}"
+  },
+  {
+   "title": "Header keamanan",
+   "kicker": "RATE LIMIT DAN KEAMANAN",
+   "bullets": [
+    "server_tokens off menyembunyikan versi",
+    "HSTS memaksa browser memakai HTTPS",
+    "add_header di level dalam menggantikan warisan"
+   ],
+   "code": "server_tokens off;\nadd_header Strict-Transport-Security\n    \"max-age=31536000\" always;\nadd_header X-Content-Type-Options nosniff always;"
+  },
+  {
+   "title": "Lapisan pertahanan",
+   "kicker": "RATE LIMIT DAN KEAMANAN",
+   "bullets": [
+    "Backend tidak terbuka ke internet",
+    "Firewall hanya membuka SSH, 80, dan 443",
+    "Tolak Host asing lewat default_server",
+    "Perbarui paket nginx secara rutin"
+   ],
+   "note": "Nginx membantu, tetapi bukan pengganti keamanan di aplikasi."
+  },
+  {
+   "title": "Menyiapkan VPS",
+   "kicker": "DEPLOY KE VPS",
+   "bullets": [
+    "Arahkan record DNS A ke IP VPS",
+    "Izinkan SSH dulu, baru aktifkan firewall",
+    "Pasang nginx lalu jalankan aplikasi sebagai service"
+   ],
+   "code": "sudo apt update && sudo apt install nginx\nsudo ufw allow OpenSSH\nsudo ufw allow 'Nginx Full'\nsudo ufw enable"
+  },
+  {
+   "title": "Aplikasi sebagai service systemd",
+   "kicker": "DEPLOY KE VPS",
+   "bullets": [
+    "Hidup lagi setelah crash dan reboot",
+    "Jalankan sebagai user tanpa hak root",
+    "Dengarkan hanya di 127.0.0.1"
+   ],
+   "code": "[Service]\nUser=app\nWorkingDirectory=/srv/app\nExecStart=/usr/bin/node server.js\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target"
+  },
+  {
+   "title": "Log dan troubleshooting",
+   "kicker": "DEPLOY KE VPS",
+   "bullets": [
+    "access.log mencatat permintaan, error.log mencatat sebab",
+    "Cek berurutan: DNS, firewall, nginx, aplikasi",
+    "curl dari server memisahkan masalah proxy dan aplikasi"
+   ],
+   "code": "sudo tail -f /var/log/nginx/error.log\nsudo ss -tlnp\ncurl -i http://127.0.0.1:3000/\ncurl -I https://example.com/"
+  }
+ ]
+}

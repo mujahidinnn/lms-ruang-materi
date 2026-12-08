@@ -1,0 +1,400 @@
+{
+ "theme": "prisma",
+ "deck": "ORM dengan Prisma",
+ "kicker": "KELAS",
+ "subtitle": "Prisma 7 dan PostgreSQL untuk Node.js, Express, dan Next.js",
+ "slides": [
+  {
+   "title": "ORM dengan Prisma"
+  },
+  {
+   "title": "Dari SQL string ke ORM",
+   "kicker": "PENGENALAN",
+   "bullets": [
+    "Query berupa string: salah ketik baru ketahuan saat jalan",
+    "Bentuk hasil query tidak diketahui TypeScript",
+    "ORM memetakan objek di kode ke baris di tabel",
+    "SQL tetap perlu dipahami"
+   ],
+   "code": "const user = await prisma.user.findUnique({\n  where: { email },\n});"
+  },
+  {
+   "title": "Tiga bagian Prisma",
+   "kicker": "PENGENALAN",
+   "bullets": [
+    "Schema: gambaran model dan relasi di schema.prisma",
+    "Prisma Client: query bertipe hasil prisma generate",
+    "Prisma Migrate: perubahan struktur sebagai file SQL",
+    "Prisma Studio: melihat isi database lewat web"
+   ],
+   "code": "schema.prisma\n  -> migrate dev   (SQL ke database)\n  -> generate      (Prisma Client)\n  -> kode TypeScript"
+  },
+  {
+   "title": "Versi yang dipakai: Prisma 7",
+   "kicker": "PENGENALAN",
+   "bullets": [
+    "Prisma 7 stabil; Prisma 8 masih release candidate (Des 2026)",
+    "Tag latest paket CLI prisma sudah menunjuk ke 8 RC",
+    "Pasang CLI dengan prisma@prev, client dengan @7",
+    "Tutorial lama: prisma-client-js dan url di schema"
+   ],
+   "code": "npm install prisma@prev --save-dev\nnpm install @prisma/client@7\nnpx prisma --version"
+  },
+  {
+   "title": "Memasang paket",
+   "kicker": "SETUP",
+   "bullets": [
+    "Node.js 20.19+, 22.12+, atau 24",
+    "Proyek ESM: \"type\": \"module\"",
+    "@prisma/adapter-pg menghubungkan client ke driver pg",
+    "dotenv membaca file .env"
+   ],
+   "code": "npm install prisma@prev @types/pg -D\nnpm install @prisma/client@7 \\\n  @prisma/adapter-pg pg dotenv\nnpx prisma init \\\n  --datasource-provider postgresql \\\n  --output ../generated/prisma"
+  },
+  {
+   "title": "File hasil prisma init",
+   "kicker": "SETUP",
+   "bullets": [
+    "prisma/schema.prisma, .env, dan file konfigurasi",
+    "Sejak 7.10 namanya prisma7.config.ts",
+    "Prisma 7 tidak memuat .env sendiri",
+    "URL database ada di konfigurasi"
+   ],
+   "code": "import \"dotenv/config\";\nimport { defineConfig, env } from \"prisma/config\";\n\nexport default defineConfig({\n  schema: \"prisma/schema.prisma\",\n  migrations: { path: \"prisma/migrations\" },\n  datasource: { url: env(\"DATABASE_URL\") },\n});"
+  },
+  {
+   "title": "Generator dan datasource",
+   "kicker": "SETUP",
+   "bullets": [
+    "generator prisma-client menulis kode ke folder output",
+    "datasource hanya menyebut provider",
+    "Folder hasil generate tidak di-commit",
+    "migrate dev tidak lagi menjalankan generate"
+   ],
+   "code": "generator client {\n  provider = \"prisma-client\"\n  output   = \"../generated/prisma\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n}"
+  },
+  {
+   "title": "Satu instance client",
+   "kicker": "SETUP",
+   "bullets": [
+    "Client menerima driver adapter PrismaPg",
+    "Import dari folder hasil generate",
+    "Pool pg bawaan: maksimal 10 koneksi",
+    "Buat sekali, pakai ulang di seluruh aplikasi"
+   ],
+   "code": "import { PrismaPg } from \"@prisma/adapter-pg\";\nimport { PrismaClient }\n  from \"../generated/prisma/client\";\n\nconst adapter = new PrismaPg({\n  connectionString: process.env.DATABASE_URL,\n});\nexport const prisma =\n  new PrismaClient({ adapter });"
+  },
+  {
+   "title": "Anatomi model",
+   "kicker": "SCHEMA",
+   "bullets": [
+    "Satu model menjadi satu tabel",
+    "Urutan field: nama, tipe, atribut",
+    "Model PascalCase tunggal, field camelCase",
+    "Diakses sebagai prisma.product"
+   ],
+   "code": "model Product {\n  id    Int     @id @default(autoincrement())\n  sku   String  @unique\n  name  String\n  note  String?\n  price Int\n  stock Int     @default(0)\n}"
+  },
+  {
+   "title": "Atribut field dan model",
+   "kicker": "SCHEMA",
+   "bullets": [
+    "@ menempel pada field, @@ berlaku untuk model",
+    "@id dan @@id: primary key",
+    "@unique dan @@unique: tolak nilai kembar",
+    "@@index: percepat filter dan urutan",
+    "@default dan @updatedAt: nilai otomatis"
+   ],
+   "code": "createdAt DateTime @default(now())\nupdatedAt DateTime @updatedAt\n\n@@unique([storeId, sku])\n@@index([published, createdAt])"
+  },
+  {
+   "title": "Tipe data",
+   "kicker": "SCHEMA",
+   "bullets": [
+    "String menjadi text, Int menjadi integer",
+    "DateTime menjadi timestamp(3), Json menjadi jsonb",
+    "Uang: Decimal atau Int, bukan Float",
+    "? boleh null, [] daftar"
+   ],
+   "note": "@updatedAt diisi Prisma, bukan trigger database."
+  },
+  {
+   "title": "Enum dan pemetaan nama",
+   "kicker": "SCHEMA",
+   "bullets": [
+    "Enum membatasi nilai pada daftar tetap",
+    "@@map mengganti nama tabel",
+    "@map mengganti nama kolom",
+    "Periksa dengan prisma format dan validate"
+   ],
+   "code": "enum Role {\n  USER\n  ADMIN\n}\n\nmodel OrderItem {\n  id   Int  @id\n  role Role @default(USER)\n  @@map(\"order_items\")\n}"
+  },
+  {
+   "title": "Satu-ke-banyak",
+   "kicker": "RELASI",
+   "bullets": [
+    "authorId: kolom foreign key sungguhan",
+    "author dan posts: field relasi, bukan kolom",
+    "@relation ditulis di sisi pemegang foreign key",
+    "PostgreSQL tidak otomatis mengindeks foreign key"
+   ],
+   "code": "model User {\n  id    Int    @id\n  posts Post[]\n}\nmodel Post {\n  id       Int  @id\n  author   User @relation(fields: [authorId],\n                          references: [id])\n  authorId Int\n  @@index([authorId])\n}"
+  },
+  {
+   "title": "Satu-ke-satu",
+   "kicker": "RELASI",
+   "bullets": [
+    "Foreign key diberi @unique",
+    "Sisi tanpa foreign key harus opsional",
+    "Cocok untuk profil atau pengaturan pengguna"
+   ],
+   "code": "model User {\n  id      Int      @id\n  profile Profile?\n}\nmodel Profile {\n  id     Int  @id\n  user   User @relation(fields: [userId],\n                        references: [id])\n  userId Int  @unique\n}"
+  },
+  {
+   "title": "Tabel penghubung",
+   "kicker": "RELASI",
+   "bullets": [
+    "Implisit: Prisma membuat tabel sendiri",
+    "Eksplisit: tabel penghubung ditulis sebagai model",
+    "Pakai eksplisit bila hubungan punya data",
+    "@@id gabungan mencegah pasangan ganda"
+   ],
+   "code": "model Enrollment {\n  studentId  Int\n  courseId   Int\n  enrolledAt DateTime @default(now())\n  // plus field relasi student dan course\n\n  @@id([studentId, courseId])\n}"
+  },
+  {
+   "title": "Referential actions",
+   "kicker": "RELASI",
+   "bullets": [
+    "Cascade: data anak ikut terhapus",
+    "Restrict: hapus ditolak selama ada anak",
+    "SetNull: foreign key anak dikosongkan",
+    "Bawaan onDelete: Restrict (wajib), SetNull (opsional)"
+   ],
+   "code": "author User @relation(\n  fields: [authorId],\n  references: [id],\n  onDelete: Cascade)",
+   "note": "Hati-hati memakai Cascade pada data riwayat."
+  },
+  {
+   "title": "migrate dev",
+   "kicker": "MIGRASI",
+   "bullets": [
+    "Membandingkan schema dengan riwayat migrasi",
+    "Membuat file SQL lalu menerapkannya",
+    "Hanya untuk database pengembangan",
+    "Baca migration.sql sebelum commit"
+   ],
+   "code": "npx prisma migrate dev --name tambah_stok\nnpx prisma generate\n\nprisma/migrations/\n  20261208101500_tambah_stok/migration.sql"
+  },
+  {
+   "title": "Alur migrasi",
+   "kicker": "MIGRASI",
+   "bullets": [
+    "Pengembangan: migrate dev membuat migrasi",
+    "Git: file migrasi ikut di-commit",
+    "Produksi: migrate deploy menerapkan yang tertunda",
+    "Jangan edit migrasi yang sudah diterapkan di tempat lain"
+   ],
+   "code": "edit schema\n  -> migrate dev      (laptop)\n  -> git commit\n  -> migrate deploy   (produksi)"
+  },
+  {
+   "title": "Perubahan berisiko dan seed",
+   "kicker": "MIGRASI",
+   "bullets": [
+    "Rename field bisa menjadi DROP lalu ADD",
+    "--create-only: tinjau dan edit SQL dulu",
+    "Kolom wajib baru butuh default atau bertahap",
+    "Seed dijalankan manual: prisma db seed"
+   ],
+   "code": "ALTER TABLE \"User\"\n  RENAME COLUMN \"name\" TO \"fullName\";"
+  },
+  {
+   "title": "Membuat dan membaca",
+   "kicker": "CRUD",
+   "bullets": [
+    "create mengembalikan record baru",
+    "createMany mengembalikan jumlah",
+    "findUnique: record atau null",
+    "findMany: selalu array"
+   ],
+   "code": "await prisma.user.create({\n  data: { email: \"rina@contoh.id\" },\n});\n\nawait prisma.user.findUnique({\n  where: { id: 1 },\n});"
+  },
+  {
+   "title": "Mengubah dan menghapus",
+   "kicker": "CRUD",
+   "bullets": [
+    "update dan delete: satu record, field unik",
+    "Record tidak ada: error P2025",
+    "updateMany dan deleteMany: hasil { count }",
+    "increment dihitung di database"
+   ],
+   "code": "await prisma.post.update({\n  where: { id: 3 },\n  data: { views: { increment: 1 } },\n});"
+  },
+  {
+   "title": "Operator filter",
+   "kicker": "CRUD",
+   "bullets": [
+    "equals, not, in, notIn",
+    "lt, lte, gt, gte",
+    "contains, startsWith, endsWith",
+    "OR, AND, NOT untuk logika",
+    "undefined berarti filter diabaikan"
+   ],
+   "code": "where: {\n  price: { gte: 20000 },\n  title: {\n    contains: \"prisma\",\n    mode: \"insensitive\",\n  },\n}",
+   "note": "Validasi input sebelum masuk where."
+  },
+  {
+   "title": "Urutan dan paginasi",
+   "kicker": "CRUD",
+   "bullets": [
+    "Selalu sertakan orderBy",
+    "Offset: skip dan take",
+    "Cursor: lebih baik untuk daftar panjang",
+    "Batasi take dari pengguna"
+   ],
+   "code": "await prisma.post.findMany({\n  orderBy: { id: \"asc\" },\n  cursor: { id: idTerakhir },\n  skip: 1,\n  take: 10,\n});"
+  },
+  {
+   "title": "Mengambil relasi",
+   "kicker": "QUERY RELASI",
+   "bullets": [
+    "Relasi tidak ikut kecuali diminta",
+    "include menambahkan relasi",
+    "select memilih field persis",
+    "omit membuang field sensitif"
+   ],
+   "code": "await prisma.user.findUnique({\n  where: { id: 1 },\n  include: {\n    posts: { where: { published: true }, take: 5 },\n  },\n});"
+  },
+  {
+   "title": "include, select, nested write",
+   "kicker": "QUERY RELASI",
+   "bullets": [
+    "select dan include tidak boleh sejajar",
+    "create bersarang membuat data anak",
+    "connect menghubungkan data yang sudah ada",
+    "Nested write berjalan dalam satu transaksi"
+   ],
+   "code": "await prisma.post.create({\n  data: {\n    title: \"Halo\",\n    author: { connect: { id: 1 } },\n  },\n});"
+  },
+  {
+   "title": "Filter relasi dan agregasi",
+   "kicker": "QUERY RELASI",
+   "bullets": [
+    "some, every, none untuk relasi banyak",
+    "every juga lolos bila relasinya kosong",
+    "_count menghitung data terkait",
+    "aggregate dan groupBy untuk ringkasan"
+   ],
+   "code": "await prisma.post.groupBy({\n  by: [\"authorId\"],\n  _count: { _all: true },\n  _sum: { views: true },\n});"
+  },
+  {
+   "title": "Berhasil semua atau batal semua",
+   "kicker": "TRANSAKSI",
+   "bullets": [
+    "Nested write sudah transaksional",
+    "$transaction([...]) untuk operasi independen",
+    "Fungsi interaktif bila ada keputusan di tengah",
+    "Commit bila sukses, rollback bila error"
+   ],
+   "code": "await prisma.$transaction([\n  prisma.post.deleteMany({\n    where: { authorId: 7 } }),\n  prisma.user.delete({ where: { id: 7 } }),\n]);"
+  },
+  {
+   "title": "Transaksi interaktif",
+   "kicker": "TRANSAKSI",
+   "bullets": [
+    "Pakai tx, bukan prisma",
+    "Throw membatalkan semua",
+    "timeout bawaan 5 detik, maxWait 2 detik",
+    "Update bersyarat mencegah stok minus"
+   ],
+   "code": "await prisma.$transaction(async (tx) => {\n  const r = await tx.product.updateMany({\n    where: { id, stock: { gte: qty } },\n    data: { stock: { decrement: qty } },\n  });\n  if (r.count === 0) throw new Error(\"Habis\");\n  await tx.order.create({\n    data: { productId: id, qty } });\n});"
+  },
+  {
+   "title": "Kode error Prisma",
+   "kicker": "TRANSAKSI",
+   "bullets": [
+    "P2002: constraint unik dilanggar",
+    "P2003: foreign key dilanggar",
+    "P2025: record tidak ditemukan",
+    "P2034: konflik tulis, boleh diulang",
+    "Kode lain: lempar ulang"
+   ],
+   "code": "if (e instanceof\n    Prisma.PrismaClientKnownRequestError &&\n    e.code === \"P2002\") {\n  // 409 Conflict\n}"
+  },
+  {
+   "title": "Masalah N+1",
+   "kicker": "PERFORMA",
+   "bullets": [
+    "1 query daftar + 1 query per baris",
+    "50 post berarti 51 query",
+    "Promise.all tidak mengurangi jumlah query",
+    "Terlihat dari SELECT berulang di log"
+   ],
+   "code": "const posts = await prisma.post.findMany();\nfor (const p of posts) {\n  await prisma.user.findUnique({\n    where: { id: p.authorId },\n  });\n}"
+  },
+  {
+   "title": "Sebelum dan sesudah",
+   "kicker": "PERFORMA",
+   "bullets": [
+    "include mengambil semua penulis sekaligus",
+    "Jumlah query tidak tumbuh bersama data",
+    "Cara manual: where id in [...]",
+    "relationLoadStrategy masih preview"
+   ],
+   "code": "// sesudah: jumlah query tetap\nawait prisma.post.findMany({\n  include: {\n    author: { select: { name: true } },\n  },\n});"
+  },
+  {
+   "title": "Log, index, dan SQL mentah",
+   "kicker": "PERFORMA",
+   "bullets": [
+    "log: [\"query\"] saat pengembangan",
+    "createMany untuk penulisan massal",
+    "Index dan EXPLAIN ANALYZE",
+    "$queryRaw aman dengan tagged template"
+   ],
+   "code": "await prisma.$queryRaw`\n  SELECT * FROM \"Post\"\n  WHERE views >= ${min}`;",
+   "note": "Jangan sambung input pengguna ke $queryRawUnsafe."
+  },
+  {
+   "title": "Prisma di Express",
+   "kicker": "APLIKASI",
+   "bullets": [
+    "Impor satu instance client",
+    "Validasi parameter dan body",
+    "Express 5 meneruskan error async",
+    "Jangan teruskan req.body mentah"
+   ],
+   "code": "app.get(\"/posts/:id\", async (req, res) => {\n  const id = Number(req.params.id);\n  if (!Number.isInteger(id))\n    return res.sendStatus(400);\n  const post = await prisma.post.findUnique({\n    where: { id } });\n  if (!post) return res.sendStatus(404);\n  res.json(post);\n});"
+  },
+  {
+   "title": "Next.js: cegah client ganda",
+   "kicker": "APLIKASI",
+   "bullets": [
+    "Hot reload memuat ulang modul",
+    "Simpan instance di global saat pengembangan",
+    "Hanya diimpor oleh kode server"
+   ],
+   "code": "const g = global as unknown as\n  { prisma?: PrismaClient };\n\nconst prisma =\n  g.prisma ?? new PrismaClient({ adapter });\n\nif (process.env.NODE_ENV !== \"production\")\n  g.prisma = prisma;"
+  },
+  {
+   "title": "Server Component dan Server Action",
+   "kicker": "APLIKASI",
+   "bullets": [
+    "Server Component boleh query langsung",
+    "Server Action untuk menulis data",
+    "Periksa input dan sesi di dalam action",
+    "revalidatePath menyegarkan halaman"
+   ],
+   "code": "async function buatPost(formData: FormData) {\n  \"use server\";\n  const title = String(formData.get(\"title\"));\n  // validasi dan cek login di sini\n  await prisma.post.create({\n    data: { title, authorId: userId },\n  });\n  revalidatePath(\"/posts\");\n}"
+  },
+  {
+   "title": "Deploy dan rangkuman",
+   "kicker": "APLIKASI",
+   "bullets": [
+    "postinstall: prisma generate",
+    "Rilis: prisma migrate deploy",
+    "DATABASE_URL di environment hosting",
+    "Database pengembangan terpisah dari produksi",
+    "Lanjut: proyek Layanan Toko Mini"
+   ]
+  }
+ ]
+}

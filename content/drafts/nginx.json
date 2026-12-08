@@ -1,0 +1,1780 @@
+{
+ "title": "Nginx dan Reverse Proxy",
+ "description": "Atur Nginx dari server block sampai deploy ke VPS: location, reverse proxy, HTTPS, load balancing, cache, dan rate limit.",
+ "summary": "Nginx adalah pintu depan banyak aplikasi web. Di kelas ini kamu belajar membaca struktur konfigurasinya, memprediksi server block dan location mana yang menangani sebuah permintaan, serta menyajikan berkas statis dengan benar.\n\nSetelah itu kamu memakai Nginx sebagai reverse proxy: meneruskan permintaan ke aplikasi, memasang HTTPS dengan Let's Encrypt dan Certbot, membagi beban ke beberapa backend, menyimpan cache, dan membatasi laju permintaan.\n\nKelas ditutup dengan deploy ke VPS dan alur troubleshooting. Latihannya berupa simulasi JavaScript yang meniru cara Nginx mengambil keputusan, jadi kamu bisa berlatih tanpa server.",
+ "tips": [
+  "Jalankan nginx -t sebelum setiap reload, dan baca nomor baris pada pesan galatnya.",
+  "Saat bingung location mana yang kena, pasang return 200 sementara di tiap blok lalu uji dengan curl.",
+  "Perhatikan garis miring di akhir proxy_pass, alias, dan location karena mengubah hasil.",
+  "Satu proxy_set_header atau add_header di location menggantikan seluruh warisan dari level atasnya.",
+  "Cek versi dengan nginx -v sebelum menyalin contoh, karena bawaan bisa berbeda antarversi.",
+  "Uji perpanjangan sertifikat dengan certbot renew --dry-run, jangan menunggu sampai kedaluwarsa."
+ ],
+ "flashcards": [
+  {
+   "front": "Apa itu reverse proxy?",
+   "back": "Perantara di depan server yang menerima permintaan klien lalu meneruskannya ke backend."
+  },
+  {
+   "front": "Urutan konteks utama konfigurasi nginx?",
+   "back": "main, http, server, lalu location. Blok events berada di main."
+  },
+  {
+   "front": "Perintah menguji konfigurasi?",
+   "back": "nginx -t. Gunakan nginx -T untuk sekaligus menampilkan konfigurasi gabungan."
+  },
+  {
+   "front": "Apa yang terjadi saat reload?",
+   "back": "Worker baru memakai konfigurasi baru, worker lama menyelesaikan permintaan berjalan lalu berhenti."
+  },
+  {
+   "front": "Urutan prioritas server_name?",
+   "back": "Persis, wildcard depan terpanjang, wildcard belakang terpanjang, lalu regex pertama."
+  },
+  {
+   "front": "Apa itu default server?",
+   "back": "Server block yang menangani permintaan bila tidak ada server_name yang cocok pada alamat dan port itu."
+  },
+  {
+   "front": "Arti return 444?",
+   "back": "Kode khusus nginx: koneksi ditutup tanpa mengirim respons."
+  },
+  {
+   "front": "Arti modifier ^~ pada location?",
+   "back": "Prefix; bila menjadi prefix terpanjang, regex tidak diperiksa."
+  },
+  {
+   "front": "Beda ~ dan ~*?",
+   "back": "~ regex yang peka huruf besar-kecil, ~* tidak peka."
+  },
+  {
+   "front": "Urutan pencocokan location?",
+   "back": "= persis, prefix terpanjang ^~, regex pertama sesuai urutan, lalu prefix terpanjang."
+  },
+  {
+   "front": "Beda root dan alias?",
+   "back": "root menempelkan URI utuh, alias mengganti bagian URI yang cocok dengan location."
+  },
+  {
+   "front": "Fungsi try_files?",
+   "back": "Memeriksa berkas berurutan; argumen terakhir menjadi tujuan cadangan."
+  },
+  {
+   "front": "proxy_pass dengan URI berarti apa?",
+   "back": "Bagian URI yang cocok dengan location diganti URI pada proxy_pass."
+  },
+  {
+   "front": "Nilai Host bawaan ke backend?",
+   "back": "$proxy_host, yaitu alamat yang tertulis di proxy_pass."
+  },
+  {
+   "front": "Header untuk WebSocket lewat proxy?",
+   "back": "Upgrade dan Connection, dengan proxy_http_version 1.1 pada versi sebelum 1.29.7."
+  },
+  {
+   "front": "Arti 502 dan 504?",
+   "back": "502: respons backend tidak ada atau tidak sah. 504: backend terlalu lama."
+  },
+  {
+   "front": "Tantangan ACME untuk wildcard?",
+   "back": "DNS-01."
+  },
+  {
+   "front": "Berkas untuk ssl_certificate dan ssl_certificate_key?",
+   "back": "fullchain.pem dan privkey.pem."
+  },
+  {
+   "front": "Kapan Certbot 4 memperpanjang sertifikat?",
+   "back": "Saat sisa umur kurang dari sepertiga; setengah untuk sertifikat 10 hari atau kurang."
+  },
+  {
+   "front": "Metode load balancing bawaan?",
+   "back": "Weighted round robin."
+  },
+  {
+   "front": "Nilai bawaan max_fails dan fail_timeout?",
+   "back": "1 percobaan dan 10 detik."
+  },
+  {
+   "front": "Beda proxy_cache_bypass dan proxy_no_cache?",
+   "back": "bypass: jangan ambil dari cache. no_cache: jangan simpan ke cache."
+  },
+  {
+   "front": "Kunci cache bawaan?",
+   "back": "$scheme$proxy_host$request_uri."
+  },
+  {
+   "front": "Fungsi burst pada limit_req?",
+   "back": "Menampung kelebihan permintaan di antrean sampai batas tertentu."
+  },
+  {
+   "front": "Status bawaan penolakan limit_req?",
+   "back": "503."
+  },
+  {
+   "front": "Batas bawaan client_max_body_size?",
+   "back": "1m; lebih besar dari itu ditolak dengan 413."
+  },
+  {
+   "front": "Fungsi parameter always pada add_header?",
+   "back": "Header ditambahkan pada semua kode status, termasuk halaman galat."
+  },
+  {
+   "front": "Mengapa aplikasi mendengar di 127.0.0.1?",
+   "back": "Agar port aplikasi tidak bisa diakses langsung dari luar server."
+  }
+ ],
+ "practice_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Direktif listen ditulis di konteks apa pada konfigurasi HTTP?",
+   "code": "",
+   "options": [
+    "server",
+    "location",
+    "events",
+    "main"
+   ],
+   "answer": 0,
+   "explanation": "listen menentukan alamat dan port sebuah server block."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Setelah mengubah konfigurasi, urutan yang paling aman adalah...",
+   "code": "",
+   "options": [
+    "reload lalu nginx -t",
+    "restart lalu nginx -t",
+    "nginx -t lalu reload",
+    "hapus cache lalu reload"
+   ],
+   "answer": 2,
+   "explanation": "Uji dulu agar kesalahan tertangkap sebelum diterapkan."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Location mana yang menangani /foto/a.JPG?",
+   "code": "location / { }\nlocation /foto/ { }\nlocation ~ \\.jpg$ { }\nlocation ~* \\.jpg$ { }",
+   "options": [
+    "location /foto/",
+    "location ~ \\.jpg$",
+    "location ~* \\.jpg$",
+    "location /"
+   ],
+   "answer": 2,
+   "explanation": "Regex ~ peka huruf sehingga tidak cocok dengan .JPG, sedangkan ~* cocok dan mengalahkan prefix biasa."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Urutan penulisan location prefix menentukan prefix mana yang menang.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. Prefix terpanjang yang menang, tanpa memandang urutan."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berkas mana yang dicari untuk GET /static/a.css?",
+   "code": "location /static/ {\n    root /app/public;\n}",
+   "options": [
+    "/app/public/static/a.css",
+    "/app/public/a.css",
+    "/static/app/public/static/a.css",
+    "/app/static/a.css"
+   ],
+   "answer": 0,
+   "explanation": "root ditempel dengan URI utuh."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Backend menerima path apa untuk GET /blog/post-1?",
+   "code": "location /blog/ {\n    proxy_pass http://127.0.0.1:4000/;\n}",
+   "options": [
+    "/blog/post-1",
+    "/blog/",
+    "//blog/post-1",
+    "/post-1"
+   ],
+   "answer": 3,
+   "explanation": "URI / pada proxy_pass menggantikan bagian /blog/."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Header apa yang memberi tahu backend bahwa pengunjung memakai HTTPS?",
+   "code": "",
+   "options": [
+    "X-Real-IP",
+    "X-Forwarded-Proto",
+    "X-Forwarded-For",
+    "Host"
+   ],
+   "answer": 1,
+   "explanation": "X-Forwarded-Proto diisi $scheme."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Sertifikat wildcard Let's Encrypt bisa diperoleh dengan tantangan HTTP-01.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. Wildcard memerlukan DNS-01."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Metode upstream yang cocok bila permintaan sangat beragam lama prosesnya?",
+   "code": "",
+   "options": [
+    "ip_hash",
+    "least_conn",
+    "round robin tanpa bobot",
+    "backup"
+   ],
+   "answer": 1,
+   "explanation": "least_conn mengirim ke server dengan koneksi aktif paling sedikit."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Header X-Cache-Status bernilai MISS berarti...",
+   "code": "",
+   "options": [
+    "Respons diambil dari salinan di cache",
+    "Cache sengaja dilewati karena ada aturan proxy_cache_bypass",
+    "Salinan lama disajikan karena backend gagal",
+    "Respons diambil dari backend karena belum ada di cache"
+   ],
+   "answer": 3,
+   "explanation": "MISS: tidak ditemukan di cache. HIT, BYPASS, dan STALE punya arti lain."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Apa efek nodelay pada limit_req dengan burst?",
+   "code": "",
+   "options": [
+    "Permintaan dalam burst diproses tanpa ditunda",
+    "Batas laju dimatikan seluruhnya",
+    "Permintaan yang melebihi burst tidak akan pernah ditolak",
+    "Burst menjadi tak terbatas"
+   ],
+   "answer": 0,
+   "explanation": "nodelay menghilangkan penundaan, tetapi batas burst tetap berlaku."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Basic auth aman dipakai lewat HTTP biasa karena kata sandinya terenkripsi.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. base64 hanyalah penyandian, jadi harus dilindungi HTTPS."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pengunjung mendapat 413 saat mengunggah foto. Direktif yang perlu diubah?",
+   "code": "",
+   "options": [
+    "proxy_read_timeout",
+    "keepalive_timeout",
+    "client_max_body_size",
+    "server_tokens"
+   ],
+   "answer": 2,
+   "explanation": "413 berarti body melebihi batas, bawaannya 1m."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Di mana mencari sebab galat 502?",
+   "code": "",
+   "options": [
+    "mime.types",
+    "access.log saja",
+    "error.log nginx",
+    "Berkas hosts klien"
+   ],
+   "answer": 2,
+   "explanation": "error.log mencatat alasan kegagalan menghubungi upstream."
+  }
+ ],
+ "exam_questions": [
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Proses nginx yang membaca konfigurasi dan mengawasi proses lain adalah...",
+   "code": "",
+   "options": [
+    "Master process",
+    "Worker process",
+    "Cache loader",
+    "Cache manager"
+   ],
+   "answer": 0,
+   "explanation": "Master mengelola worker."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Nginx membuat satu proses baru untuk setiap pengunjung.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. Worker menangani banyak koneksi secara event-driven."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Direktif blok yang membungkus seluruh pengaturan virtual host HTTP adalah...",
+   "code": "",
+   "options": [
+    "events",
+    "upstream",
+    "types",
+    "http"
+   ],
+   "answer": 3,
+   "explanation": "server block berada di dalam http."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pesan `directive is not allowed here` berarti...",
+   "code": "",
+   "options": [
+    "Port yang diminta sedang dipakai oleh program lain",
+    "Direktif ditulis di konteks yang salah",
+    "Sertifikat sudah kedaluwarsa",
+    "Backend tidak merespons"
+   ],
+   "answer": 1,
+   "explanation": "Tiap direktif hanya boleh di konteks tertentu."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Nilai root yang berlaku di location /b/ adalah...",
+   "code": "server {\n  root /satu;\n  location /b/ { root /dua; }\n}",
+   "options": [
+    "/satu",
+    "/dua",
+    "/satu/dua",
+    "Tidak ada"
+   ],
+   "answer": 1,
+   "explanation": "Nilai di level dalam menimpa warisan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Setelah memilih listen yang cocok, nginx membandingkan apa dengan server_name?",
+   "code": "",
+   "options": [
+    "Header User-Agent",
+    "Alamat MAC klien",
+    "Query string",
+    "Header Host"
+   ],
+   "answer": 3,
+   "explanation": "Nama virtual host diambil dari Host."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mana yang diprioritaskan untuk api.example.com?",
+   "code": "",
+   "options": [
+    "api.example.com",
+    "*.example.com",
+    "api.*",
+    "~^api\\.example\\..+$"
+   ],
+   "answer": 0,
+   "explanation": "Nama persis berada di urutan pertama."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Antara `*.example.com` dan `shop.*`, mana yang dipakai untuk shop.example.com?",
+   "code": "",
+   "options": [
+    "shop.*",
+    "Yang ditulis dulu",
+    "*.example.com",
+    "Default server"
+   ],
+   "answer": 2,
+   "explanation": "Wildcard depan diperiksa sebelum wildcard belakang."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "default_server melekat pada pasangan alamat dan port, bukan pada nama domain.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. Port berbeda bisa punya default berbeda."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Direktif untuk menolak jabat tangan TLS bagi nama yang tidak dikenal di default server?",
+   "code": "",
+   "options": [
+    "ssl_prefer_server_ciphers off",
+    "return 301",
+    "ssl_reject_handshake on",
+    "server_tokens off"
+   ],
+   "answer": 2,
+   "explanation": "ssl_reject_handshake tersedia sejak 1.19.4."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Location mana yang terpilih untuk /status?",
+   "code": "location / { }\nlocation /status { }\nlocation = /status { }\nlocation ~ ^/status { }",
+   "options": [
+    "location = /status",
+    "location /status",
+    "location ~ ^/status",
+    "location /"
+   ],
+   "answer": 0,
+   "explanation": "Kecocokan persis langsung mengakhiri pencarian."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Tidak ada regex yang cocok. Location apa yang dipakai?",
+   "code": "",
+   "options": [
+    "Prefix yang ditulis paling awal di berkas",
+    "Named location pertama",
+    "Prefix terpendek",
+    "Prefix terpanjang yang cocok"
+   ],
+   "answer": 3,
+   "explanation": "nginx kembali ke prefix terpanjang yang sudah diingat."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Modifier ^~ menandakan location berbasis regular expression.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. ^~ adalah prefix yang mencegah pemeriksaan regex."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Location bernama @backend dapat diakses dengan cara...",
+   "code": "",
+   "options": [
+    "Mengetik alamat /@backend langsung di browser",
+    "Pengalihan internal seperti try_files",
+    "Header Host bernama backend",
+    "Query string ?@backend"
+   ],
+   "answer": 1,
+   "explanation": "Named location hanya untuk pengalihan internal."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Berkas mana yang dikirim untuk GET /media/x.mp4?",
+   "code": "location /media/ {\n    alias /data/video/;\n}",
+   "options": [
+    "/data/video/media/x.mp4",
+    "/data/video/x.mp4",
+    "/media/data/x.mp4",
+    "/data/x.mp4"
+   ],
+   "answer": 1,
+   "explanation": "alias mengganti /media/ dengan /data/video/."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Folder diminta, tidak ada berkas index, dan autoindex mati. Status yang muncul?",
+   "code": "",
+   "options": [
+    "200",
+    "301",
+    "502",
+    "403"
+   ],
+   "answer": 3,
+   "explanation": "nginx menolak menampilkan isi folder."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Tipe text/html selalu dikompres saat gzip aktif, tanpa perlu ditulis di gzip_types.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar menurut dokumentasi modul gzip."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Berkas mana yang paling aman diberi cache browser satu tahun?",
+   "code": "",
+   "options": [
+    "Aset dengan hash di nama berkas",
+    "index.html aplikasi",
+    "Respons berisi data akun milik pengguna",
+    "Halaman formulir login"
+   ],
+   "answer": 0,
+   "explanation": "Perubahan isi menghasilkan nama baru."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Backend menerima path apa untuk GET /api/items?",
+   "code": "location /api/ {\n    proxy_pass http://127.0.0.1:3000/v1/;\n}",
+   "options": [
+    "/api/items",
+    "/v1/api/items",
+    "/v1/items",
+    "/items"
+   ],
+   "answer": 2,
+   "explanation": "Bagian /api/ diganti /v1/."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pada location regex, proxy_pass sebaiknya ditulis...",
+   "code": "",
+   "options": [
+    "Dengan URI /",
+    "Dengan alias",
+    "Tanpa URI",
+    "Dengan query tetap"
+   ],
+   "answer": 2,
+   "explanation": "nginx tidak bisa menentukan bagian mana yang harus diganti."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai bawaan proxy_read_timeout adalah...",
+   "code": "",
+   "options": [
+    "60 detik",
+    "10 detik",
+    "75 detik",
+    "5 menit"
+   ],
+   "answer": 0,
+   "explanation": "Dokumentasi menyebut 60s."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "proxy_read_timeout membatasi total lama pengiriman seluruh respons.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. Batas itu berlaku pada jeda antar dua pembacaan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "504 Gateway Timeout paling mungkin disebabkan oleh...",
+   "code": "",
+   "options": [
+    "Berkas statis tidak punya izin baca untuk worker",
+    "server_name yang salah ketik",
+    "Body unggahan terlalu besar",
+    "Backend terlalu lama menjawab"
+   ],
+   "answer": 3,
+   "explanation": "504 menandakan batas waktu menunggu upstream terlampaui."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "HTTP/2 pada nginx 1.26 diaktifkan dengan direktif...",
+   "code": "",
+   "options": [
+    "spdy on",
+    "http2 on",
+    "ssl_http2 on",
+    "protocol h2"
+   ],
+   "answer": 1,
+   "explanation": "Direktif http2 tersedia sejak 1.25.1."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah yang mengambil sertifikat sekaligus mengubah konfigurasi nginx?",
+   "code": "",
+   "options": [
+    "certbot certonly --webroot",
+    "certbot --nginx",
+    "certbot certificates",
+    "certbot renew --dry-run"
+   ],
+   "answer": 1,
+   "explanation": "Plugin nginx memasang sertifikat otomatis."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mulai 10 Februari 2027, masa berlaku bawaan sertifikat Let's Encrypt menjadi...",
+   "code": "",
+   "options": [
+    "90 hari",
+    "30 hari",
+    "1 tahun",
+    "64 hari"
+   ],
+   "answer": 3,
+   "explanation": "Pengumuman resmi: 64 hari, lalu 45 hari pada 2028."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Deploy hook Certbot dijalankan setelah sertifikat benar-benar berhasil diterbitkan atau diperpanjang.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar. Cocok untuk reload nginx."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Blok upstream ditulis di konteks...",
+   "code": "",
+   "options": [
+    "http",
+    "server",
+    "location",
+    "events"
+   ],
+   "answer": 0,
+   "explanation": "upstream sejajar dengan server."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Ke mana 3 permintaan pertama dikirim (bobot sama, satu worker)?",
+   "code": "upstream x {\n  server a:80;\n  server b:80;\n  server c:80;\n}",
+   "options": [
+    "a, a, a",
+    "c, c, c",
+    "a, b, c",
+    "a, a, b"
+   ],
+   "answer": 2,
+   "explanation": "Round robin bergiliran sesuai urutan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Klien 198.51.100.7 dan 198.51.100.200 dengan ip_hash akan...",
+   "code": "",
+   "options": [
+    "Selalu dipisahkan ke dua server yang berbeda",
+    "Ditolak salah satunya",
+    "Diarahkan ke server yang sama",
+    "Dikirim ke server backup"
+   ],
+   "answer": 2,
+   "explanation": "Tiga oktet pertama sama, sehingga kuncinya sama."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Pemeriksaan kesehatan aktif lewat direktif health_check tersedia di nginx open source.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 1,
+   "explanation": "Salah. health_check adalah fitur NGINX Plus."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Nilai bawaan fail_timeout adalah...",
+   "code": "",
+   "options": [
+    "10 detik",
+    "1 detik",
+    "60 detik",
+    "5 menit"
+   ],
+   "answer": 0,
+   "explanation": "Bawaan fail_timeout 10 detik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Parameter keys_zone pada proxy_cache_path mengatur...",
+   "code": "",
+   "options": [
+    "Batas ruang disk untuk seluruh isi cache",
+    "Lama respons dianggap segar",
+    "Metode HTTP yang disimpan",
+    "Memori bersama untuk kunci cache"
+   ],
+   "answer": 3,
+   "explanation": "max_size, proxy_cache_valid, dan proxy_cache_methods mengurus hal lain."
+  },
+  {
+   "type": "benar_salah",
+   "prompt": "Header Cache-Control dari backend lebih diutamakan daripada proxy_cache_valid.",
+   "code": "",
+   "options": [
+    "Benar",
+    "Salah"
+   ],
+   "answer": 0,
+   "explanation": "Benar, kecuali pemrosesannya sengaja diabaikan."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Direktif yang menyajikan salinan kedaluwarsa saat backend galat?",
+   "code": "",
+   "options": [
+    "proxy_cache_lock",
+    "proxy_cache_use_stale",
+    "proxy_cache_background_update",
+    "proxy_cache_bypass"
+   ],
+   "answer": 1,
+   "explanation": "use_stale mengatur kondisi pemakaian salinan lama."
+  },
+  {
+   "type": "baca_kode",
+   "prompt": "Laju yang diizinkan oleh zona ini adalah...",
+   "code": "limit_req_zone $binary_remote_addr zone=a:10m rate=30r/m;",
+   "options": [
+    "30 permintaan per detik",
+    "1 permintaan tiap 2 detik",
+    "2 permintaan per detik",
+    "30 permintaan serentak"
+   ],
+   "answer": 1,
+   "explanation": "30 per menit sama dengan satu tiap dua detik."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Mengapa memakai $binary_remote_addr pada limit_req_zone?",
+   "code": "",
+   "options": [
+    "Alamat klien jadi terenkripsi",
+    "Bisa membaca alamat MAC klien",
+    "Otomatis menembus proxy yang berada di depannya",
+    "Ukurannya ringkas sehingga hemat memori"
+   ],
+   "answer": 3,
+   "explanation": "4 byte untuk IPv4 dan 16 byte untuk IPv6."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Fungsi server_tokens off adalah...",
+   "code": "",
+   "options": [
+    "Menyembunyikan versi nginx",
+    "Mematikan token login aplikasi",
+    "Menghapus cookie sesi",
+    "Menutup port 80"
+   ],
+   "answer": 0,
+   "explanation": "Versi tidak ditampilkan di header Server dan halaman galat."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Perintah ufw yang membuka port 80 dan 443 lewat profil nginx?",
+   "code": "",
+   "options": [
+    "ufw allow OpenSSH",
+    "ufw allow 'Nginx HTTPS'",
+    "ufw allow 'Nginx Full'",
+    "ufw allow 'Nginx HTTP'"
+   ],
+   "answer": 2,
+   "explanation": "Nginx Full membuka 80 dan 443, sedangkan Nginx HTTP hanya 80 dan Nginx HTTPS hanya 443."
+  },
+  {
+   "type": "pilihan_ganda",
+   "prompt": "Pengunjung melihat halaman Welcome to nginx, bukan aplikasimu. Dugaan pertama?",
+   "code": "",
+   "options": [
+    "Aplikasi backend terlalu lambat menjawab permintaan",
+    "Batas unggahan body terlalu kecil",
+    "Server block tidak aktif atau server_name salah",
+    "Zona rate limit sudah penuh"
+   ],
+   "answer": 2,
+   "explanation": "Permintaan jatuh ke situs default."
+  }
+ ],
+ "prerequisites": [
+  "linux-dan-terminal",
+  "jaringan-komputer"
+ ],
+ "chapters": [
+  {
+   "slug": "dasar-dan-struktur-konfigurasi",
+   "title": "Dasar Nginx dan Struktur Konfigurasi",
+   "est_minutes": 20,
+   "slide_from": 2,
+   "slide_to": 4,
+   "body": "## Tujuan\n\n- Menjelaskan empat peran nginx dalam arsitektur web.\n- Membaca struktur konfigurasi: direktif, blok, dan konteks.\n- Memahami pewarisan direktif antar level.\n- Menguji dan memuat ulang konfigurasi tanpa memutus layanan.\n\n## Pintu depan aplikasimu\n\nAplikasi web yang kamu tulis dengan Node.js, PHP, Python, atau Go bisa saja langsung dibuka ke internet. Tetapi kamu lalu harus mengurus banyak hal di dalam aplikasi: sertifikat TLS, berkas statis, pembatasan permintaan, pembagian beban, dan catatan akses. Nginx (dibaca \"engine x\") mengambil alih pekerjaan itu dan berdiri sebagai **pintu depan**.\n\nAda empat peran yang paling sering dipakai:\n\n- **Web server**: mengirim berkas HTML, CSS, JavaScript, dan gambar langsung dari disk.\n- **Reverse proxy**: menerima permintaan lalu meneruskannya ke aplikasi di belakang.\n- **Load balancer**: membagi permintaan ke beberapa salinan aplikasi.\n- **Cache dan terminasi TLS**: menyimpan respons agar backend tidak bekerja berulang, serta mengurus HTTPS di satu tempat.\n\nKalau kamu pernah mengikuti kelas layanan server, kamu sudah memasang nginx dan membuat satu situs sederhana. Di kelas ini kita masuk ke cara nginx mengambil keputusan, sehingga kamu bisa memprediksi perilakunya, bukan menebak.\n\n## Reverse proxy dan forward proxy\n\nKeduanya sama-sama perantara, tetapi mewakili pihak yang berbeda. **Forward proxy** mewakili klien: komputer di sekolah mengakses internet lewat proxy, dan situs tujuan melihat alamat proxy. **Reverse proxy** mewakili server: pengunjung mengira sedang bicara dengan satu server, padahal di belakangnya bisa ada banyak aplikasi.\n\n```text\nBrowser  --->  Nginx :443  --->  Aplikasi 127.0.0.1:3000\n                           --->  Aplikasi 127.0.0.1:4000\n               Nginx juga menyajikan /var/www/situs\n```\n\n## Struktur konfigurasi\n\nBerkas utama biasanya `/etc/nginx/nginx.conf`. Isinya terdiri atas **direktif**. Direktif sederhana berupa nama diikuti nilai dan diakhiri titik koma. Direktif blok memakai kurung kurawal dan membentuk **konteks**.\n\n```text\nuser www-data;                 # konteks main\nworker_processes auto;\n\nevents {\n    worker_connections 768;\n}\n\nhttp {                         # semua urusan HTTP\n    include /etc/nginx/mime.types;\n    include /etc/nginx/conf.d/*.conf;\n\n    server {                   # satu virtual host\n        listen 80;\n        server_name example.com;\n\n        location / {           # aturan untuk URI tertentu\n            root /var/www/example;\n        }\n    }\n}\n```\n\nSusunannya selalu `main`, lalu `http`, lalu `server`, lalu `location`. Direktif punya konteks yang diizinkan. `listen` hanya boleh di `server`, sedangkan `proxy_pass` ditaruh di `location`. Salah tempat membuat nginx menolak konfigurasi dengan pesan `directive is not allowed here`.\n\n`include` menyisipkan isi berkas lain di titik itu. Paket Debian dan Ubuntu memuat `conf.d/*.conf` dan `sites-enabled/*`, sedangkan image Docker resmi memakai `conf.d`. Selalu periksa `nginx.conf` di servermu untuk tahu berkas mana yang benar-benar dibaca.\n\n## Pewarisan direktif\n\nBanyak direktif boleh ditulis di `http`, `server`, atau `location`. Nilai dari level luar **diwariskan** ke dalam, dan nilai di level yang lebih dalam menimpanya.\n\n```text\nhttp {\n    root /var/www/umum;\n    server {\n        location /a/ { }                       # root /var/www/umum\n        location /b/ { root /var/www/khusus; } # root /var/www/khusus\n    }\n}\n```\n\nPerhatikan direktif yang boleh ditulis berkali-kali, misalnya `proxy_set_header` dan `add_header`. Secara bawaan, direktif semacam ini diwariskan **hanya jika level yang lebih dalam tidak mendefinisikan satu pun**. Begitu kamu menulis satu saja di `location`, seluruh daftar dari level luar tidak berlaku di sana. Ini sumber bug yang sangat sering, dan akan kita temui lagi.\n\n## Master, worker, dan reload\n\nNginx berjalan sebagai satu **master process** dan beberapa **worker process**. Master membaca konfigurasi, membuka port, dan mengawasi worker. Worker melayani permintaan dengan model *event-driven*: satu worker menangani banyak koneksi sekaligus tanpa membuat satu proses per pengunjung.\n\nSaat kamu melakukan reload, master memeriksa konfigurasi baru. Jika valid, worker baru dijalankan, sedangkan worker lama menyelesaikan permintaan yang sedang berjalan lalu berhenti. Jika konfigurasi tidak valid, nginx tetap memakai konfigurasi lama.\n\n| Perintah | Fungsi |\n|---|---|\n| `sudo nginx -t` | Menguji sintaks dan berkas yang dirujuk |\n| `sudo nginx -T` | Menguji lalu menampilkan seluruh konfigurasi gabungan |\n| `sudo systemctl reload nginx` | Menerapkan konfigurasi tanpa mematikan layanan |\n| `nginx -v` | Menampilkan versi |\n| `nginx -V` | Menampilkan versi beserta modul dan opsi build |\n\nBiasakan urutannya: ubah, `nginx -t`, reload, lalu uji dengan `curl -I`. Jangan memakai `restart` untuk perubahan konfigurasi biasa, karena `restart` mematikan proses lebih dulu. Bila konfigurasinya rusak, layanan bisa tidak hidup lagi.\n\n## Versi itu penting\n\nNginx punya cabang *stable* dan *mainline*, dan paket distro sering tertinggal dari keduanya. Contohnya, sejak versi 1.29.7 komunikasi ke backend memakai HTTP/1.1 secara bawaan, sedangkan versi sebelumnya HTTP/1.0. Debian 13 membawa nginx 1.26, jadi masih memakai perilaku lama. Sebelum menyalin konfigurasi dari internet, cek dulu `nginx -v`.\n\n## Variabel bawaan\n\nNginx menyediakan variabel yang nilainya ditentukan per permintaan. Kamu akan terus memakainya di bab-bab berikutnya.\n\n| Variabel | Isi |\n|---|---|\n| `$host` | Nama host dari permintaan, tanpa port |\n| `$uri` | Path yang sudah dinormalisasi, bisa berubah oleh pengalihan internal |\n| `$request_uri` | URI asli dari klien, lengkap dengan query string |\n| `$remote_addr` | Alamat IP yang terhubung ke nginx |\n| `$scheme` | `http` atau `https` |\n| `$status` | Kode status respons |\n\nBeda `$uri` dan `$request_uri` penting. Untuk permintaan `/cari?q=a%20b`, `$uri` berisi `/cari`, sedangkan `$request_uri` tetap `/cari?q=a%20b`. Karena itu redirect biasanya memakai `$request_uri` supaya query string tidak hilang.\n\n## Contoh sesi kerja\n\nBerikut kebiasaan yang aman saat mengubah konfigurasi. Simpan salinan, ubah, uji, baru terapkan.\n\n```text\n$ sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.bak\n$ sudo nano /etc/nginx/nginx.conf\n$ sudo nginx -t\nnginx: [emerg] unexpected \"}\" in /etc/nginx/nginx.conf:42\nnginx: configuration file /etc/nginx/nginx.conf test failed\n```\n\nPesan galat menyebut berkas dan nomor baris. Penyebabnya sering berada satu baris **sebelum** nomor itu, misalnya titik koma yang tertinggal. Perbaiki, jalankan `nginx -t` lagi, dan reload hanya bila hasilnya `successful`.\n\n## Rangkuman\n\n- Nginx berperan sebagai web server, reverse proxy, load balancer, serta cache dan terminasi TLS.\n- Konfigurasi tersusun dari direktif dan blok dengan konteks main, http, server, dan location.\n- Nilai diwariskan dari luar ke dalam, tetapi daftar seperti `proxy_set_header` tergantikan seluruhnya bila ditulis ulang di level dalam.\n- Master mengelola worker, dan reload mengganti worker tanpa memutus permintaan berjalan.\n- Selalu jalankan `nginx -t` sebelum reload, dan cek versi sebelum menyalin contoh.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa yang membedakan reverse proxy dari forward proxy?",
+     "code": "",
+     "options": [
+      "Reverse proxy mewakili klien di hadapan internet",
+      "Reverse proxy hanya bekerja untuk berkas statis milik klien",
+      "Reverse proxy mewakili server di hadapan klien",
+      "Reverse proxy wajib dipasang di komputer pengunjung situs"
+     ],
+     "answer": 2,
+     "explanation": "Reverse proxy berdiri di depan server dan menerima permintaan atas namanya. Yang mewakili klien adalah forward proxy."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Perintah mana yang menguji konfigurasi lalu menampilkan seluruh isinya setelah include digabung?",
+     "code": "",
+     "options": [
+      "nginx -T",
+      "nginx -t",
+      "nginx -v",
+      "nginx -V"
+     ],
+     "answer": 0,
+     "explanation": "-T menguji dan mencetak konfigurasi gabungan. -t hanya menguji, sedangkan -v dan -V menampilkan informasi versi."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Jika konfigurasi baru tidak valid saat reload, nginx tetap berjalan dengan konfigurasi lama.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar. Master hanya mengganti worker bila konfigurasi baru berhasil dimuat."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Header apa saja yang dikirim ke backend oleh location /a/ berikut selain bawaan nginx?",
+     "code": "server {\n  proxy_set_header X-A 1;\n  location /a/ {\n    proxy_set_header X-B 2;\n    proxy_pass http://127.0.0.1:3000;\n  }\n}",
+     "options": [
+      "X-A dan X-B",
+      "Hanya X-A",
+      "Tidak ada sama sekali",
+      "Hanya X-B"
+     ],
+     "answer": 3,
+     "explanation": "Karena location sudah punya proxy_set_header sendiri, daftar dari server tidak diwariskan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Hitung nilai efektif direktif",
+     "prompt": "Tulis `nilaiEfektif(level, nama)`. `level` adalah array objek dari luar ke dalam, misalnya `[http, server, location]`. Kembalikan nilai `nama` dari level **terdalam** yang mendefinisikannya, atau `null` bila tidak ada level yang mendefinisikan. Nilai `0` atau string kosong tetap dianggap terdefinisi.\n\nContoh: `nilaiEfektif([{ root: \"/a\" }, {}, { root: \"/b\" }], \"root\")` menghasilkan `\"/b\"`.",
+     "starter": {
+      "code": "function nilaiEfektif(level, nama) {\n  // tulis kode di sini\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function nilaiEfektif(level, nama) {\n  for (let i = level.length - 1; i >= 0; i--) {\n    if (nama in level[i]) return level[i][nama];\n  }\n  return null;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "level dalam menimpa level luar",
+       "check": "nilaiEfektif([{ root: \"/a\" }, {}, { root: \"/b\" }], \"root\") === \"/b\""
+      },
+      {
+       "name": "nilai diwariskan dari luar",
+       "check": "nilaiEfektif([{ root: \"/a\" }, {}, {}], \"root\") === \"/a\""
+      },
+      {
+       "name": "tidak terdefinisi menghasilkan null",
+       "check": "nilaiEfektif([{}, {}], \"root\") === null"
+      },
+      {
+       "name": "nilai 0 tetap dipakai",
+       "check": "nilaiEfektif([{ client_max_body_size: \"1m\" }, { client_max_body_size: 0 }], \"client_max_body_size\") === 0"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "server-block",
+   "title": "Server Block dan Pemilihan Virtual Host",
+   "est_minutes": 20,
+   "slide_from": 5,
+   "slide_to": 7,
+   "body": "## Tujuan\n\n- Membuat beberapa situs dalam satu server dengan server block.\n- Menjelaskan urutan pencocokan `server_name`.\n- Menentukan server mana yang menjadi default.\n- Menolak permintaan dengan nama host yang tidak dikenal.\n\n## Satu IP, banyak situs\n\nSebuah VPS biasanya hanya punya satu alamat IP publik, tetapi bisa melayani banyak domain. Rahasianya ada di header `Host` yang dikirim browser pada setiap permintaan HTTP.\n\n```text\nGET /produk HTTP/1.1\nHost: toko.example.com\n```\n\nSetiap blok `server` adalah satu **virtual host**. Nginx memilihnya dalam dua tahap:\n\n1. Cocokkan alamat IP dan port tujuan dengan direktif `listen`.\n2. Di antara blok yang cocok, bandingkan header `Host` dengan `server_name`.\n\nUrutan tahap ini penting. Server block yang `listen`-nya tidak cocok tidak akan pernah dipertimbangkan, walaupun namanya persis sama.\n\n## Dua situs sederhana\n\n```text\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name toko.example.com;\n    root /var/www/toko;\n}\n\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name blog.example.com;\n    root /var/www/blog;\n}\n```\n\nBaris `listen [::]:80` membuat nginx juga mendengar di IPv6. Kalau domainmu punya record AAAA tetapi baris ini tidak ada, pengunjung IPv6 bisa gagal terhubung atau jatuh ke situs yang salah.\n\nPastikan DNS kedua nama mengarah ke IP servermu. Untuk uji sebelum DNS siap, kirim header Host secara manual:\n\n```text\ncurl -i -H \"Host: blog.example.com\" http://203.0.113.20/\n```\n\n## Jenis server_name\n\n`server_name` boleh berisi lebih dari satu nama dan mendukung empat bentuk.\n\n| Bentuk | Contoh | Cocok dengan |\n|---|---|---|\n| Nama persis | `www.example.com` | Nama itu saja |\n| Wildcard di depan | `*.example.com` | `a.example.com`, `a.b.example.com` |\n| Wildcard di belakang | `mail.*` | `mail.example.com`, `mail.example.org` |\n| Regex | `~^api\\d+\\.example\\.com$` | `api1.example.com`, `api22.example.com` |\n\nTanda bintang hanya boleh di awal atau akhir nama, dan hanya pada batas titik. Bentuk khusus `.example.com` mencakup `example.com` sekaligus `*.example.com`. Perhatikan bahwa `*.example.com` saja **tidak** cocok dengan `example.com` tanpa subdomain.\n\n## Urutan prioritas\n\nBila beberapa nama cocok, nginx memakai yang pertama ditemukan menurut urutan berikut:\n\n1. Nama persis.\n2. Wildcard berawalan bintang yang **terpanjang**.\n3. Wildcard berakhiran bintang yang **terpanjang**.\n4. Regex **pertama** yang cocok sesuai urutan penulisan di konfigurasi.\n\nContoh: ada `server_name *.example.com;` dan `server_name *.api.example.com;`. Permintaan untuk `v1.api.example.com` cocok dengan keduanya, tetapi wildcard `*.api.example.com` lebih panjang sehingga menang. Urutan penulisan blok tidak berpengaruh untuk nama persis dan wildcard. Urutan hanya menentukan pada regex.\n\n![Urutan pencocokan server_name](slide:6)\n\n## Default server\n\nBagaimana bila tidak ada nama yang cocok, atau klien mengakses lewat alamat IP? Permintaan masuk ke **default server** untuk pasangan alamat dan port itu. Tanpa pengaturan, default server adalah blok **pertama** yang mendengar di port tersebut. Karena berkas dari `include` dibaca berurutan, mengganti nama berkas bisa diam-diam mengubah situs default.\n\nLebih aman menyatakannya sendiri:\n\n```text\nserver {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    return 444;\n}\n```\n\n`_` bukan sintaks khusus, hanya nama tidak sah yang tidak akan cocok dengan domain asli. Yang membuat blok ini menjadi default adalah parameter `default_server`. Kode `444` adalah kode khusus nginx yang menutup koneksi tanpa mengirim respons. Ini berguna terhadap bot yang memindai IP.\n\nUntuk port 443, klien menyebut nama server lewat **SNI** saat jabat tangan TLS. Default server HTTPS bisa menolak nama asing tanpa perlu sertifikat dengan `ssl_reject_handshake on;` (tersedia sejak 1.19.4).\n\n```text\nserver {\n    listen 443 ssl default_server;\n    ssl_reject_handshake on;\n}\n```\n\n## Mengaktifkan di Debian dan Ubuntu\n\nPaket distro memakai pola `sites-available` dan `sites-enabled`. Tulis konfigurasi di `sites-available`, buat tautan simbolik ke `sites-enabled`, uji, lalu reload.\n\n```text\nsudo ln -s /etc/nginx/sites-available/toko /etc/nginx/sites-enabled/\nsudo nginx -t && sudo systemctl reload nginx\n```\n\nPola ini hanya kebiasaan paket, bukan fitur nginx. Di instalasi dari repositori resmi nginx atau image Docker, cukup taruh berkas `.conf` di `conf.d`.\n\n## Kesalahan yang sering terjadi\n\n- Lupa menulis `www` di `server_name`, sehingga `www.example.com` jatuh ke default server.\n- Dua blok memakai nama dan port yang sama. `nginx -t` memberi peringatan `conflicting server name`, dan hanya satu yang dipakai.\n- Menulis dua `default_server` untuk alamat dan port yang sama, yang membuat konfigurasi ditolak.\n\n## Contoh menelusuri keputusan\n\nBayangkan konfigurasi berisi empat blok pada port 80, ditulis dalam urutan ini:\n\n```text\nserver { server_name blog.example.com;       }   # 1\nserver { server_name *.example.com;          }   # 2\nserver { server_name ~^(.+)\\.example\\.com$;  }   # 3\nserver { listen 80 default_server;           }   # 4\n```\n\n| Header Host | Blok terpilih | Alasan |\n|---|---|---|\n| `blog.example.com` | 1 | Nama persis |\n| `cdn.example.com` | 2 | Wildcard diperiksa sebelum regex |\n| `example.com` | 4 | Tidak cocok dengan pola mana pun |\n| `203.0.113.20` | 4 | Akses lewat IP jatuh ke default |\n\nPerhatikan blok 3 tidak pernah terpakai: semua yang cocok dengan regex itu sudah ditangkap wildcard di blok 2. Nginx tidak memberi peringatan untuk hal semacam ini, jadi kamu yang harus menelitinya.\n\n## Variabel dari regex\n\nRegex bernama pada `server_name` menghasilkan variabel yang bisa dipakai di dalam blok. Satu konfigurasi dapat melayani banyak subdomain siswa:\n\n```text\nserver {\n    listen 80;\n    server_name ~^(?<siswa>[a-z0-9-]+)\\.kelas\\.example\\.com$;\n    root /var/www/siswa/$siswa;\n}\n```\n\nBatasi karakter yang boleh dicocokkan seperti contoh di atas. Pola yang terlalu longgar pada nilai yang dipakai sebagai path membuka celah keamanan.\n\n## Memisahkan berkas\n\nBiasakan satu situs satu berkas, dengan nama sesuai domainnya. Kamu bisa menonaktifkan situs hanya dengan menghapus tautan di `sites-enabled` tanpa kehilangan konfigurasinya, dan riwayat perubahan di Git jadi mudah dibaca.\n\n## Rangkuman\n\n- Nginx memilih server block dari `listen` dahulu, baru header `Host` terhadap `server_name`.\n- Prioritas nama: persis, wildcard depan terpanjang, wildcard belakang terpanjang, lalu regex pertama.\n- Tanpa `default_server`, blok pertama pada port itu menjadi default.\n- Tolak nama asing dengan `return 444` di HTTP dan `ssl_reject_handshake` di HTTPS.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tersedia server_name `*.example.com`, `www.example.*`, dan `www.example.com`. Mana yang dipakai untuk www.example.com?",
+     "code": "",
+     "options": [
+      "*.example.com",
+      "www.example.com",
+      "www.example.*",
+      "Yang ditulis paling atas"
+     ],
+     "answer": 1,
+     "explanation": "Nama persis selalu diprioritaskan di atas wildcard apa pun."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tanpa parameter default_server, server mana yang menjadi default sebuah port?",
+     "code": "",
+     "options": [
+      "Blok terakhir yang mendengar di port itu",
+      "Blok pertama yang mendengar di port itu",
+      "Blok dengan server_name terpanjang",
+      "Blok yang memakai server_name _"
+     ],
+     "answer": 1,
+     "explanation": "Perilaku standar nginx menjadikan blok pertama pada alamat dan port tersebut sebagai default. Nama _ tidak punya arti khusus."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`server_name *.example.com;` juga cocok dengan permintaan untuk example.com.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Wildcard itu butuh bagian di depan titik. Pakai .example.com untuk mencakup keduanya."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Permintaan dengan Host `v1.api.example.com` akan ditangani blok mana?",
+     "code": "server { server_name *.example.com; }      # A\nserver { server_name *.api.example.com; }  # B",
+     "options": [
+      "Blok A",
+      "Default server di luar keduanya",
+      "Keduanya bergantian",
+      "Blok B"
+     ],
+     "answer": 3,
+     "explanation": "Kedua wildcard cocok, dan wildcard depan yang terpanjang menang."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Pemilih server_name",
+     "prompt": "Tulis `pilihServer(daftar, host)`. `daftar` adalah array string server_name berupa nama persis (`www.a.com`), wildcard depan (`*.a.com`), atau wildcard belakang (`mail.*`). Kembalikan string yang terpilih menurut prioritas nginx: nama persis, wildcard depan terpanjang, lalu wildcard belakang terpanjang. Bila tidak ada yang cocok, kembalikan `daftar[0]` (default server).",
+     "starter": {
+      "code": "function pilihServer(daftar, host) {\n  // tulis kode di sini\n  return daftar[0];\n}\n"
+     },
+     "solution": {
+      "code": "function pilihServer(daftar, host) {\n  if (daftar.includes(host)) return host;\n  const terpanjang = (arr) => arr.sort((a, b) => b.length - a.length)[0];\n  const depan = daftar.filter((n) => n.startsWith(\"*.\") && host.endsWith(n.slice(1)));\n  if (depan.length) return terpanjang(depan);\n  const belakang = daftar.filter((n) => n.endsWith(\".*\") && host.startsWith(n.slice(0, -1)));\n  if (belakang.length) return terpanjang(belakang);\n  return daftar[0];\n}\n"
+     },
+     "setup": "const D = [\"toko.test\", \"mail.*\", \"*.example.com\", \"*.api.example.com\", \"www.example.com\"];",
+     "tests": [
+      {
+       "name": "nama persis menang",
+       "check": "pilihServer(D, \"www.example.com\") === \"www.example.com\""
+      },
+      {
+       "name": "wildcard depan terpanjang menang",
+       "check": "pilihServer(D, \"v1.api.example.com\") === \"*.api.example.com\""
+      },
+      {
+       "name": "wildcard depan menang atas wildcard belakang",
+       "check": "pilihServer(D, \"mail.example.com\") === \"*.example.com\""
+      },
+      {
+       "name": "wildcard belakang dipakai bila hanya itu yang cocok",
+       "check": "pilihServer(D, \"mail.sekolah.id\") === \"mail.*\""
+      },
+      {
+       "name": "tidak cocok jatuh ke default",
+       "check": "pilihServer(D, \"lain.net\") === \"toko.test\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "location",
+   "title": "Location: Pencocokan URI dan Prioritasnya",
+   "est_minutes": 25,
+   "slide_from": 8,
+   "slide_to": 11,
+   "body": "## Tujuan\n\n- Membedakan modifier location: `=`, `^~`, `~`, `~*`, dan prefix biasa.\n- Menentukan location yang terpilih untuk sebuah URI.\n- Memakai `return`, `rewrite`, dan named location secara tepat.\n\n## Apa yang dicocokkan\n\nSetelah server block terpilih, nginx mencari blok `location` yang sesuai dengan **URI**. Yang dibandingkan adalah path yang sudah dinormalisasi: kode `%XX` diterjemahkan, bagian `.` dan `..` diselesaikan, dan garis miring ganda biasanya digabung. Query string setelah tanda `?` **tidak ikut** dicocokkan. Jadi `/cari?q=nginx` dicocokkan sebagai `/cari`.\n\n## Lima bentuk location\n\n| Penulisan | Arti |\n|---|---|\n| `location = /status` | Cocok hanya bila URI persis `/status` |\n| `location /docs/` | Prefix: URI diawali `/docs/` |\n| `location ^~ /img/` | Prefix, dan bila terpilih regex tidak diperiksa |\n| `location ~ \\.php$` | Regex, huruf besar dan kecil dibedakan |\n| `location ~* \\.(jpg\\|png)$` | Regex, huruf besar dan kecil tidak dibedakan |\n\nTanda `^~` sering disalahpahami. Ia **bukan** regex. Ia prefix biasa dengan tambahan perintah: kalau aku prefix terpanjang, jangan lanjut mencari regex.\n\n## Algoritma pencocokan\n\nInilah aturan resmi nginx, dan layak kamu hafal:\n\n1. Periksa semua location prefix. Ingat yang awalannya **paling panjang**.\n2. Bila ada location `=` yang cocok persis, pakai itu dan berhenti.\n3. Bila prefix terpanjang tadi bertanda `^~`, pakai itu dan berhenti.\n4. Periksa regex **sesuai urutan di berkas**. Regex pertama yang cocok langsung dipakai.\n5. Bila tidak ada regex yang cocok, pakai prefix yang diingat di langkah 1.\n\nJadi untuk prefix, urutan penulisan tidak penting karena yang terpanjang menang. Untuk regex, urutan penulisan sangat menentukan.\n\nVersi mainline terbaru juga menambahkan jenis location bersyarat berbasis variabel. Fitur itu belum ada di paket distro umum, sehingga kelas ini membahas prefix dan regex saja.\n\n## Latihan membaca\n\n```text\nlocation = /                 { }   # A\nlocation /                   { }   # B\nlocation /documents/         { }   # C\nlocation ^~ /images/         { }   # D\nlocation ~* \\.(gif|jpg|jpeg)$ { }  # E\n```\n\n| URI | Terpilih | Alasan |\n|---|---|---|\n| `/` | A | Cocok persis |\n| `/index.html` | B | Hanya prefix `/` yang cocok |\n| `/documents/a.html` | C | Prefix terpanjang, tidak ada regex cocok |\n| `/images/1.gif` | D | Prefix terpanjang bertanda `^~` |\n| `/documents/1.jpg` | E | Regex mengalahkan prefix biasa |\n\nBaris terakhir sering mengejutkan. Walaupun `/documents/` lebih spesifik, regex gambar tetap menang karena `/documents/` tidak memakai `^~`.\n\n## Garis miring di akhir\n\n`location /docs` cocok dengan `/docs`, `/docs/a`, dan juga `/docs-lama`, karena prefix hanya membandingkan karakter. Kalau yang kamu maksud folder, tulis `location /docs/`.\n\nAda perilaku tambahan: bila location prefix berakhiran `/` ditangani oleh `proxy_pass` (atau modul sejenis seperti `fastcgi_pass`), permintaan ke URI tanpa garis miring dijawab **301** menuju URI dengan garis miring. Kalau tidak diinginkan, buat location `=` untuk URI tanpa garis miring itu.\n\n## return dan rewrite\n\n`return` menghentikan pemrosesan dan langsung menjawab. Ini cara paling jelas untuk redirect.\n\n```text\nlocation = /promo-lama {\n    return 301 /promo;\n}\n\nserver {\n    listen 80;\n    server_name example.com;\n    return 301 https://$host$request_uri;\n}\n```\n\nKode `301` berarti pindah permanen dan bisa disimpan browser cukup lama. Selama masih mencoba, pakai `302`.\n\n`rewrite` mengubah URI dengan regex. Gunakan bila bagian URI perlu dipindahkan, misalnya `/artikel/42` menjadi `/post?id=42`.\n\n```text\nrewrite ^/artikel/(\\d+)$ /post?id=$1 last;\n```\n\nFlag `last` mencari location lagi dengan URI baru, `break` berhenti memproses rewrite dan melanjutkan di location sekarang, sedangkan `redirect` dan `permanent` mengirim 302 dan 301 ke browser. Untuk redirect sederhana, `return` lebih mudah dibaca daripada `rewrite`.\n\n## Named location\n\nLocation berawalan `@` tidak bisa dicapai langsung dari URL. Ia hanya dipakai untuk pengalihan internal, misalnya dari `try_files` atau `error_page`.\n\n```text\nlocation / {\n    try_files $uri @aplikasi;\n}\n\nlocation @aplikasi {\n    proxy_pass http://127.0.0.1:3000;\n}\n```\n\nArtinya: kalau berkasnya ada, sajikan langsung. Kalau tidak ada, serahkan ke aplikasi.\n\n## Cara memastikan location yang kena\n\nSaat bingung, beri penanda sementara pada tiap blok lalu uji dengan curl.\n\n```text\nlocation /documents/ {\n    return 200 \"blok C\\n\";\n}\n```\n\n```text\ncurl http://localhost/documents/a.html\n```\n\nHapus penanda setelah selesai. Cara ini jauh lebih cepat daripada menebak.\n\n## Dua kasus jebakan\n\nKasus pertama: aplikasi menyimpan unggahan pengguna di `/uploads/`, dan ada location regex untuk menjalankan PHP.\n\n```text\nlocation /uploads/ { }\nlocation ~ \\.php$  { fastcgi_pass unix:/run/php/php-fpm.sock; }\n```\n\nBerkas `/uploads/jahat.php` akan diproses oleh blok PHP, karena regex mengalahkan prefix biasa. Dengan mengubahnya menjadi `location ^~ /uploads/`, regex tidak diperiksa dan berkas itu tidak dijalankan.\n\nKasus kedua: dua regex yang tumpang tindih.\n\n```text\nlocation ~ \\.json$      { }   # A\nlocation ~ ^/api/       { }   # B\n```\n\nPermintaan `/api/data.json` masuk ke A, hanya karena A ditulis lebih dulu. Taruh regex yang paling spesifik di atas, atau gunakan prefix `^~ /api/` bila semua yang berada di bawah `/api/` memang harus ditangani satu blok.\n\n## Kebiasaan yang menyederhanakan\n\nSebisa mungkin pakai location prefix dan `=`. Keduanya tidak bergantung pada urutan penulisan sehingga lebih mudah dipahami orang lain. Regex dipakai hanya ketika polanya memang tidak bisa dinyatakan sebagai awalan, misalnya berdasarkan ekstensi berkas.\n\nSatu lagi: location boleh bersarang di dalam location prefix. Bentuk ini berguna untuk memberi aturan khusus pada sebagian isi folder, misalnya `expires` untuk gambar di dalam `/media/`. Tetapi makin dalam sarangnya, makin sulit ditelusuri. Untuk konfigurasi pemula, dua location yang berdiri sejajar hampir selalu cukup. Setelah mengubah aturan, uji beberapa URI sekaligus, termasuk URI yang seharusnya tidak cocok.\n\n## Rangkuman\n\n- Pencocokan memakai path yang sudah dinormalisasi, tanpa query string.\n- Urutan: `=` persis, prefix terpanjang bertanda `^~`, regex pertama yang cocok, lalu prefix terpanjang.\n- Urutan penulisan hanya memengaruhi regex.\n- Pakai `return` untuk redirect, `rewrite` untuk mengubah bentuk URI, dan `@nama` untuk pengalihan internal.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Location mana yang dipakai untuk /images/logo.png?",
+     "code": "location / { }\nlocation ^~ /images/ { }\nlocation ~* \\.png$ { }",
+     "options": [
+      "location ^~ /images/",
+      "location ~* \\.png$",
+      "location /",
+      "Dua-duanya digabung"
+     ],
+     "answer": 0,
+     "explanation": "Prefix terpanjang bertanda ^~ membuat regex tidak diperiksa."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Dua regex sama-sama cocok dengan sebuah URI. Mana yang dipakai?",
+     "code": "",
+     "options": [
+      "Yang polanya lebih panjang",
+      "Yang ditulis paling akhir",
+      "Yang ditulis lebih dulu",
+      "Yang tidak peka huruf"
+     ],
+     "answer": 2,
+     "explanation": "Regex diperiksa sesuai urutan di berkas dan pencarian berhenti pada kecocokan pertama."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Query string ikut dibandingkan saat nginx memilih location.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Pencocokan location hanya memakai bagian path dari URI."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "URI /docs-lama akan cocok dengan `location /docs` (tanpa garis miring)?",
+     "code": "",
+     "options": [
+      "Tidak, karena prefix hanya cocok untuk nama folder utuh",
+      "Hanya bila memakai modifier ~",
+      "Ya, karena prefix membandingkan karakter awal",
+      "Hanya bila berkasnya ada di disk"
+     ],
+     "answer": 2,
+     "explanation": "String /docs-lama diawali /docs, jadi cocok. Tulis /docs/ bila yang dimaksud folder."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Simulator pencocokan location",
+     "prompt": "Tulis `pilihLocation(daftar, uri)`. Tiap item `{ mod, pola, nama }` dengan `mod` salah satu `\"=\"`, `\"\"` (prefix), `\"^~\"`, `\"~\"`, atau `\"~*\"`. Kembalikan `nama` location terpilih sesuai aturan nginx, atau `null`. Buang query string (`?` dan seterusnya) sebelum mencocokkan. Untuk regex pakai `new RegExp(pola)` dan flag `i` untuk `~*`.",
+     "starter": {
+      "code": "function pilihLocation(daftar, uri) {\n  // tulis kode di sini\n  return null;\n}\n"
+     },
+     "solution": {
+      "code": "function pilihLocation(daftar, uri) {\n  const path = uri.split(\"?\")[0];\n  const persis = daftar.find((l) => l.mod === \"=\" && l.pola === path);\n  if (persis) return persis.nama;\n  let prefix = null;\n  for (const l of daftar) {\n    if ((l.mod === \"\" || l.mod === \"^~\") && path.startsWith(l.pola)) {\n      if (!prefix || l.pola.length > prefix.pola.length) prefix = l;\n    }\n  }\n  if (prefix && prefix.mod === \"^~\") return prefix.nama;\n  const regex = daftar.find((l) => (l.mod === \"~\" || l.mod === \"~*\") && new RegExp(l.pola, l.mod === \"~*\" ? \"i\" : \"\").test(path));\n  if (regex) return regex.nama;\n  return prefix ? prefix.nama : null;\n}\n"
+     },
+     "setup": "const L = [\n  { mod: \"=\", pola: \"/\", nama: \"A\" },\n  { mod: \"\", pola: \"/\", nama: \"B\" },\n  { mod: \"\", pola: \"/documents/\", nama: \"C\" },\n  { mod: \"^~\", pola: \"/images/\", nama: \"D\" },\n  { mod: \"~*\", pola: \"\\\\.(gif|jpg|jpeg)$\", nama: \"E\" },\n];",
+     "tests": [
+      {
+       "name": "cocok persis menang",
+       "check": "pilihLocation(L, \"/\") === \"A\""
+      },
+      {
+       "name": "prefix umum dan prefix terpanjang",
+       "check": "pilihLocation(L, \"/index.html\") === \"B\" && pilihLocation(L, \"/documents/a.html\") === \"C\""
+      },
+      {
+       "name": "^~ mematikan regex",
+       "check": "pilihLocation(L, \"/images/1.gif\") === \"D\""
+      },
+      {
+       "name": "regex mengalahkan prefix biasa",
+       "check": "pilihLocation(L, \"/documents/1.JPG\") === \"E\""
+      },
+      {
+       "name": "query string diabaikan",
+       "check": "pilihLocation(L, \"/?q=a.jpg\") === \"A\""
+      },
+      {
+       "name": "tanpa kecocokan menghasilkan null",
+       "check": "pilihLocation([{ mod: \"=\", pola: \"/a\", nama: \"x\" }], \"/b\") === null"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "berkas-statis",
+   "title": "Menyajikan Berkas Statis",
+   "est_minutes": 20,
+   "slide_from": 12,
+   "slide_to": 14,
+   "body": "## Tujuan\n\n- Memetakan URI ke berkas dengan `root` dan `alias`.\n- Mengatur `index` dan `try_files`, termasuk untuk aplikasi single page.\n- Membuat halaman galat sendiri.\n- Mengaktifkan kompresi dan cache di sisi browser.\n\n## root: URI ditempel utuh\n\n`root` menentukan folder dasar. Path berkas diperoleh dengan menempelkan **seluruh URI** di belakang nilai `root`.\n\n```text\nlocation /img/ {\n    root /srv/situs;\n}\n# GET /img/logo.png  ->  /srv/situs/img/logo.png\n```\n\nPerhatikan `img/` tetap ada di path. Pemula sering menulis `root /srv/situs/img;` lalu bingung karena nginx mencari `/srv/situs/img/img/logo.png`.\n\n## alias: bagian yang cocok diganti\n\n`alias` mengganti bagian URI yang cocok dengan location, bukan menempelnya.\n\n```text\nlocation /foto/ {\n    alias /srv/galeri/;\n}\n# GET /foto/a.jpg  ->  /srv/galeri/a.jpg\n```\n\nAturan praktisnya:\n\n- Bila nama folder di disk sama dengan nama di URL, pakai `root`.\n- Bila berbeda, pakai `alias`.\n- Kalau location berakhiran `/`, akhiri `alias` dengan `/` juga.\n\nLocation prefix tanpa garis miring yang digabung `alias` berbahaya. Dengan `location /foto` dan `alias /srv/galeri/;`, permintaan `/foto../rahasia` bisa keluar dari folder galeri. Tulis selalu `location /foto/`.\n\n## index\n\nSaat URI menunjuk folder (berakhiran `/`), direktif `index` menentukan berkas yang dicari.\n\n```text\nindex index.html index.htm;\n```\n\nNama diperiksa dari kiri ke kanan. Bila tidak ada satu pun dan daftar isi otomatis (`autoindex`) mati, hasilnya **403 Forbidden**. Galat 403 juga muncul bila user worker (misalnya `www-data`) tidak punya hak baca berkas atau hak masuk ke salah satu folder induknya. Periksa dengan `namei -l /srv/situs/index.html`.\n\n## try_files\n\n`try_files` memeriksa beberapa kemungkinan secara berurutan dan memakai yang pertama ada.\n\n```text\nlocation / {\n    try_files $uri $uri/ =404;\n}\n```\n\n- `$uri` mencoba berkas.\n- `$uri/` mencoba folder (ditandai garis miring di akhir).\n- Argumen **terakhir** bukan pemeriksaan berkas, melainkan tujuan akhir: URI untuk pengalihan internal, named location, atau `=kode`.\n\nAplikasi *single page* (React, Vue, Angular) mengatur rute di browser. Tidak ada berkas `/profil` di server, sehingga me-refresh halaman itu menghasilkan 404. Solusinya, jatuhkan ke `index.html`:\n\n```text\nlocation / {\n    try_files $uri $uri/ /index.html;\n}\n\nlocation /assets/ {\n    try_files $uri =404;\n}\n```\n\nBlok kedua penting. Tanpanya, berkas JavaScript yang hilang akan dijawab dengan HTML berstatus 200, dan galatnya sulit dilacak.\n\n## Halaman galat\n\n```text\nerror_page 404 /404.html;\nerror_page 500 502 503 504 /50x.html;\n\nlocation = /50x.html {\n    root /var/www/galat;\n    internal;\n}\n```\n\n`error_page` melakukan pengalihan internal ke URI yang disebut. `internal` mencegah halaman itu dibuka langsung dari luar.\n\n## Tipe konten\n\nNginx menentukan header `Content-Type` dari ekstensi berkas melalui tabel di `mime.types`. Bila `include mime.types;` hilang dari blok `http`, browser bisa menerima CSS sebagai tipe yang salah dan tampilan situs berantakan.\n\n## Kompresi gzip\n\nBerkas teks bisa dikecilkan jauh sebelum dikirim.\n\n```text\ngzip on;\ngzip_types text/css application/javascript application/json image/svg+xml;\ngzip_min_length 1024;\n```\n\n`gzip` mati secara bawaan di nginx, walaupun sebagian paket distro sudah menyalakannya di `nginx.conf`. Tipe `text/html` selalu dikompres bila gzip aktif, jadi tidak perlu ditulis di `gzip_types`. Gambar JPEG, PNG, dan video sudah terkompresi sehingga tidak perlu dimasukkan.\n\n## Cache di browser\n\nDirektif `expires` mengatur header `Expires` dan `Cache-Control`.\n\n```text\nlocation /assets/ {\n    expires 1y;\n    try_files $uri =404;\n}\n\nlocation = /index.html {\n    expires -1;\n}\n```\n\nStrateginya: berkas hasil build yang namanya mengandung hash, misalnya `app.9f3a1c.js`, boleh di-cache sangat lama karena isi baru berarti nama baru. `index.html` yang merujuk berkas tersebut jangan di-cache lama. Nilai `-1` menghasilkan `Cache-Control: no-cache`, yang berarti browser harus memeriksa ulang sebelum memakai salinannya.\n\n## Uji hasilnya\n\n```text\ncurl -I -H \"Accept-Encoding: gzip\" http://example.com/assets/app.9f3a1c.js\n```\n\nPeriksa `Content-Type`, `Content-Encoding`, dan `Cache-Control` pada keluaran.\n\n## Contoh konfigurasi lengkap situs statis\n\n```text\nserver {\n    listen 80;\n    server_name portofolio.example.com;\n    root /var/www/portofolio/dist;\n    index index.html;\n\n    gzip on;\n    gzip_types text/css application/javascript image/svg+xml;\n\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n\n    location /assets/ {\n        expires 1y;\n        try_files $uri =404;\n    }\n}\n```\n\nAlur untuk permintaan `/tentang` pada aplikasi single page: location `/` terpilih, berkas `dist/tentang` tidak ada, folder `dist/tentang/` juga tidak ada, sehingga nginx melakukan pengalihan internal ke `/index.html`. Browser tetap menampilkan alamat `/tentang`, lalu router di JavaScript menggambar halaman yang sesuai.\n\n## Hak akses berkas\n\nWorker nginx harus bisa membaca berkas dan melewati setiap folder induknya. Pola yang lazim adalah folder berizin `755` dan berkas `644`. Jangan memberi `777` untuk menghilangkan galat 403, karena itu membuat siapa pun di server bisa mengubah isi situsmu. Menaruh situs di dalam folder home juga sering memicu 403, sebab folder home bisa tertutup untuk user lain.\n\n```text\nsudo mkdir -p /var/www/portofolio\nsudo cp -r dist /var/www/portofolio/\nsudo find /var/www/portofolio -type d -exec chmod 755 {} +\nsudo find /var/www/portofolio -type f -exec chmod 644 {} +\n```\n\nSetelah menyalin berkas, uji satu halaman, satu aset, dan satu URL yang sengaja salah. Hasil yang diharapkan: halaman 200 dengan `text/html`, aset 200 dengan tipe yang sesuai, dan aset yang tidak ada menghasilkan 404. Bila ada yang meleset, `error.log` biasanya menuliskan path lengkap yang dicoba nginx, misalnya `open() \"/var/www/portofolio/dist/assets/x.js\" failed (2: No such file or directory)`. Bandingkan path itu dengan isi disk. Angka 2 berarti berkas tidak ada, sedangkan angka 13 berarti izin ditolak. Cara membaca ini jauh lebih cepat daripada mengubah `root` berulang-ulang sambil menebak. Ingat juga bahwa browser menyimpan cache, jadi saat menguji perubahan pakai curl atau jendela privat.\n\n## Rangkuman\n\n- `root` menempelkan URI utuh, sedangkan `alias` mengganti bagian yang cocok.\n- `try_files` memeriksa berkas berurutan, dan argumen terakhirnya adalah tujuan cadangan.\n- Aplikasi single page butuh cadangan ke `index.html`, tetapi aset tetap harus 404 bila hilang.\n- 403 sering berarti tidak ada berkas index atau hak akses kurang.\n- Kompres berkas teks, dan beri cache panjang hanya pada berkas bernama hash.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "File mana yang dibaca untuk GET /img/a.png?",
+     "code": "location /img/ {\n    root /data;\n}",
+     "options": [
+      "/data/img/a.png",
+      "/data/a.png",
+      "/data/img/img/a.png",
+      "/img/a.png"
+     ],
+     "answer": 0,
+     "explanation": "root menempelkan seluruh URI di belakang /data."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "File mana yang dibaca untuk GET /unduh/buku.pdf?",
+     "code": "location /unduh/ {\n    alias /srv/pdf/;\n}",
+     "options": [
+      "/srv/pdf/unduh/buku.pdf",
+      "/unduh/srv/pdf/buku.pdf",
+      "/srv/buku.pdf",
+      "/srv/pdf/buku.pdf"
+     ],
+     "answer": 3,
+     "explanation": "alias mengganti bagian /unduh/ dengan /srv/pdf/."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Argumen terakhir try_files diperlakukan sebagai tujuan cadangan, bukan sekadar berkas yang diperiksa.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar. Bila semua sebelumnya tidak ada, nginx beralih ke URI, named location, atau kode tersebut."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Refresh halaman /profil pada aplikasi React menghasilkan 404. Perbaikan yang tepat?",
+     "code": "",
+     "options": [
+      "try_files $uri $uri/ =404;",
+      "try_files $uri $uri/ /index.html;",
+      "alias /index.html;",
+      "error_page 404 /404.html;"
+     ],
+     "answer": 1,
+     "explanation": "Rute single page diurus JavaScript, jadi server harus mengembalikan index.html."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Memetakan URI ke berkas",
+     "prompt": "Tulis `pathBerkas(loc, uri)`. `loc` berbentuk `{ prefix, root }` atau `{ prefix, alias }`. Untuk `root`, hasilnya `root` ditambah `uri` utuh. Untuk `alias`, bagian `prefix` di awal `uri` diganti nilai `alias`.",
+     "starter": {
+      "code": "function pathBerkas(loc, uri) {\n  // tulis kode di sini\n  return \"\";\n}\n"
+     },
+     "solution": {
+      "code": "function pathBerkas(loc, uri) {\n  if (loc.alias !== undefined) return loc.alias + uri.slice(loc.prefix.length);\n  return loc.root + uri;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "root menempelkan URI utuh",
+       "check": "pathBerkas({ prefix: \"/img/\", root: \"/srv/situs\" }, \"/img/a.png\") === \"/srv/situs/img/a.png\""
+      },
+      {
+       "name": "alias mengganti prefix",
+       "check": "pathBerkas({ prefix: \"/foto/\", alias: \"/srv/galeri/\" }, \"/foto/a.jpg\") === \"/srv/galeri/a.jpg\""
+      },
+      {
+       "name": "alias mempertahankan subfolder",
+       "check": "pathBerkas({ prefix: \"/foto/\", alias: \"/srv/galeri/\" }, \"/foto/2026/b.jpg\") === \"/srv/galeri/2026/b.jpg\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "reverse-proxy",
+   "title": "Reverse Proxy ke Aplikasi",
+   "est_minutes": 25,
+   "slide_from": 15,
+   "slide_to": 18,
+   "body": "## Tujuan\n\n- Meneruskan permintaan ke aplikasi dengan `proxy_pass`.\n- Memprediksi URI yang diterima backend, dengan dan tanpa URI di `proxy_pass`.\n- Mengirim header yang dibutuhkan aplikasi.\n- Menangani WebSocket, timeout, dan galat 502 serta 504.\n\n## Pola dasar\n\n```text\nserver {\n    listen 80;\n    server_name app.example.com;\n\n    location / {\n        proxy_pass http://127.0.0.1:3000;\n    }\n}\n```\n\nAplikasi cukup mendengar di `127.0.0.1`, sehingga port 3000 tidak bisa diakses dari luar. Semua lalu lintas harus lewat nginx.\n\n## Aturan URI pada proxy_pass\n\nIni bagian yang paling sering salah. Perhatikan apakah `proxy_pass` memiliki **URI** setelah alamat dan port. Satu garis miring pun sudah terhitung URI.\n\n**Tanpa URI**, path diteruskan seperti yang dikirim klien:\n\n```text\nlocation /api/ {\n    proxy_pass http://127.0.0.1:3000;\n}\n# /api/user?id=1  ->  /api/user?id=1\n```\n\n**Dengan URI**, bagian URI yang cocok dengan location diganti URI tersebut:\n\n```text\nlocation /api/ {\n    proxy_pass http://127.0.0.1:3000/;\n}\n# /api/user  ->  /user\n\nlocation /api/ {\n    proxy_pass http://127.0.0.1:3000/v2/;\n}\n# /api/user  ->  /v2/user\n```\n\nPilih sesuai rute di aplikasimu. Kalau Express mendefinisikan `app.get(\"/api/user\")`, pakai bentuk tanpa URI. Kalau rutenya `app.get(\"/user\")`, pakai bentuk dengan `/`.\n\nPada location regex dan named location, nginx tidak tahu bagian mana yang harus diganti, sehingga `proxy_pass` harus ditulis tanpa URI.\n\n![proxy_pass dengan dan tanpa URI](slide:16)\n\n## Header yang perlu diteruskan\n\nSecara bawaan nginx mengirim `Host` berisi `$proxy_host`, yaitu alamat yang tertulis di `proxy_pass`. Aplikasi jadi mengira diakses lewat `127.0.0.1:3000`. Selain itu, bagi aplikasi, semua koneksi datang dari nginx.\n\n```text\nproxy_set_header Host              $host;\nproxy_set_header X-Real-IP         $remote_addr;\nproxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;\nproxy_set_header X-Forwarded-Proto $scheme;\n```\n\n| Header | Isi | Kegunaan |\n|---|---|---|\n| `Host` | Nama domain yang diminta | Membuat tautan dan memilih tenant |\n| `X-Real-IP` | IP yang terhubung ke nginx | Log dan pembatasan di aplikasi |\n| `X-Forwarded-For` | Daftar IP sepanjang rantai proxy | Melacak asal permintaan |\n| `X-Forwarded-Proto` | `http` atau `https` | Cookie secure dan redirect |\n\n`$proxy_add_x_forwarded_for` mengambil `X-Forwarded-For` kiriman klien lalu **menambahkan** `$remote_addr` di belakangnya. Artinya bagian depan daftar bisa dipalsukan oleh klien. Aplikasi hanya boleh memercayai alamat yang ditambahkan proxy milikmu, dan framework biasanya punya pengaturan *trust proxy* untuk ini.\n\nSimpan empat baris tadi di berkas misalnya `/etc/nginx/snippets/proxy.conf`, lalu `include` di tiap location. Ingat aturan pewarisan: satu `proxy_set_header` di sebuah location membatalkan semua yang diwarisi.\n\n## Koneksi ke backend dan WebSocket\n\nWebSocket dimulai sebagai permintaan HTTP/1.1 yang meminta pergantian protokol. Header `Upgrade` dan `Connection` hanya berlaku antar dua titik yang bersebelahan, sehingga tidak diteruskan otomatis.\n\n```text\nlocation /socket/ {\n    proxy_pass http://127.0.0.1:3000;\n    proxy_http_version 1.1;\n    proxy_set_header Upgrade    $http_upgrade;\n    proxy_set_header Connection \"upgrade\";\n    proxy_set_header Host       $host;\n}\n```\n\n`proxy_http_version 1.1` sudah bawaan sejak 1.29.7, tetapi wajib ditulis di versi yang lebih lama seperti 1.26.\n\nKoneksi WebSocket yang diam akan diputus setelah `proxy_read_timeout`, bawaan 60 detik. Naikkan nilainya atau buat aplikasi mengirim ping berkala.\n\n## Timeout dan ukuran unggahan\n\n| Direktif | Bawaan | Arti |\n|---|---|---|\n| `proxy_connect_timeout` | 60s | Batas waktu membuka koneksi ke backend |\n| `proxy_read_timeout` | 60s | Batas jeda antar dua pembacaan respons |\n| `client_max_body_size` | 1m | Ukuran maksimum body dari klien |\n\n`proxy_read_timeout` bukan batas total unduhan, melainkan jeda di antara dua potongan data. Sementara itu unggahan lebih besar dari `client_max_body_size` ditolak dengan **413**, bahkan sebelum sampai ke aplikasi.\n\n## Membaca 502 dan 504\n\n- **502 Bad Gateway**: nginx tidak mendapat respons sah. Contohnya aplikasi mati, port salah, atau aplikasi menutup koneksi mendadak.\n- **504 Gateway Timeout**: backend tidak menjawab dalam batas waktu.\n\n```text\nconnect() failed (111: Connection refused) while connecting to upstream\nupstream timed out (110: Connection timed out) while reading response header from upstream\n```\n\nBaris pertama berarti tidak ada yang mendengar di alamat itu. Baris kedua berarti aplikasi hidup tetapi terlalu lambat. Di distro keluarga Red Hat, SELinux juga bisa melarang nginx membuka koneksi keluar.\n\n## Satu domain, beberapa aplikasi\n\nReverse proxy memungkinkan frontend dan API berbagi satu domain, sehingga browser tidak perlu aturan CORS.\n\n```text\nserver {\n    listen 80;\n    server_name app.example.com;\n    root /var/www/frontend;\n\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n\n    location /api/ {\n        proxy_pass http://127.0.0.1:3000;\n        include /etc/nginx/snippets/proxy.conf;\n    }\n}\n```\n\nPermintaan `/` dan aset dijawab nginx dari disk, sedangkan semua yang diawali `/api/` diteruskan ke aplikasi dengan path utuh.\n\n## Buffering\n\nSecara bawaan nginx menampung respons backend (`proxy_buffering on`) lalu mengirimkannya ke klien. Ini membebaskan backend dari klien yang lambat. Untuk respons yang harus sampai sedikit demi sedikit, misalnya *Server-Sent Events*, matikan di location tersebut:\n\n```text\nlocation /events/ {\n    proxy_pass http://127.0.0.1:3000;\n    proxy_buffering off;\n}\n```\n\n## Menguji bertahap\n\nDari dalam server, panggil aplikasi langsung, lalu lewat nginx. Bandingkan hasilnya.\n\n```text\ncurl -i http://127.0.0.1:3000/api/health\ncurl -i -H \"Host: app.example.com\" http://127.0.0.1/api/health\n```\n\nBila yang pertama berhasil dan yang kedua 404, kemungkinan besar masalahnya ada pada aturan URI di `proxy_pass`. Lihat log aplikasi untuk mengetahui path apa yang sebenarnya diterima.\n\nPerlu diingat juga bahwa nginx hanya meneruskan permintaan. Ia tidak menjalankan aplikasimu dan tidak menghidupkannya kembali bila mati. Tugas itu milik pengelola proses seperti systemd atau Docker, yang dibahas di bab deploy. Bila aplikasi membuat redirect dengan alamat yang salah, misalnya mengarah ke `127.0.0.1:3000`, periksa kembali header `Host` dan `X-Forwarded-Proto` serta pengaturan *trust proxy* di framework. Hal yang sama berlaku untuk cookie bertanda *secure* yang tidak terkirim: aplikasi perlu tahu bahwa pengunjung sebenarnya memakai HTTPS, walaupun koneksi dari nginx ke aplikasi hanya HTTP. Catat konfigurasi yang berhasil agar bisa dipakai ulang di proyek berikutnya.\n\n## Rangkuman\n\n- `proxy_pass` tanpa URI meneruskan path apa adanya, dengan URI mengganti bagian yang cocok.\n- Teruskan `Host`, `X-Real-IP`, `X-Forwarded-For`, dan `X-Forwarded-Proto`.\n- WebSocket butuh HTTP/1.1 serta header `Upgrade` dan `Connection`.\n- 502 berarti respons backend tidak sah atau tidak ada, 504 berarti terlalu lama.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "URI apa yang diterima backend untuk permintaan /api/user?",
+     "code": "location /api/ {\n    proxy_pass http://127.0.0.1:3000/;\n}",
+     "options": [
+      "/api/user",
+      "/user",
+      "//api/user",
+      "/api/"
+     ],
+     "answer": 1,
+     "explanation": "proxy_pass memiliki URI /, sehingga bagian /api/ diganti /."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tanpa proxy_set_header Host, nilai Host yang dikirim ke backend adalah...",
+     "code": "",
+     "options": [
+      "Nama domain yang diketik pengunjung",
+      "Alamat IP publik server",
+      "Kosong tanpa header",
+      "Alamat di proxy_pass ($proxy_host)"
+     ],
+     "answer": 3,
+     "explanation": "Bawaan nginx adalah Host $proxy_host."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "$proxy_add_x_forwarded_for menghapus nilai X-Forwarded-For kiriman klien sebelum menambahkan IP.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Nilai dari klien dipertahankan dan $remote_addr ditambahkan di belakangnya."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Log error menunjukkan `connect() failed (111: Connection refused) while connecting to upstream`. Dugaan pertama?",
+     "code": "",
+     "options": [
+      "Aplikasi tidak berjalan di alamat dan port itu",
+      "Sertifikat TLS sudah kedaluwarsa",
+      "Unggahan melebihi batas ukuran",
+      "DNS domain publik belum mengarah ke alamat server ini"
+     ],
+     "answer": 0,
+     "explanation": "Connection refused berarti tidak ada proses yang mendengar di tujuan proxy_pass."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "URI yang diterima backend",
+     "prompt": "Tulis `uriBackend(location, proxyPass, uri)` untuk location prefix. `proxyPass` berupa string seperti `\"http://app:3000\"` atau `\"http://app:3000/v2/\"`. Bila tidak ada `/` setelah host dan port, kembalikan `uri` apa adanya. Bila ada URI, ganti bagian `location` di awal `uri` dengan URI tersebut.",
+     "starter": {
+      "code": "function uriBackend(location, proxyPass, uri) {\n  // tulis kode di sini\n  return uri;\n}\n"
+     },
+     "solution": {
+      "code": "function uriBackend(location, proxyPass, uri) {\n  const m = proxyPass.match(/^https?:\\/\\/[^/]+(\\/.*)?$/);\n  if (m[1] === undefined) return uri;\n  return m[1] + uri.slice(location.length);\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "tanpa URI diteruskan utuh",
+       "check": "uriBackend(\"/api/\", \"http://app:3000\", \"/api/user\") === \"/api/user\""
+      },
+      {
+       "name": "garis miring dihitung URI",
+       "check": "uriBackend(\"/api/\", \"http://app:3000/\", \"/api/user\") === \"/user\""
+      },
+      {
+       "name": "diganti dengan /v2/",
+       "check": "uriBackend(\"/api/\", \"http://app:3000/v2/\", \"/api/user?id=1\") === \"/v2/user?id=1\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "https-letsencrypt",
+   "title": "HTTPS dengan Let's Encrypt dan Certbot",
+   "est_minutes": 25,
+   "slide_from": 19,
+   "slide_to": 22,
+   "body": "## Tujuan\n\n- Mengatur terminasi TLS di nginx.\n- Membedakan tantangan HTTP-01, DNS-01, dan TLS-ALPN-01.\n- Mengambil sertifikat dengan Certbot dan memastikan perpanjangannya otomatis.\n- Mengalihkan HTTP ke HTTPS dengan aman.\n\n## Terminasi TLS\n\n**Terminasi TLS** berarti koneksi terenkripsi berakhir di nginx. Nginx mendekripsi permintaan, lalu meneruskannya ke aplikasi lewat HTTP di jaringan lokal. Aplikasi tidak perlu tahu apa pun tentang sertifikat. Kalau backend berada di mesin lain lewat jaringan yang tidak kamu percaya, enkripsi juga jalur itu.\n\n```text\nserver {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    http2 on;\n    server_name example.com www.example.com;\n\n    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;\n    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;\n\n    location / {\n        proxy_pass http://127.0.0.1:3000;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}\n```\n\nDirektif `http2 on;` tersedia sejak 1.25.1. Di versi lebih lama, HTTP/2 ditulis sebagai parameter: `listen 443 ssl http2;`.\n\nNilai bawaan `ssl_protocols` pada versi baru adalah TLSv1.2 dan TLSv1.3. Berkas `nginx.conf` bawaan distro kadang menuliskan nilai lain, jadi periksa dengan `nginx -T | grep ssl_protocols`. Untuk mempercepat sambungan ulang, kamu bisa menambahkan `ssl_session_cache shared:SSL:10m;`.\n\n## Let's Encrypt dan ACME\n\nLet's Encrypt adalah otoritas sertifikat gratis. Prosesnya otomatis lewat protokol **ACME**: klien (misalnya Certbot) meminta sertifikat, lalu harus membuktikan bahwa kamu menguasai domainnya lewat sebuah **tantangan**.\n\n| Tantangan | Cara membuktikan | Syarat | Wildcard |\n|---|---|---|---|\n| HTTP-01 | Berkas token di `/.well-known/acme-challenge/` | Port 80 terjangkau | Tidak bisa |\n| DNS-01 | Record TXT `_acme-challenge` | Bisa mengubah DNS | Bisa |\n| TLS-ALPN-01 | Jabat tangan TLS khusus | Port 443 terjangkau | Tidak bisa |\n\nSertifikat wildcard seperti `*.example.com` hanya bisa diperoleh lewat DNS-01. HTTP-01 hanya berjalan di port 80, jadi jangan menutup port itu walaupun situsmu serba HTTPS.\n\n## Memasang Certbot\n\nSitus resmi Certbot menyarankan pemasangan lewat snap:\n\n```text\nsudo snap install --classic certbot\nsudo ln -s /snap/bin/certbot /usr/local/bin/certbot\n```\n\nPaket distro (`apt install certbot python3-certbot-nginx`) juga umum dipakai, tetapi versinya bisa lebih lama. Pilih salah satu, jangan keduanya.\n\nSebelum menjalankan, pastikan record DNS domain sudah mengarah ke server, port 80 terbuka, dan ada server block dengan `server_name` yang sesuai.\n\n```text\nsudo certbot --nginx -d example.com -d www.example.com\n```\n\nPlugin `--nginx` mengambil sertifikat **dan** mengubah konfigurasi nginx. Bila kamu ingin mengatur konfigurasi sendiri, pakai `certonly`:\n\n```text\nsudo certbot certonly --webroot -w /var/www/example -d example.com\n```\n\nMode webroot menaruh berkas token di folder situs yang sedang dilayani, jadi pastikan nginx tidak memblokir folder tersembunyi `.well-known`.\n\n## Berkas yang dihasilkan\n\nDi `/etc/letsencrypt/live/<nama>/` ada empat berkas. Dua yang kamu butuhkan di nginx:\n\n- `fullchain.pem`: sertifikat server beserta sertifikat perantara.\n- `privkey.pem`: kunci privat, jangan pernah dibagikan atau masuk Git.\n\nRujuk langsung path di folder `live`. Jangan menyalinnya, karena salinan tidak ikut diperbarui. `sudo certbot certificates` menampilkan daftar sertifikat, domain, dan tanggal kedaluwarsanya.\n\n## Perpanjangan\n\nSertifikat Let's Encrypt berumur pendek. Saat kelas ini ditulis, umurnya 90 hari. Let's Encrypt mengumumkan bahwa mulai **10 Februari 2027** bawaannya menjadi 64 hari, dan pada Februari 2028 menjadi 45 hari. Karena itu perpanjangan manual bukan pilihan.\n\nPaket Certbot memasang timer systemd atau cron yang menjalankan `certbot renew`. Perintah itu hanya memperpanjang sertifikat yang sudah waktunya. Sejak Certbot 4.0, sertifikat dianggap waktunya saat sisa umurnya kurang dari sepertiga total (setengah untuk sertifikat 10 hari atau kurang). Versi lama memakai patokan tetap 30 hari.\n\n```text\nsudo certbot renew --dry-run\nsystemctl list-timers\n```\n\n`--dry-run` memakai server *staging* dan tidak menyimpan sertifikat. Staging juga tempat yang tepat untuk mencoba-coba, karena server produksi punya batas, misalnya 5 sertifikat per 7 hari untuk kumpulan nama yang persis sama.\n\nBila memakai `certonly`, nginx perlu di-reload setelah sertifikat berganti:\n\n```text\nsudo certbot certonly --webroot -w /var/www/example -d example.com \\\n  --deploy-hook \"systemctl reload nginx\"\n```\n\nDeploy hook hanya berjalan setelah penerbitan atau perpanjangan benar-benar berhasil.\n\n## Redirect ke HTTPS\n\n```text\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name example.com www.example.com;\n    return 301 https://$host$request_uri;\n}\n```\n\n`$request_uri` membawa path dan query string asli, sehingga pengunjung sampai di halaman yang sama. Certbot tetap bisa memperpanjang: validasi HTTP-01 mengikuti redirect ke HTTPS.\n\nTerakhir, verifikasi dari luar server:\n\n```text\ncurl -I http://example.com\ncurl -I https://example.com\nopenssl s_client -connect example.com:443 -servername example.com </dev/null | openssl x509 -noout -dates\n```\n\n## Mengapa sertifikat dipercaya\n\nBrowser membawa daftar CA akar yang dipercaya. Sertifikat situsmu ditandatangani sertifikat perantara, dan perantara itu bersambung ke akar. Rangkaian ini disebut *chain of trust*. Kalau server hanya mengirim sertifikat daun tanpa perantara, sebagian klien gagal memverifikasi walaupun di komputermu terlihat baik. Itulah alasan memakai `fullchain.pem`.\n\n## Galat yang sering muncul\n\n| Gejala | Penyebab umum |\n|---|---|\n| Validasi gagal dengan 404 | Folder `.well-known` tidak dilayani dari path yang benar |\n| Validasi timeout | Port 80 diblokir firewall |\n| Validasi menuju server lain | Record A atau AAAA salah |\n| Terlalu banyak permintaan | Batas Let's Encrypt terlampaui |\n\nPerhatikan record AAAA. Bila ada tetapi IPv6 server tidak berfungsi, validasi bisa gagal walaupun IPv4 normal.\n\nUntuk batas kegagalan, Let's Encrypt membatasi 5 validasi gagal per nama per akun setiap jam. Jadi saat ada masalah, jangan mengulang perintah berkali-kali. Perbaiki dulu, lalu uji dengan `--dry-run`:\n\n```text\nsudo certbot certonly --dry-run --webroot -w /var/www/example -d example.com\n```\n\n## Sertifikat dan jam server\n\nSertifikat punya waktu mulai dan waktu berakhir. Server dengan jam yang melenceng jauh bisa menganggap sertifikat belum berlaku atau sudah habis, dan komunikasi dengan server ACME ikut terganggu. Pastikan sinkronisasi waktu aktif dengan `timedatectl`.\n\nPantau juga tanggal kedaluwarsa dari luar server, misalnya lewat alat pemantau uptime. Otomatisasi yang diam-diam gagal baru ketahuan saat pengunjung melihat peringatan.\n\n## Rangkuman\n\n- Terminasi TLS di nginx memakai `listen 443 ssl`, `fullchain.pem`, dan `privkey.pem`.\n- HTTP-01 butuh port 80, sedangkan wildcard wajib DNS-01.\n- `certbot --nginx` memasang otomatis, `certonly` hanya mengambil sertifikat.\n- Umur sertifikat makin pendek, jadi perpanjangan harus otomatis dan diuji dengan `--dry-run`.\n- Alihkan HTTP ke HTTPS dengan `return 301 https://$host$request_uri;`.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Tantangan ACME mana yang wajib untuk sertifikat wildcard dari Let's Encrypt?",
+     "code": "",
+     "options": [
+      "HTTP-01",
+      "TLS-ALPN-01",
+      "DNS-01",
+      "Ketiganya bisa dipakai"
+     ],
+     "answer": 2,
+     "explanation": "Wildcard hanya bisa divalidasi lewat record TXT DNS-01."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "HTTP-01 melakukan validasi awal melalui port...",
+     "code": "",
+     "options": [
+      "443",
+      "22",
+      "80",
+      "8080"
+     ],
+     "answer": 2,
+     "explanation": "HTTP-01 hanya bisa dimulai di port 80."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "`certbot renew --dry-run` mengganti sertifikat produksi yang sedang dipakai.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Dry run memakai server staging dan tidak menyimpan sertifikat."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Berkas mana yang sebaiknya dipakai untuk ssl_certificate?",
+     "code": "",
+     "options": [
+      "fullchain.pem",
+      "privkey.pem",
+      "chain.pem",
+      "cert.pem"
+     ],
+     "answer": 0,
+     "explanation": "fullchain.pem berisi sertifikat server dan perantaranya. cert.pem saja tidak menyertakan perantara."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Sudah waktunya diperpanjang?",
+     "prompt": "Tulis `perluPerpanjang(umur, sisa)` yang meniru patokan Certbot 4: `umur` adalah total masa berlaku dalam hari, `sisa` hari yang tersisa. Kembalikan `true` bila `sisa` kurang dari sepertiga `umur`. Untuk sertifikat dengan `umur` 10 hari atau kurang, patokannya setengah `umur`.",
+     "starter": {
+      "code": "function perluPerpanjang(umur, sisa) {\n  // tulis kode di sini\n  return false;\n}\n"
+     },
+     "solution": {
+      "code": "function perluPerpanjang(umur, sisa) {\n  return sisa < (umur <= 10 ? umur / 2 : umur / 3);\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "90 hari dengan sisa 29",
+       "check": "perluPerpanjang(90, 29) === true"
+      },
+      {
+       "name": "90 hari dengan sisa 45",
+       "check": "perluPerpanjang(90, 45) === false"
+      },
+      {
+       "name": "45 hari dengan sisa 14 dan 20",
+       "check": "perluPerpanjang(45, 14) === true && perluPerpanjang(45, 20) === false"
+      },
+      {
+       "name": "sertifikat 6 hari memakai setengah",
+       "check": "perluPerpanjang(6, 2.5) === true && perluPerpanjang(6, 4) === false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "load-balancing",
+   "title": "Load Balancing dengan Upstream",
+   "est_minutes": 20,
+   "slide_from": 23,
+   "slide_to": 25,
+   "body": "## Tujuan\n\n- Mendefinisikan kelompok backend dengan blok `upstream`.\n- Memilih metode pembagian beban yang sesuai.\n- Mengatur bobot, server cadangan, dan penanganan kegagalan.\n\n## Mengapa membagi beban\n\nSatu proses aplikasi punya batas. Menambah salinan aplikasi (*horizontal scaling*) menaikkan kapasitas dan membuat layanan tetap hidup saat satu salinan mati. Nginx berdiri di depan dan memilih salinan mana yang menerima tiap permintaan.\n\n```text\nupstream aplikasi {\n    server 10.0.0.11:3000;\n    server 10.0.0.12:3000;\n    server 10.0.0.13:3000;\n}\n\nserver {\n    listen 80;\n    location / {\n        proxy_pass http://aplikasi;\n        proxy_set_header Host $host;\n    }\n}\n```\n\nBlok `upstream` berada di konteks `http`, sejajar dengan `server`, bukan di dalamnya. Nama kelompok dipakai di `proxy_pass` seperti nama host. Karena itu, tanpa `proxy_set_header Host $host`, backend menerima Host bernama `aplikasi`.\n\n## Metode pembagian\n\n| Metode | Cara memilih | Cocok untuk |\n|---|---|---|\n| round robin (bawaan) | Bergiliran sesuai bobot | Permintaan yang relatif seragam |\n| `least_conn` | Koneksi aktif paling sedikit, dengan memperhitungkan bobot | Durasi permintaan sangat beragam |\n| `ip_hash` | Berdasarkan IP klien | Sesi yang tersimpan di satu server |\n| `hash kunci [consistent]` | Berdasarkan nilai kunci | Mengarahkan URI sama ke server sama |\n\nMetode ditulis sebagai direktif di dalam `upstream`:\n\n```text\nupstream aplikasi {\n    least_conn;\n    server 10.0.0.11:3000;\n    server 10.0.0.12:3000;\n}\n```\n\n## Bobot\n\n```text\nupstream aplikasi {\n    server 10.0.0.11:3000 weight=5;\n    server 10.0.0.12:3000;\n    server 10.0.0.13:3000;\n}\n```\n\nBobot bawaan adalah 1. Dengan konfigurasi di atas, dari setiap 7 permintaan, 5 menuju server pertama dan masing-masing 1 menuju dua lainnya. Nginx menyebarkan giliran secara halus: bukan lima kali berturut-turut ke server pertama.\n\nCara kerjanya begini. Tiap server punya nilai berjalan, awalnya 0. Pada tiap permintaan, setiap nilai ditambah bobotnya. Server dengan nilai terbesar dipilih (seri dimenangkan yang lebih dulu ditulis), lalu nilainya dikurangi total bobot. Untuk bobot 5, 1, 1, urutannya `A A B A C A A`. Kamu akan menulisnya sendiri di latihan.\n\nSatu catatan: tiap worker nginx menyimpan keadaannya sendiri, kecuali kelompok itu diberi `zone`. Karena itu urutan yang kamu amati di server dengan banyak worker bisa terlihat berbeda.\n\n```text\nupstream aplikasi {\n    zone aplikasi 64k;\n    server 10.0.0.11:3000;\n    server 10.0.0.12:3000;\n}\n```\n\n## ip_hash dan sesi\n\nBila sesi login disimpan di memori satu proses, permintaan berikutnya harus kembali ke proses yang sama. `ip_hash` melakukannya dengan memakai **tiga oktet pertama** alamat IPv4 (atau seluruh alamat IPv6) sebagai kunci.\n\nKonsekuensinya, klien `198.51.100.7` dan `198.51.100.200` masuk ke server yang sama. Banyak pengguna di balik satu NAT juga menumpuk di satu server. Kalau sebuah server perlu dilepas sementara, tandai `down` agar pemetaan klien lain tidak berubah.\n\nSolusi yang lebih tahan lama adalah menyimpan sesi di tempat bersama seperti Redis atau memakai token, sehingga backend mana pun bisa melayani siapa saja.\n\n## Saat backend bermasalah\n\nNginx open source memeriksa kesehatan secara **pasif**: ia belajar dari permintaan sungguhan yang gagal. Pemeriksaan aktif berkala (`health_check`) merupakan fitur NGINX Plus.\n\n```text\nupstream aplikasi {\n    server 10.0.0.11:3000 max_fails=3 fail_timeout=30s;\n    server 10.0.0.12:3000 max_fails=3 fail_timeout=30s;\n    server 10.0.0.13:3000 backup;\n}\n```\n\n- `max_fails`: jumlah kegagalan sebelum server dianggap tidak tersedia. Bawaan 1, nilai 0 mematikan penghitungan.\n- `fail_timeout`: rentang waktu menghitung kegagalan, sekaligus lama server diistirahatkan. Bawaan 10 detik.\n- `backup`: hanya menerima permintaan saat server utama tidak tersedia. Tidak bisa dipakai bersama `ip_hash`, `hash`, atau `random`.\n- `down`: nonaktif sampai konfigurasi diubah.\n\nBila kelompok hanya berisi satu server, `max_fails` dan `fail_timeout` diabaikan.\n\nSaat satu server gagal, nginx mencoba server berikutnya sesuai `proxy_next_upstream`, yang bawaannya mencakup galat koneksi dan timeout. Permintaan non-idempoten seperti `POST` yang sudah terkirim tidak diulang secara bawaan, supaya pesananmu tidak tercatat dua kali.\n\n## Menguji pembagian\n\nBuat tiap backend menjawab dengan namanya, lalu panggil berulang:\n\n```text\nfor i in 1 2 3 4 5 6; do curl -s http://localhost/; echo; done\n```\n\nTambahkan `$upstream_addr` ke format log untuk melihat server mana yang melayani tiap permintaan:\n\n```text\nlog_format lb '$remote_addr \"$request\" $status $upstream_addr';\naccess_log /var/log/nginx/access.log lb;\n```\n\n## Merilis tanpa mematikan layanan\n\nDengan lebih dari satu backend, kamu bisa memperbarui aplikasi bergiliran:\n\n1. Tandai server pertama `down`, lalu reload nginx.\n2. Perbarui aplikasi di server itu dan uji langsung ke port-nya.\n3. Hapus tanda `down` dan reload.\n4. Ulangi untuk server berikutnya.\n\n```text\nupstream aplikasi {\n    server 10.0.0.11:3000 down;\n    server 10.0.0.12:3000;\n}\n```\n\nPastikan versi lama dan baru bisa berjalan berdampingan, terutama terhadap skema database.\n\n## Hash yang konsisten\n\n`hash $request_uri consistent;` memetakan URI yang sama ke server yang sama, berguna bila tiap backend punya cache sendiri. Parameter `consistent` memakai metode *ketama*: ketika satu server ditambah atau dikurangi, hanya sebagian kecil kunci yang berpindah. Tanpa parameter itu, sebagian besar kunci bisa pindah sekaligus dan cache di backend mendadak kosong.\n\n## Yang tidak diselesaikan load balancer\n\nNginx sendiri masih satu titik kegagalan. Bila mesin nginx mati, semua backend ikut tidak terjangkau. Untuk ketersediaan tinggi dipakai dua nginx dengan IP yang bisa berpindah, atau load balancer terkelola dari penyedia cloud. Demikian juga berkas unggahan: bila disimpan di disk satu backend, backend lain tidak melihatnya. Gunakan penyimpanan bersama atau object storage.\n\nSebelum menambah backend, pastikan aplikasimu memang siap dijalankan lebih dari satu salinan. Tugas terjadwal di dalam aplikasi, misalnya pengiriman email harian, akan berjalan di setiap salinan dan bisa terkirim ganda. Antrean, penguncian, atau satu proses pekerja khusus menyelesaikan masalah itu. Perhatikan pula jumlah koneksi database: tiap salinan membuka kumpulan koneksinya sendiri, sehingga menambah backend bisa membuat database kewalahan lebih dulu. Ukur sebelum dan sesudah, bukan hanya mengandalkan perkiraan, dan coba matikan satu backend dengan sengaja untuk melihat apakah layanan benar-benar tetap berjalan.\n\n## Rangkuman\n\n- `upstream` ditulis di konteks `http` dan dipanggil lewat `proxy_pass http://nama;`.\n- Bawaannya round robin berbobot, dengan pilihan `least_conn`, `ip_hash`, dan `hash`.\n- `ip_hash` memakai tiga oktet pertama IPv4.\n- `max_fails` bawaan 1 dan `fail_timeout` bawaan 10 detik.\n- `backup` adalah cadangan, dan pemeriksaan pada versi open source bersifat pasif.",
+   "quiz": [
+    {
+     "type": "baca_kode",
+     "prompt": "Dari 7 permintaan pada konfigurasi berikut, berapa yang menuju server A?",
+     "code": "upstream x {\n  server a:80 weight=5;\n  server b:80;\n  server c:80;\n}",
+     "options": [
+      "3",
+      "7",
+      "4",
+      "5"
+     ],
+     "answer": 3,
+     "explanation": "Total bobot 7 dengan jatah A sebanyak 5."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Metode yang memilih server dengan koneksi aktif paling sedikit adalah...",
+     "code": "",
+     "options": [
+      "ip_hash",
+      "least_conn",
+      "round robin",
+      "hash $request_uri"
+     ],
+     "answer": 1,
+     "explanation": "least_conn melihat jumlah koneksi aktif dan memperhitungkan bobot."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "ip_hash memakai keempat oktet alamat IPv4 sebagai kunci.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. Hanya tiga oktet pertama yang dipakai untuk IPv4."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kapan server bertanda backup menerima permintaan?",
+     "code": "",
+     "options": [
+      "Setiap giliran keempat",
+      "Saat server utama tidak tersedia",
+      "Hanya ketika permintaan yang masuk memakai metode POST",
+      "Saat beban CPU nginx tinggi"
+     ],
+     "answer": 1,
+     "explanation": "backup hanya dipakai bila server utama tidak bisa melayani."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Round robin berbobot",
+     "prompt": "Tulis `urutanServer(server, n)`. `server` berupa array `{ nama, bobot }`. Tiruan algoritma nginx: tiap server punya nilai berjalan mulai 0; pada tiap permintaan tambahkan bobot ke semua nilai, pilih nilai terbesar (seri: yang lebih dulu di array), lalu kurangi nilai terpilih dengan total bobot. Kembalikan array `n` nama terpilih. Jangan mengubah array masukan.",
+     "starter": {
+      "code": "function urutanServer(server, n) {\n  // tulis kode di sini\n  return [];\n}\n"
+     },
+     "solution": {
+      "code": "function urutanServer(server, n) {\n  const total = server.reduce((t, s) => t + s.bobot, 0);\n  const nilai = server.map(() => 0);\n  const hasil = [];\n  for (let i = 0; i < n; i++) {\n    server.forEach((s, j) => (nilai[j] += s.bobot));\n    const pilih = nilai.indexOf(Math.max(...nilai));\n    nilai[pilih] -= total;\n    hasil.push(server[pilih].nama);\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "bobot sama bergiliran",
+       "check": "urutanServer([{nama:\"A\",bobot:1},{nama:\"B\",bobot:1}], 4).join(\"\") === \"ABAB\""
+      },
+      {
+       "name": "bobot 5,1,1 tersebar halus",
+       "check": "urutanServer([{nama:\"A\",bobot:5},{nama:\"B\",bobot:1},{nama:\"C\",bobot:1}], 7).join(\"\") === \"AABACAA\""
+      },
+      {
+       "name": "siklus berulang",
+       "check": "urutanServer([{nama:\"A\",bobot:2},{nama:\"B\",bobot:1}], 6).join(\"\") === \"ABAABA\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "caching",
+   "title": "Caching di Reverse Proxy",
+   "est_minutes": 20,
+   "slide_from": 26,
+   "slide_to": 28,
+   "body": "## Tujuan\n\n- Mengaktifkan `proxy_cache` dengan zona dan masa berlaku.\n- Menentukan respons yang boleh dan tidak boleh disimpan.\n- Membaca status cache dan menyajikan salinan lama saat backend gagal.\n\n## Mengapa cache di proxy\n\nHalaman daftar artikel yang sama bisa diminta ribuan kali dalam semenit. Tanpa cache, aplikasi menghitung ulang dan database ditanya berulang. Dengan cache di nginx, permintaan pertama diteruskan ke backend, hasilnya disimpan, dan permintaan berikutnya dijawab dari nginx.\n\nBedakan dua jenis cache. `expires` pada bab berkas statis mengatur cache di **browser** masing-masing pengunjung. `proxy_cache` menyimpan salinan di **server nginx** untuk dipakai bersama semua pengunjung. Karena dipakai bersama, kesalahan konfigurasi bisa membocorkan data satu pengguna ke pengguna lain.\n\n## Konfigurasi dasar\n\n```text\nproxy_cache_path /var/cache/nginx/app levels=1:2 keys_zone=app:10m\n                 max_size=1g inactive=60m;\n\nserver {\n    location / {\n        proxy_cache app;\n        proxy_cache_valid 200 10m;\n        proxy_cache_valid 404 1m;\n        proxy_pass http://127.0.0.1:3000;\n        add_header X-Cache-Status $upstream_cache_status;\n    }\n}\n```\n\n`proxy_cache_path` ditulis di konteks `http`:\n\n- `keys_zone=app:10m`: memori bersama untuk kunci dan metadata. 1 MB menampung sekitar 8 ribu kunci.\n- `max_size=1g`: batas ruang disk. Bila terlampaui, data yang paling lama tidak dipakai dibuang.\n- `inactive=60m`: data yang tidak diakses selama itu dihapus, **sekalipun masih segar**. Bawaannya 10 menit.\n- `levels=1:2`: pembagian subfolder agar satu folder tidak berisi terlalu banyak berkas.\n\n`proxy_cache_valid` menentukan lama sebuah respons dianggap segar. Bila hanya diberi waktu, misalnya `proxy_cache_valid 5m;`, yang disimpan hanya respons 200, 301, dan 302.\n\n## Kunci cache\n\nDua permintaan dianggap sama bila kuncinya sama. Bawaannya `$scheme$proxy_host$request_uri`. Query string ikut, sehingga `?halaman=1` dan `?halaman=2` disimpan terpisah.\n\nNama domain pengunjung **tidak** termasuk dalam kunci bawaan. Kalau satu backend melayani beberapa domain dengan isi berbeda, tambahkan:\n\n```text\nproxy_cache_key \"$scheme$host$request_uri\";\n```\n\n## Apa yang tidak disimpan\n\n- Secara bawaan hanya metode `GET` dan `HEAD` yang di-cache.\n- Respons dengan header `Set-Cookie` tidak disimpan.\n- Respons dengan `Vary: *` tidak disimpan.\n- Header dari backend (`X-Accel-Expires`, `Cache-Control`, `Expires`) **lebih diutamakan** daripada `proxy_cache_valid`. Misalnya `Cache-Control: private` atau `no-store` membuat respons tidak disimpan.\n\nJangan mematikan perlindungan ini dengan `proxy_ignore_headers` kecuali kamu benar-benar tahu isi responsnya aman dibagikan.\n\n## Melewati cache untuk pengguna login\n\n```text\nproxy_cache_bypass $cookie_session $http_authorization;\nproxy_no_cache     $cookie_session $http_authorization;\n```\n\nKeduanya berbeda tugas. `proxy_cache_bypass` berarti **jangan ambil** dari cache. `proxy_no_cache` berarti **jangan simpan** ke cache. Biasanya dipasang berpasangan. Syaratnya terpenuhi bila salah satu nilai tidak kosong dan bukan `0`. Sesuaikan `session` dengan nama cookie sesi aplikasimu.\n\nPermintaan ber-header `Authorization` perlu perhatian khusus, karena nginx tidak otomatis menghindari cache hanya karena header itu ada.\n\n## Membaca status cache\n\nVariabel `$upstream_cache_status` memberi tahu apa yang terjadi.\n\n| Nilai | Arti |\n|---|---|\n| `HIT` | Dijawab dari cache |\n| `MISS` | Tidak ada di cache, diambil dari backend |\n| `BYPASS` | Sengaja dilewati |\n| `EXPIRED` | Salinan sudah kedaluwarsa, diambil ulang |\n| `STALE` | Salinan lama disajikan karena backend bermasalah |\n| `UPDATING` | Salinan lama disajikan sementara diperbarui |\n| `REVALIDATED` | Backend memastikan salinan lama masih berlaku |\n\n```text\n$ curl -sI http://example.com/artikel | grep X-Cache\nX-Cache-Status: MISS\n$ curl -sI http://example.com/artikel | grep X-Cache\nX-Cache-Status: HIT\n```\n\nKalau selalu `MISS`, periksa apakah backend mengirim `Set-Cookie` atau `Cache-Control` yang melarang penyimpanan.\n\n![Memantau status cache](slide:28)\n\n## Tetap melayani saat backend gagal\n\n```text\nproxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;\nproxy_cache_lock on;\n```\n\n`proxy_cache_use_stale` mengizinkan salinan kedaluwarsa dipakai saat backend galat, sehingga pengunjung masih melihat halaman. `proxy_cache_lock` membuat hanya satu permintaan yang mengisi entri baru, sedangkan permintaan lain untuk kunci yang sama menunggu. Tanpa itu, ratusan permintaan bisa menyerbu backend bersamaan.\n\n## Mengosongkan cache\n\nNginx open source tidak punya direktif purge bawaan yang siap pakai. Cara sederhana adalah memberi masa berlaku pendek, atau menghapus isi folder cache bila mendesak. Untuk konten yang sering berubah, cache 1 sampai 10 detik (*microcaching*) sudah meringankan lonjakan trafik secara nyata.\n\n## Menelusuri satu entri\n\nIkuti perjalanan permintaan `/artikel` dengan `proxy_cache_valid 200 10m;`:\n\n| Waktu | Kejadian | Status |\n|---|---|---|\n| 10.00 | Permintaan pertama, cache kosong | MISS |\n| 10.01 | Permintaan kedua | HIT |\n| 10.11 | Salinan sudah lewat 10 menit | EXPIRED |\n| 10.11 | Permintaan berikutnya setelah diperbarui | HIT |\n\nBila pada 10.11 backend sedang mati dan `proxy_cache_use_stale error timeout;` aktif, pengunjung menerima salinan lama berstatus `STALE`, bukan halaman galat.\n\n## Cache hanya bagian yang aman\n\nMulailah sempit. Aktifkan cache pada location berisi konten publik, bukan seluruh situs.\n\n```text\nlocation /api/artikel/ {\n    proxy_cache app;\n    proxy_cache_valid 200 1m;\n    proxy_pass http://127.0.0.1:3000;\n}\n\nlocation /api/akun/ {\n    proxy_pass http://127.0.0.1:3000;\n}\n```\n\nSebelum rilis, uji dengan dua akun berbeda: login sebagai pengguna A, buka halamannya, lalu buka halaman yang sama sebagai pengguna B. Bila B melihat data A, matikan cache di rute itu dan perbaiki header dari backend. Kebocoran seperti ini jauh lebih mahal daripada beban server yang sedikit lebih tinggi.\n\nUkur hasilnya juga. Tambahkan `$upstream_cache_status` ke `log_format`, lalu hitung perbandingan `HIT` terhadap total permintaan. Rasio yang rendah bisa berarti masa berlaku terlalu pendek, kunci cache terlalu bervariasi (misalnya karena parameter pelacak di query string), atau trafiknya memang jarang berulang. Dalam kasus terakhir, cache tidak banyak membantu dan hanya menambah hal yang harus dipikirkan. Pastikan juga partisi disk cukup untuk `max_size`, karena disk yang penuh akan mengganggu layanan lain di server, termasuk penulisan log. Folder cache sebaiknya hanya bisa dibaca oleh user yang menjalankan nginx di server.\n\n## Rangkuman\n\n- `proxy_cache_path` menyiapkan zona, `proxy_cache` dan `proxy_cache_valid` mengaktifkannya.\n- Respons ber-`Set-Cookie` tidak disimpan, dan header backend mengalahkan `proxy_cache_valid`.\n- Pakai `proxy_cache_bypass` dan `proxy_no_cache` untuk pengguna login.\n- Pantau `$upstream_cache_status`.\n- `use_stale` dan `cache_lock` melindungi backend.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Respons backend mana yang secara bawaan tidak disimpan di cache nginx?",
+     "code": "",
+     "options": [
+      "Yang berstatus 200",
+      "Yang berupa berkas CSS",
+      "Yang diminta dengan GET",
+      "Yang membawa header Set-Cookie"
+     ],
+     "answer": 3,
+     "explanation": "Set-Cookie menandakan respons khusus untuk satu klien, sehingga tidak disimpan."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa fungsi proxy_no_cache?",
+     "code": "",
+     "options": [
+      "Mencegah respons disimpan ke cache",
+      "Mencegah respons diambil dari cache",
+      "Menghapus seluruh isi cache",
+      "Mematikan cache di browser"
+     ],
+     "answer": 0,
+     "explanation": "proxy_no_cache mengatur penyimpanan, sedangkan proxy_cache_bypass mengatur pengambilan."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Data yang tidak diakses selama waktu `inactive` dihapus dari cache walaupun masih segar.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar. inactive tidak bergantung pada masa berlaku."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Respons status apa yang disimpan oleh baris ini?",
+     "code": "proxy_cache_valid 5m;",
+     "options": [
+      "Semua kode status",
+      "Hanya 200",
+      "200, 301, dan 302",
+      "200 dan 404"
+     ],
+     "answer": 2,
+     "explanation": "Tanpa daftar kode, hanya 200, 301, dan 302 yang disimpan."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Boleh disimpan di cache?",
+     "prompt": "Tulis `bolehCache(req, res)` versi sederhana. `req` berisi `{ method, session }` dan `res` berisi `{ headers }` dengan nama header huruf kecil. Kembalikan `false` bila: method bukan `GET` atau `HEAD`; `req.session` terisi; respons punya `set-cookie`; `vary` bernilai `*`; atau `cache-control` mengandung `private`, `no-store`, atau `no-cache`. Selain itu `true`.",
+     "starter": {
+      "code": "function bolehCache(req, res) {\n  // tulis kode di sini\n  return true;\n}\n"
+     },
+     "solution": {
+      "code": "function bolehCache(req, res) {\n  const h = res.headers;\n  if (![\"GET\", \"HEAD\"].includes(req.method) || req.session) return false;\n  if (h[\"set-cookie\"] || h.vary === \"*\") return false;\n  return !/private|no-store|no-cache/.test(h[\"cache-control\"] || \"\");\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "GET biasa boleh",
+       "check": "bolehCache({ method: \"GET\" }, { headers: {} }) === true"
+      },
+      {
+       "name": "POST tidak",
+       "check": "bolehCache({ method: \"POST\" }, { headers: {} }) === false"
+      },
+      {
+       "name": "pengguna login tidak",
+       "check": "bolehCache({ method: \"GET\", session: \"abc\" }, { headers: {} }) === false"
+      },
+      {
+       "name": "Set-Cookie dan Vary * tidak",
+       "check": "bolehCache({ method: \"GET\" }, { headers: { \"set-cookie\": \"a=1\" } }) === false && bolehCache({ method: \"GET\" }, { headers: { vary: \"*\" } }) === false"
+      },
+      {
+       "name": "Cache-Control private tidak",
+       "check": "bolehCache({ method: \"HEAD\" }, { headers: { \"cache-control\": \"private, max-age=60\" } }) === false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "rate-limit-dan-keamanan",
+   "title": "Rate Limit dan Pengamanan",
+   "est_minutes": 25,
+   "slide_from": 29,
+   "slide_to": 33,
+   "body": "## Tujuan\n\n- Membatasi laju permintaan dengan `limit_req`.\n- Memahami pengaruh `burst`, `nodelay`, dan `delay`.\n- Membatasi akses dengan `allow`, `deny`, dan `auth_basic`.\n- Memasang header keamanan tanpa terjebak aturan pewarisan.\n\n## Mengapa perlu pembatasan\n\nHalaman login tanpa batas bisa dicoba ribuan kata sandi per menit. Satu skrip yang salah juga bisa menghabiskan kapasitas backend. Rate limit membatasi seberapa sering satu **kunci**, biasanya alamat IP, boleh meminta.\n\n```text\nlimit_req_zone $binary_remote_addr zone=login:10m rate=5r/s;\n\nserver {\n    location /login {\n        limit_req zone=login burst=10 nodelay;\n        limit_req_status 429;\n        proxy_pass http://127.0.0.1:3000;\n    }\n}\n```\n\n- `limit_req_zone` (konteks `http`) menentukan kunci, memori, dan laju.\n- `$binary_remote_addr` dipakai karena ringkas: 4 byte untuk IPv4 dan 16 byte untuk IPv6.\n- Zona 1 MB menampung sekitar 8 ribu state berukuran 128 byte pada sistem 64-bit.\n- Laju ditulis `r/s` atau `r/m`. Setengah permintaan per detik ditulis `30r/m`.\n- Permintaan yang ditolak mendapat **503** secara bawaan. `429 Too Many Requests` lebih tepat, jadi ubah dengan `limit_req_status`.\n\n## Leaky bucket\n\nNginx memakai metode *leaky bucket*. Bayangkan ember bocor: permintaan adalah air yang masuk, dan laju adalah kecepatan bocornya. Laju `5r/s` berarti satu jatah setiap 200 milidetik, bukan lima sekaligus di awal tiap detik.\n\n| Konfigurasi | Perilaku saat 20 permintaan datang bersamaan |\n|---|---|\n| tanpa `burst` | 1 diproses, 19 ditolak |\n| `burst=10` | 1 langsung, 10 antre dan diproses tiap 200 ms, 9 ditolak |\n| `burst=10 nodelay` | 11 langsung diproses, 9 ditolak |\n| `burst=10 delay=5` | 6 langsung, 5 diperlambat, 9 ditolak |\n\nTabel itu berlaku untuk laju `5r/s` dan ember yang masih kosong. Dengan `nodelay`, jatah burst tetap harus \"bocor\" dahulu sebelum bisa dipakai lagi, sehingga laju rata-rata tetap terjaga. Untuk halaman web yang memuat banyak berkas sekaligus, `burst` dengan `nodelay` biasanya terasa paling wajar.\n\nSebelum menerapkan di produksi, coba `limit_req_dry_run on;`. Nginx menghitung dan mencatat tanpa benar-benar menolak.\n\nIngat bahwa di balik NAT banyak orang berbagi satu IP. Bila nginx sendiri berada di belakang CDN atau load balancer, `$remote_addr` berisi alamat perantara itu. Atur modul *realip* (`set_real_ip_from` dan `real_ip_header`) hanya untuk alamat perantara yang kamu percaya.\n\nUntuk membatasi jumlah **koneksi serentak**, bukan laju, tersedia `limit_conn` dan `limit_conn_zone`.\n\n## allow dan deny\n\n```text\nlocation /admin/ {\n    allow 203.0.113.10;\n    allow 10.10.0.0/16;\n    deny  all;\n}\n```\n\nAturan diperiksa **berurutan dari atas**, dan yang pertama cocok menentukan hasil. Kalau `deny all;` ditulis paling atas, aturan `allow` di bawahnya tidak pernah tercapai. Klien yang ditolak mendapat 403.\n\n## auth_basic\n\n```text\nsudo apt install apache2-utils\nsudo htpasswd -c /etc/nginx/.htpasswd admin\n```\n\n```text\nlocation /admin/ {\n    auth_basic \"Area admin\";\n    auth_basic_user_file /etc/nginx/.htpasswd;\n}\n```\n\nOpsi `-c` membuat berkas baru, jadi jangan dipakai lagi saat menambah pengguna kedua karena isinya tertimpa. Basic auth mengirim kata sandi yang hanya disandikan base64, bukan dienkripsi. Pakailah **hanya lewat HTTPS**.\n\n## Header keamanan\n\n```text\nserver_tokens off;\n\nadd_header Strict-Transport-Security \"max-age=31536000\" always;\nadd_header X-Content-Type-Options \"nosniff\" always;\nadd_header X-Frame-Options \"SAMEORIGIN\" always;\n```\n\n- `server_tokens off` menyembunyikan nomor versi di header `Server` dan halaman galat. Bawaannya `on`.\n- **HSTS** menyuruh browser selalu memakai HTTPS selama `max-age`. Pasang setelah HTTPS benar-benar stabil, karena sulit dibatalkan di browser yang sudah mengingatnya.\n- `nosniff` melarang browser menebak tipe konten.\n- `X-Frame-Options` mencegah situsmu dibingkai situs lain.\n\nTanpa parameter `always`, `add_header` hanya berlaku untuk kode tertentu seperti 200, 204, 301, 302, dan 304. Halaman galat jadi tidak mendapat header.\n\nJebakan pewarisan muncul lagi: satu `add_header` di dalam `location`, misalnya `X-Cache-Status`, membuat semua header keamanan dari `server` **hilang** di location itu. Simpan header keamanan dalam snippet lalu `include` ulang. Versi 1.29.3 ke atas juga punya `add_header_inherit merge;`.\n\n## Hal kecil yang berdampak\n\n- Tolak Host asing lewat default server.\n- Tutup berkas tersembunyi tanpa memblokir validasi sertifikat:\n\n```text\nlocation ~ /\\.(?!well-known) {\n    deny all;\n}\n```\n\n- Naikkan `client_max_body_size` hanya di location unggahan, bukan global.\n- Perbarui paket nginx secara rutin.\n\nSemua ini melengkapi, bukan menggantikan, validasi dan otorisasi di aplikasi.\n\n## Dua batas sekaligus\n\nKamu boleh menulis lebih dari satu `limit_req` untuk melindungi dari dua arah, per klien dan untuk seluruh situs:\n\n```text\nlimit_req_zone $binary_remote_addr zone=perip:10m rate=10r/s;\nlimit_req_zone $server_name zone=persitus:10m rate=100r/s;\n\nserver {\n    limit_req zone=perip burst=20 nodelay;\n    limit_req zone=persitus burst=50;\n}\n```\n\nPerhatikan pewarisannya: bila sebuah location menulis `limit_req` sendiri, kedua batas dari `server` tidak berlaku di sana.\n\n## Memilih angka\n\nJangan menebak. Lihat `access.log` untuk mengetahui berapa permintaan per detik yang wajar dari pengguna normal, lalu beri ruang di atasnya. Halaman login cukup ketat, sedangkan aset statis biasanya tidak perlu dibatasi. Permintaan yang dibatasi tercatat di `error.log`:\n\n```text\nlimiting requests, excess: 10.500 by zone \"login\", client: 198.51.100.4\n```\n\nRate limit memperlambat tebakan kata sandi dari satu alamat, tetapi tidak menghentikan serangan terdistribusi dari banyak IP. Aplikasi tetap perlu membatasi percobaan per akun, memakai kata sandi yang kuat, dan bila bisa autentikasi dua faktor.\n\nSetelah memasang aturan, buktikan bahwa ia bekerja. Kirim beberapa permintaan beruntun dengan perulangan `curl -s -o /dev/null -w \"%{http_code}\\n\"` ke server milikmu sendiri, lalu pastikan sebagian dijawab 429. Periksa pula header dengan `curl -I`, termasuk pada halaman 404, untuk memastikan parameter `always` sudah terpasang. Jangan pernah menguji beban pada server yang bukan tanggung jawabmu. Dokumentasikan angka batas beserta alasannya, supaya orang berikutnya tahu mengapa angka itu dipilih dan kapan perlu ditinjau ulang ketika jumlah pengguna bertambah.\n\n## Rangkuman\n\n- `limit_req_zone` menetapkan kunci dan laju, `limit_req` menerapkannya.\n- `burst` memberi antrean, `nodelay` memprosesnya langsung, dan status bawaan penolakan 503.\n- `allow` dan `deny` memakai kecocokan pertama.\n- Basic auth hanya aman lewat HTTPS.\n- Gunakan `always` pada header keamanan dan waspadai `add_header` di level dalam.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Kode status bawaan untuk permintaan yang ditolak limit_req adalah...",
+     "code": "",
+     "options": [
+      "429",
+      "403",
+      "503",
+      "413"
+     ],
+     "answer": 2,
+     "explanation": "Bawaannya 503. Gunakan limit_req_status 429 bila ingin kode yang lebih tepat."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Ember kosong, 8 permintaan datang bersamaan. Berapa yang diproses?",
+     "code": "limit_req zone=z burst=5 nodelay;",
+     "options": [
+      "6",
+      "8",
+      "5",
+      "1"
+     ],
+     "answer": 0,
+     "explanation": "Satu permintaan sesuai laju ditambah 5 burst, sehingga 6 diproses dan 2 ditolak."
+    },
+    {
+     "type": "baca_kode",
+     "prompt": "Apa hasil akses dari IP 203.0.113.10?",
+     "code": "deny all;\nallow 203.0.113.10;",
+     "options": [
+      "Diizinkan",
+      "Diminta kata sandi",
+      "Dialihkan",
+      "Ditolak"
+     ],
+     "answer": 3,
+     "explanation": "deny all cocok lebih dulu, sehingga allow di bawahnya tidak tercapai."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Menambahkan satu add_header di location dapat membuat add_header dari server tidak berlaku di location itu.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 0,
+     "explanation": "Benar, kecuali pewarisannya diatur ulang atau header ditulis lagi."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Simulator limit_req nodelay",
+     "prompt": "Tulis `simulasiLimit(waktu, rate, burst)`. `waktu` adalah array waktu datang dalam milidetik (menaik) dari satu IP, `rate` permintaan per detik. Simpan `excess` (awal belum ada). Permintaan pertama diterima dengan `excess = 0`. Berikutnya hitung `baru = max(0, excess - rate * (t - terakhir) / 1000 + 1)`. Bila `baru > burst`, tolak dan **jangan** ubah keadaan; selain itu terima, simpan `excess = baru` dan `terakhir = t`. Kembalikan array boolean.",
+     "starter": {
+      "code": "function simulasiLimit(waktu, rate, burst) {\n  // tulis kode di sini\n  return [];\n}\n"
+     },
+     "solution": {
+      "code": "function simulasiLimit(waktu, rate, burst) {\n  let excess = 0;\n  let terakhir = null;\n  return waktu.map((t) => {\n    const baru = terakhir === null ? 0 : Math.max(0, excess - (rate * (t - terakhir)) / 1000 + 1);\n    if (baru > burst) return false;\n    excess = baru;\n    terakhir = t;\n    return true;\n  });\n}\n"
+     },
+     "setup": "",
+     "tests": [
+      {
+       "name": "tanpa burst hanya satu",
+       "check": "simulasiLimit([0, 0, 0], 5, 0).join() === \"true,false,false\""
+      },
+      {
+       "name": "burst 2 menerima tiga sekaligus",
+       "check": "simulasiLimit([0, 0, 0, 0], 5, 2).join() === \"true,true,true,false\""
+      },
+      {
+       "name": "jatah pulih setelah 200 ms",
+       "check": "simulasiLimit([0, 100, 200], 5, 0).join() === \"true,false,true\""
+      },
+      {
+       "name": "jatah burst pulih bertahap",
+       "check": "simulasiLimit([0, 0, 0, 200, 200], 5, 2).join() === \"true,true,true,true,false\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "deploy-vps",
+   "title": "Deploy ke VPS dan Troubleshooting",
+   "est_minutes": 25,
+   "slide_from": 34,
+   "slide_to": 36,
+   "body": "## Tujuan\n\n- Menyiapkan DNS, firewall, dan nginx di VPS baru.\n- Menjalankan aplikasi sebagai service systemd.\n- Menyusun konfigurasi lengkap dari HTTP sampai HTTPS.\n- Melacak masalah secara berurutan lewat log dan alat uji.\n\n## Gambaran akhir\n\n```text\nPengunjung -> DNS -> IP VPS -> firewall (80, 443) -> nginx -> 127.0.0.1:3000\n```\n\nSetiap anak panah adalah titik yang bisa gagal, dan urutan itu juga urutan pemeriksaanmu nanti.\n\n## Menyiapkan server\n\nBuat record **A** (dan **AAAA** bila VPS punya IPv6 yang aktif) menuju IP VPS. Lalu cek:\n\n```text\ndig +short example.com\n```\n\nMasuk dengan SSH memakai user biasa yang punya hak sudo, kemudian:\n\n```text\nsudo apt update && sudo apt upgrade\nsudo apt install nginx ufw\nsudo ufw allow OpenSSH\nsudo ufw allow 'Nginx Full'\nsudo ufw enable\nsudo ufw status\n```\n\nIzinkan `OpenSSH` **sebelum** `ufw enable`, kalau tidak kamu bisa terkunci dari servermu sendiri. Profil `Nginx Full` membuka port 80 dan 443. Banyak penyedia cloud juga punya firewall di panel mereka yang harus dibuka terpisah.\n\n## Aplikasi sebagai service\n\nAplikasi yang dijalankan di terminal akan mati saat sesi SSH ditutup. Buat unit systemd di `/etc/systemd/system/toko.service`:\n\n```text\n[Unit]\nDescription=Aplikasi toko\nAfter=network.target\n\n[Service]\nUser=toko\nWorkingDirectory=/srv/toko\nEnvironment=NODE_ENV=production\nEnvironment=PORT=3000\nExecStart=/usr/bin/node server.js\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n```\n\n```text\nsudo useradd --system --home /srv/toko --shell /usr/sbin/nologin toko\nsudo systemctl daemon-reload\nsudo systemctl enable --now toko\nsystemctl status toko\njournalctl -u toko -n 50\n```\n\nPastikan aplikasi mendengar di `127.0.0.1`, bukan `0.0.0.0`. Periksa path Node dengan `which node`, karena berbeda bila dipasang lewat pengelola versi. Rahasia seperti kata sandi database taruh di berkas `EnvironmentFile` yang hanya bisa dibaca pihak berwenang.\n\nBila memakai Docker, terbitkan port hanya ke loopback, misalnya `-p 127.0.0.1:3000:3000`. Port yang diterbitkan Docker ke semua alamat bisa melewati aturan ufw.\n\n## Konfigurasi nginx\n\nTulis `/etc/nginx/sites-available/toko`:\n\n```text\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name example.com www.example.com;\n\n    client_max_body_size 5m;\n\n    location /assets/ {\n        root /srv/toko/public;\n        expires 7d;\n    }\n\n    location / {\n        proxy_pass http://127.0.0.1:3000;\n        proxy_set_header Host              $host;\n        proxy_set_header X-Real-IP         $remote_addr;\n        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}\n```\n\nAktifkan, uji, lalu ambil sertifikat:\n\n```text\nsudo ln -s /etc/nginx/sites-available/toko /etc/nginx/sites-enabled/\nsudo nginx -t && sudo systemctl reload nginx\nsudo certbot --nginx -d example.com -d www.example.com\nsudo certbot renew --dry-run\n```\n\nMulai dari HTTP dulu, pastikan situs tampil, baru pasang HTTPS. Dengan begitu kamu tahu masalah muncul di tahap mana.\n\n## Log\n\n| Berkas | Isi |\n|---|---|\n| `/var/log/nginx/access.log` | Satu baris per permintaan: IP, waktu, request, status |\n| `/var/log/nginx/error.log` | Sebab galat: izin, upstream, konfigurasi |\n| `journalctl -u toko` | Keluaran aplikasimu |\n\n```text\n203.0.113.5 - - [08/Dec/2026:10:15:01 +0700] \"GET /produk HTTP/1.1\" 502 157 \"-\" \"curl/8.5.0\"\n```\n\nBaris itu memberi tahu *apa* yang terjadi (502). Untuk tahu *mengapa*, buka `error.log` pada waktu yang sama. Paket Debian sudah memasang logrotate agar log tidak memenuhi disk.\n\n## Alur troubleshooting\n\n1. **DNS**: apakah `dig +short` menunjukkan IP yang benar?\n2. **Jaringan**: apakah port 80 dan 443 terbuka di ufw dan panel penyedia?\n3. **Nginx**: `nginx -t`, `systemctl status nginx`, `sudo ss -tlnp`.\n4. **Aplikasi**: `curl -i http://127.0.0.1:3000/` dari dalam server.\n5. **Proxy**: baca `error.log` bila aplikasi sehat tetapi lewat nginx gagal.\n\n| Gejala | Dugaan pertama |\n|---|---|\n| Timeout dari luar | Firewall atau DNS salah IP |\n| Connection refused | Nginx tidak berjalan atau tidak mendengar |\n| Halaman \"Welcome to nginx\" | Server block tidak aktif atau `server_name` salah |\n| 403 | Izin berkas atau tidak ada index |\n| 404 | `root`, `alias`, atau rute aplikasi salah |\n| 413 | `client_max_body_size` terlalu kecil |\n| 502 | Aplikasi mati atau port salah |\n| 504 | Aplikasi terlalu lambat |\n\n## Daftar periksa sebelum selesai\n\nReboot server satu kali, lalu pastikan nginx dan aplikasi hidup sendiri. Pastikan HTTP dialihkan ke HTTPS, port aplikasi tidak bisa diakses dari luar, perpanjangan sertifikat lolos dry run, dan kamu punya cadangan konfigurasi, idealnya di repositori Git tanpa berkas rahasia.\n\n## Memperbarui aplikasi\n\nSetelah deploy pertama, kamu akan sering merilis perubahan. Alur sederhananya:\n\n```text\ncd /srv/toko\nsudo -u toko git pull\nsudo -u toko npm ci --omit=dev\nsudo systemctl restart toko\ncurl -fsS http://127.0.0.1:3000/health\n```\n\nNginx tidak perlu di-reload bila konfigurasinya tidak berubah. Selama aplikasi restart, pengunjung bisa sesaat melihat 502. Bila itu tidak bisa diterima, jalankan dua instance di port berbeda dalam satu `upstream` dan restart bergiliran.\n\nBila aplikasimu perlu build, lakukan sebelum restart. Pada VPS kecil, proses build bisa kehabisan memori, sehingga banyak tim membangun di CI lalu hanya mengirim hasilnya ke server.\n\n## Izin untuk berkas statis\n\nPada contoh di atas nginx membaca `/srv/toko/public` langsung. User worker nginx (`www-data` di Debian) harus bisa membaca folder itu, sedangkan berkas rahasia seperti `.env` jangan ditaruh di dalamnya dan sebaiknya hanya terbaca oleh pihak yang membutuhkan.\n\nTerakhir, pikirkan jalan mundur sebelum dibutuhkan. Simpan salinan konfigurasi nginx yang terakhir berfungsi, catat versi aplikasi yang sedang berjalan, dan pastikan kamu tahu cara kembali ke versi itu. Cadangkan juga database serta berkas unggahan ke tempat di luar VPS, lalu coba pulihkan sekali. Cadangan yang belum pernah dipulihkan belum bisa dipercaya. Untuk keamanan akses, gunakan kunci SSH, matikan login root dengan kata sandi, dan pasang pembaruan keamanan secara rutin. Pemantauan uptime sederhana yang mengirim peringatan juga akan memberitahumu masalah sebelum pengunjung mengeluh.\n\n## Rangkuman\n\n- Urutan deploy: DNS, firewall, aplikasi sebagai service, nginx, lalu HTTPS.\n- Izinkan SSH sebelum mengaktifkan ufw.\n- Aplikasi mendengar di loopback dan dikelola systemd.\n- `access.log` menjawab apa yang terjadi, `error.log` menjawab mengapa.\n- Lacak masalah berurutan dari luar ke dalam.",
+   "quiz": [
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa yang harus dilakukan sebelum menjalankan `ufw enable` pada VPS yang diakses lewat SSH?",
+     "code": "",
+     "options": [
+      "Memasang sertifikat TLS",
+      "Mengizinkan OpenSSH",
+      "Mematikan nginx",
+      "Menghapus access.log"
+     ],
+     "answer": 1,
+     "explanation": "Tanpa aturan untuk SSH, koneksi administrasimu bisa terblokir."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Situs menampilkan 502, tetapi nginx -t sukses. Langkah paling berguna berikutnya?",
+     "code": "",
+     "options": [
+      "Memperbarui record DNS domain",
+      "curl ke 127.0.0.1:3000 dan baca error.log",
+      "Memperpanjang sertifikat TLS",
+      "Menaikkan client_max_body_size"
+     ],
+     "answer": 1,
+     "explanation": "502 mengarah ke hubungan nginx dengan backend, jadi periksa aplikasinya dan log nginx."
+    },
+    {
+     "type": "benar_salah",
+     "prompt": "Sintaks yang lolos `nginx -t` menjamin aplikasi backend sedang berjalan.",
+     "code": "",
+     "options": [
+      "Benar",
+      "Salah"
+     ],
+     "answer": 1,
+     "explanation": "Salah. nginx -t memeriksa konfigurasi, bukan kesehatan backend."
+    },
+    {
+     "type": "pilihan_ganda",
+     "prompt": "Apa fungsi Restart=on-failure pada unit systemd?",
+     "code": "",
+     "options": [
+      "Menjalankan ulang server setiap malam",
+      "Memuat ulang nginx secara otomatis saat konfigurasi berubah",
+      "Menghidupkan aplikasi saat boot",
+      "Menjalankan ulang aplikasi saat berhenti karena gagal"
+     ],
+     "answer": 3,
+     "explanation": "Menghidupkan saat boot diatur oleh enable dan WantedBy, bukan Restart."
+    }
+   ],
+   "exercises": [
+    {
+     "kind": "js",
+     "title": "Ringkas access log",
+     "prompt": "Tulis `hitungStatus(baris)`. `baris` adalah array baris access log format combined. Ambil kode status (angka 3 digit tepat setelah tanda kutip penutup request) dan kembalikan objek `{ \"2xx\": n, \"3xx\": n, \"4xx\": n, \"5xx\": n }`. Baris yang tidak cocok diabaikan.",
+     "starter": {
+      "code": "function hitungStatus(baris) {\n  // tulis kode di sini\n  return { \"2xx\": 0, \"3xx\": 0, \"4xx\": 0, \"5xx\": 0 };\n}\n"
+     },
+     "solution": {
+      "code": "function hitungStatus(baris) {\n  const hasil = { \"2xx\": 0, \"3xx\": 0, \"4xx\": 0, \"5xx\": 0 };\n  for (const b of baris) {\n    const m = b.match(/\" ([2-5])\\d{2} /);\n    if (m) hasil[m[1] + \"xx\"]++;\n  }\n  return hasil;\n}\n"
+     },
+     "setup": "const b = (s) => `203.0.113.5 - - [08/Dec/2026:10:00:00 +0700] \"GET /x HTTP/1.1\" ${s} 512 \"-\" \"curl/8.5.0\"`;\nconst LOG = [b(200), b(204), b(301), b(404), b(502), \"rusak\"];",
+     "tests": [
+      {
+       "name": "menghitung kelas status",
+       "check": "JSON.stringify(hitungStatus(LOG)) === JSON.stringify({ \"2xx\": 2, \"3xx\": 1, \"4xx\": 1, \"5xx\": 1 })"
+      },
+      {
+       "name": "baris rusak diabaikan",
+       "check": "hitungStatus([\"bukan log\"])[\"2xx\"] === 0 && hitungStatus(LOG)[\"2xx\"] === 2"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "project": {
+  "kind": "js",
+  "title": "Simulator Reverse Proxy Mini",
+  "brief": "Bangun **simulator reverse proxy** yang menggabungkan pemilihan server, pencocokan location, penulisan ulang URI, dan load balancing.\n\n## Bentuk konfigurasi\n\n```js\nconst config = [\n  { name: \"toko.test\", locations: [\n    { mod: \"\", path: \"/\", proxy: \"web\" },\n    { mod: \"\", path: \"/api/\", proxy: \"api\", uri: \"/\" },\n    { mod: \"=\", path: \"/health\", status: 200 },\n  ] },\n];\nconst upstreams = { web: [\"w1\"], api: [\"a1\", \"a2\"] };\n```\n\n## Yang dibangun\n\nFungsi `buatProxy(config, upstreams)` yang mengembalikan fungsi `layani(host, url)`.\n\n1. Pilih server yang `name`-nya sama dengan `host`; bila tidak ada, pakai server pertama.\n2. Pisahkan query string. Pilih location: `=` yang persis, jika tidak ada pakai prefix (`mod` kosong) terpanjang. Simulator ini tidak memakai regex.\n3. Tanpa location: kembalikan `{ status: 404 }`.\n4. Location dengan `status`: kembalikan `{ status }`.\n5. Location dengan `proxy`: kembalikan `{ status: 200, server, uri }`. `server` dipilih round robin per kelompok upstream (giliran tiap kelompok terpisah). Bila location punya `uri`, ganti bagian `path` di awal path permintaan dengan `uri` tersebut. Query string ditempel kembali.\n6. Bila kelompok upstream kosong, kembalikan `{ status: 502 }`.\n\n## Contoh hasil\n\n```js\nconst layani = buatProxy(config, upstreams);\nlayani(\"toko.test\", \"/api/item?id=2\"); // { status: 200, server: \"a1\", uri: \"/item?id=2\" }\nlayani(\"toko.test\", \"/api/item\");      // { status: 200, server: \"a2\", uri: \"/item\" }\n```",
+  "prompt": "Lengkapi `buatProxy` sesuai brief.",
+  "starter": {
+   "code": "function buatProxy(config, upstreams) {\n  return function layani(host, url) {\n    // tulis kode di sini\n    return { status: 404 };\n  };\n}\n"
+  },
+  "solution": {
+   "code": "function buatProxy(config, upstreams) {\n  const giliran = {};\n  return function layani(host, url) {\n    const server = config.find((s) => s.name === host) || config[0];\n    const i = url.indexOf(\"?\");\n    const path = i < 0 ? url : url.slice(0, i);\n    const query = i < 0 ? \"\" : url.slice(i);\n    const loc =\n      server.locations.find((l) => l.mod === \"=\" && l.path === path) ||\n      server.locations\n        .filter((l) => l.mod === \"\" && path.startsWith(l.path))\n        .sort((a, b) => b.path.length - a.path.length)[0];\n    if (!loc) return { status: 404 };\n    if (loc.status) return { status: loc.status };\n    const grup = upstreams[loc.proxy];\n    if (!grup.length) return { status: 502 };\n    const n = giliran[loc.proxy] || 0;\n    giliran[loc.proxy] = n + 1;\n    const baru = loc.uri === undefined ? path : loc.uri + path.slice(loc.path.length);\n    return { status: 200, server: grup[n % grup.length], uri: baru + query };\n  };\n}\n"
+  },
+  "setup": "const config = [\n  { name: \"toko.test\", locations: [\n    { mod: \"\", path: \"/\", proxy: \"web\" },\n    { mod: \"\", path: \"/api/\", proxy: \"api\", uri: \"/\" },\n    { mod: \"=\", path: \"/health\", status: 200 },\n    { mod: \"\", path: \"/mati/\", proxy: \"kosong\" },\n  ] },\n  { name: \"blog.test\", locations: [{ mod: \"\", path: \"/post/\", proxy: \"web\" }] },\n];\nconst upstreams = { web: [\"w1\"], api: [\"a1\", \"a2\"], kosong: [] };",
+  "tests": [
+   {
+    "name": "proxy ke upstream web dengan URI utuh",
+    "check": "JSON.stringify(buatProxy(config, upstreams)(\"toko.test\", \"/produk\")) === JSON.stringify({ status: 200, server: \"w1\", uri: \"/produk\" })"
+   },
+   {
+    "name": "prefix terpanjang dan URI diganti",
+    "check": "buatProxy(config, upstreams)(\"toko.test\", \"/api/item?id=2\").uri === \"/item?id=2\""
+   },
+   {
+    "name": "round robin bergiliran",
+    "check": "(() => { const f = buatProxy(config, upstreams); return [1,2,3].map(() => f(\"toko.test\", \"/api/x\").server).join() === \"a1,a2,a1\"; })()"
+   },
+   {
+    "name": "giliran tiap upstream terpisah",
+    "check": "(() => { const f = buatProxy(config, upstreams); f(\"toko.test\", \"/api/x\"); f(\"toko.test\", \"/\"); return f(\"toko.test\", \"/api/x\").server === \"a2\"; })()"
+   },
+   {
+    "name": "location persis mengembalikan status",
+    "check": "buatProxy(config, upstreams)(\"toko.test\", \"/health?x=1\").status === 200 && buatProxy(config, upstreams)(\"toko.test\", \"/health\").server === undefined"
+   },
+   {
+    "name": "host dipilih dan tanpa location 404",
+    "check": "buatProxy(config, upstreams)(\"blog.test\", \"/lain\").status === 404"
+   },
+   {
+    "name": "host tak dikenal memakai server pertama",
+    "check": "buatProxy(config, upstreams)(\"asing.test\", \"/\").server === \"w1\""
+   },
+   {
+    "name": "upstream kosong menghasilkan 502",
+    "check": "buatProxy(config, upstreams)(\"toko.test\", \"/mati/a\").status === 502"
+   }
+  ]
+ }
+}
