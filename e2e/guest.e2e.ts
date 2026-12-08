@@ -4,7 +4,7 @@ const front = (page: import("@playwright/test").Page) => page.getByRole("link", 
 
 test("landing shows the hero and topic lists", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Belajar ngoding");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Belajar skill digital");
   await expect(page.getByRole("heading", { name: "Bingung mulai dari mana?" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Kelas populer untuk pemula" })).toBeVisible();
 });

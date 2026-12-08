@@ -49,7 +49,7 @@ export async function certificateSvg(c: CertificateArt): Promise<string> {
   const descY = titleY + (title.length - 1) * 38 + 44;
   const desc = wrap("dengan menyelesaikan semua bab, lulus ujian akhir, dan menyelesaikan proyek akhir bila kelasnya punya.", 15, 640, 0.52);
   const url = c.verify.replace(/^https?:\/\//, "");
-  const ring = "RUANG MATERI · SERTIFIKAT KELAS · BELAJAR NGODING · ";
+  const ring = "RUANG MATERI · SERTIFIKAT KELAS · SKILL DIGITAL · ";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Sertifikat ${esc(c.topicTitle)} untuk ${esc(c.name)}">
 <defs>
