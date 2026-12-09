@@ -1001,7 +1001,7 @@ class Plot(St):
     def cover(self, s, sl):
         rect(s, 0, 0, W, H, T.ink)
         text(s, 0.9, 1.0, 8, 0.4, "model.fit(X, y)", 16, color=T.amber, font=MONO, gap=0)
-        text(s, 0.9, 1.7, 7.4, 2.4, sl["title"], 58, True, WHITE, gap=0, font=self.head)
+        text(s, 0.9, 1.7, 7.4, 2.4, sl["title"], 58 if len(sl["title"]) <= 28 else 46, True, WHITE, gap=0, font=self.head)
         text(s, 0.9, 4.2, 6.6, 1.2, spec.get("subtitle", ""), 17, color=SLATE, gap=0)
         self.scatter(s, 8.4, 1.4, 4.0, 3.8, T.accent, WHITE, T.mid)
 
