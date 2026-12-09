@@ -5,6 +5,15 @@ const SETS = {
   admin: [
     { title: "", links: [{ href: "/admin", label: "Ringkasan", Icon: LayoutDashboard }] },
     {
+      title: "Perlu ditangani",
+      links: [
+        { href: "/admin/persetujuan", label: "Persetujuan", Icon: ShieldCheck },
+        { href: "/admin/laporan", label: "Laporan", Icon: Flag },
+        { href: "/admin/masukan", label: "Masukan", Icon: MessageSquareText },
+        { href: "/admin/karya", label: "Karya", Icon: Award },
+      ],
+    },
+    {
       title: "Konten",
       links: [
         { href: "/admin/topik", label: "Kelas", Icon: BookOpen },
@@ -18,23 +27,19 @@ const SETS = {
       links: [
         { href: "/admin/ujian", label: "Ujian", Icon: ClipboardCheck },
         { href: "/admin/nilai", label: "Nilai", Icon: GraduationCap },
-        { href: "/admin/karya", label: "Karya", Icon: Award },
       ],
     },
     {
       title: "Pengguna",
       links: [
         { href: "/admin/pengguna", label: "Pengguna", Icon: Users },
-        { href: "/admin/persetujuan", label: "Persetujuan", Icon: ShieldCheck },
         { href: "/admin/pengumuman", label: "Pengumuman", Icon: Megaphone },
       ],
     },
     {
-      title: "Pantauan",
+      title: "Sistem",
       links: [
         { href: "/admin/analitik", label: "Analitik", Icon: BarChart3 },
-        { href: "/admin/laporan", label: "Laporan", Icon: Flag },
-        { href: "/admin/masukan", label: "Masukan", Icon: MessageSquareText },
         { href: "/admin/log", label: "Log aktivitas", Icon: History },
         { href: "/admin/error", label: "Error", Icon: TriangleAlert },
       ],
