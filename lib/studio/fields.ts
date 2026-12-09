@@ -7,6 +7,7 @@ const GROUPS: Record<string, [label: string, slugs: string]> = {
   jaringan: ["Jaringan dan server", "rakit-pc-lab-sekolah rancang-ftth-perumahan hotspot-wifi-kafe jaringan-kantor-kecil lab-virtualisasi-proxmox pbx-kantor-asterisk vpn-kantor-cabang deploy-aplikasi-docker server-sekolah-debian monitoring-layanan"],
   keamanan: ["Keamanan siber", "audit-keamanan-aplikasi-web mini-siem-deteksi-serangan"],
   webgis: ["WebGIS", "peta-umkm-desa api-puskesmas-terdekat pelacakan-armada-realtime navigasi-ambulans-kota pipeline-peta-tematik-nasional"],
+  ai: ["Kecerdasan artifisial", "chatbot-dokumen-rag asisten-agent-mcp"],
 };
 export const FIELDS = [...Object.entries(GROUPS).map(([key, [label]]) => ({ key, label })), { key: "lainnya", label: "Lainnya" }];
 export const fieldOf = (slug: string) => Object.keys(GROUPS).find((k) => GROUPS[k][1].split(" ").includes(slug)) ?? "lainnya";
