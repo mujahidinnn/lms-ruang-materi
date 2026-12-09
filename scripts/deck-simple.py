@@ -5700,6 +5700,81 @@ STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "
 st = STYLES[spec["theme"]]()
 
 
+# ---------- Variasi isi: tiap slide dalam satu deck memakai susunan berbeda ----------
+def card(s, x, y, w, h):
+    rrect(s, x, y, w, h, T.deep if st.dark else T.card, line=None if st.dark else T.line, adj=0.08)
+
+
+def num(s, x, y, w, h, i, size=26):
+    text(s, x, y, w, h, f"{i + 1:02d}", size, True, T.accent, gap=0, font=MONO, anchor=MSO_ANCHOR.MIDDLE)
+
+
+def grid(s, items, box, size=18):
+    x, y, w, h = box
+    cols = 3 if len(items) in (3, 6) else 2
+    rows = math.ceil(len(items) / cols); g = 0.25
+    cw, ch = (w - g * (cols - 1)) / cols, (h - g * (rows - 1)) / rows
+    for i, b in enumerate(items):
+        cx, cy = x + (i % cols) * (cw + g), y + (i // cols) * (ch + g)
+        card(s, cx, cy, cw, ch)
+        rect(s, cx, cy + 0.2, 0.07, 0.5, T.accent)
+        sz = size if cw > 5 else size - 2
+        if ch < 1.8:
+            num(s, cx + 0.25, cy, 0.9, ch, i)
+            text(s, cx + 1.2, cy, cw - 1.4, ch, b, sz, color=st.fg, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=st.body)
+        else:
+            num(s, cx + 0.25, cy + 0.15, 1.2, 0.6, i)
+            text(s, cx + 0.25, cy + 0.8, cw - 0.5, ch - 0.95, b, sz, color=st.fg, gap=0, font=st.body)
+
+
+def steps(s, items, box, size=16):
+    x, y, w, h = box
+    n = len(items); g = 0.2; cw = (w - g * (n - 1)) / n
+    rect(s, x + 0.3, y + 0.35, w - 0.6, 0.04, T.line)
+    for i, b in enumerate(items):
+        cx = x + i * (cw + g)
+        oval(s, cx + 0.05, y + 0.1, 0.5, 0.5, T.accent)
+        mid(s, cx + 0.05, y + 0.1, 0.5, 0.5, str(i + 1), 15, WHITE)
+        card(s, cx, y + 0.8, cw, h - 0.8)
+        text(s, cx + 0.2, y + 0.8, cw - 0.4, h - 0.8, b, size, color=st.fg, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=st.body)
+
+
+def stack(s, items, box, size=17):
+    x, y, w, h = box
+    step = min(1.0, h / len(items))
+    for i, b in enumerate(items):
+        yy = y + i * step
+        card(s, x, yy + 0.06, w, step - 0.12)
+        rect(s, x, yy + 0.06, 0.08, step - 0.12, T.accent)
+        num(s, x + 0.25, yy, 0.8, step, i, 20)
+        text(s, x + 1.05, yy, w - 1.25, step, b, size, color=st.fg, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=st.body)
+
+
+def zigzag(s, items, box, size=19):
+    x, y, w, h = box
+    step = min(1.0, h / len(items)); cw = w * 0.74
+    for i, b in enumerate(items):
+        cx, yy = x + (w - cw) * (i % 2), y + i * step
+        card(s, cx, yy + 0.07, cw, step - 0.14)
+        num(s, cx + 0.25, yy, 0.9, step, i, 22)
+        text(s, cx + 1.15, yy, cw - 1.35, step, b, size, color=st.fg, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=st.body)
+
+
+def spotlight(s, items, box, rest):
+    x, y, w, h = box
+    a = w * 0.46
+    rect(s, x, y + 0.15, 0.09, h - 0.3, T.accent)
+    text(s, x + 0.35, y, a - 0.45, h, items[0], 28, True, st.fg, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=st.head)
+    rest(s, items[1:], (x + a + 0.2, y, w - a - 0.2, h))
+
+
+def shortcode(code, k=6): return len((code or "").splitlines()) <= k
+
+
+def pick(n, opts):
+    return opts[(n + len(spec["theme"])) % len(opts)]
+
+
 def content(n, sl):
     s = st.page()
     box = st.chrome(s, n, sl)
@@ -5713,8 +5788,27 @@ def content(n, sl):
     st.longest = max(map(len, (code or "").splitlines()), default=0)
     if bullets and code:
         a, b = st.split(box)
-        st.bullets(s, bullets, a, 16); st.code(s, code, b)
-    elif bullets: st.bullets(s, bullets, box)
+        opts = ["split", "mirror", "cards", "strip" if shortcode(code, 6) else "mirror", "stack"]
+        v = pick(n, opts)
+        if v == "split": st.bullets(s, bullets, a, 16); st.code(s, code, b)
+        elif v == "mirror":
+            st.code(s, code, (x, y, b[2], h)); st.bullets(s, bullets, (x + b[2] + 0.25, y, a[2], h), 16)
+        elif v == "cards":
+            st.code(s, code, b); stack(s, bullets, a)
+        elif v == "stack":
+            st.code(s, code, a); stack(s, bullets, b, 16)
+        else:
+            ch = max(1.5, 0.45 * len(code.splitlines()) + 0.7)
+            steps(s, bullets, (x, y, w, h - ch - 0.25)); st.code(s, code, (x, y + h - ch, w, ch))
+    elif bullets:
+        v = pick(n, ["list", "grid", "spot", "steps" if len(bullets) <= 5 else "grid", "zig", "stack"])
+        if len(bullets) < 2 and v in ("grid", "spot", "steps"): v = "list"
+        if v == "list": st.bullets(s, bullets, box)
+        elif v == "grid": grid(s, bullets, box)
+        elif v == "spot": spotlight(s, bullets, box, lambda s, it, b: st.bullets(s, it, b, 17))
+        elif v == "steps": steps(s, bullets, (x, y + 0.3, w, min(h - 0.3, 3.4)))
+        elif v == "zig": zigzag(s, bullets, box)
+        else: stack(s, bullets, box, 20)
     elif code: st.code(s, code, box)
     st.foot(s, n, sl)
 
