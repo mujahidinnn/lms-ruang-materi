@@ -4724,7 +4724,7 @@ class Dartboard(St):
 
 
 # ---------- Go: channel pipeline ----------
-class Pipeline(St):
+class GoPipeline(St):
     head = "Liberation Sans"; body = "Liberation Sans"; tsize = 31
     pad, gap = 0.2, 0.75
 
@@ -5641,8 +5641,51 @@ class Containers(Fit):
     def mark(self, s, x, cy, i): self.box(s, x, cy - 0.15, 0.4, 0.3, T.accent)
 
 
-STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "dart": Dartboard, "golang": Pipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
-          "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
+# ---------- Flutter: widget tree ----------
+class WidgetTree(Fit):
+    head = "Liberation Sans"; tsize = 28; size = 18
+    pad, gap = 0.55, 1.0
+    codebg = C("0A1E33")
+
+    @property
+    def bg(self): return mix(WHITE, T.accent, 0.05)
+
+    def node(self, s, x, y, w, label, fill, fg=WHITE):
+        rrect(s, x, y, w, 0.5, fill, adj=0.3)
+        mid(s, x, y, w, 0.5, label, 14, fg, font=MONO)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        rect(s, 9.6, 1.9, 0.04, 3.4, T.mid); rect(s, 9.6, 3.1, 0.5, 0.04, T.mid); rect(s, 9.6, 4.3, 0.5, 0.04, T.mid); rect(s, 9.6, 5.3, 0.5, 0.04, T.mid)
+        self.node(s, 8.0, 1.4, 2.6, "MaterialApp", T.accent)
+        self.node(s, 10.1, 2.85, 2.4, "Scaffold", T.mid)
+        self.node(s, 10.1, 4.05, 2.4, "Column", T.mid)
+        self.node(s, 10.1, 5.05, 2.4, "Text(...)", T.amber, T.ink)
+        logo(s, "white", 0.8, 0.7, 0.9)
+        self.front(s, sl, 0.8, 1.9, 6.6)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 1.5, T.ink)
+        for i, t in enumerate(("MaterialApp", "Scaffold")):
+            self.node(s, 0.6 + i * 2.6, 0.25, 2.3 if not i else 1.9, t, T.mid)
+        self.node(s, 5.2, 0.25, 3.0, self.kick(sl), T.accent)
+        self.title(s, 0.6, 0.85, 10.5, sl["title"], h=0.55, color=WHITE, size=26)
+        logo(s, "white", 12.0, 0.4, 0.7)
+        rect(s, 0.9, 1.9, 0.04, 4.9, T.line)
+        return (0.6, 1.8, 12.1, 5.0)
+
+    def foot(self, s, n, sl): self.count(s, n, 0.6)
+    def rowbg(self, s, x, y, w, h, i):
+        rect(s, x + 0.3, y + h / 2 - 0.02, 0.5, 0.04, T.line)
+        rrect(s, x + 0.8, y + 0.07, w - 0.8, h - 0.14, WHITE, line=T.line, adj=0.2)
+    def mark(self, s, x, cy, i): rrect(s, x + 0.4, cy - 0.17, 0.34, 0.34, T.accent, adj=0.3)
+    def panel(self, s, x, y, w, h):
+        rrect(s, x, y, w, h, self.codebg, adj=0.04)
+        return 0.25
+
+
+STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "dart": Dartboard, "golang": GoPipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
+          "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": WidgetTree, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
           "rakit": Pcb, "switching": Switchport, "wifi": Radio, "fiber": Fiber, "virtual": Hypervisor, "voip": Sip,
