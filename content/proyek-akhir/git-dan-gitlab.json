@@ -1,0 +1,55 @@
+{
+  "kind": "js",
+  "title": "Perencana pipeline CI GitLab",
+  "brief": "Tim backend memakai GitLab CI dan sering bingung kenapa sebuah job jalan lebih cepat atau lebih lambat dari dugaan. Tulis `rencana(config, konteks)` yang membaca konfigurasi pipeline versi sederhana (bentuk objek JS, bukan YAML) lalu menghitung urutan eksekusi job.\n\n## Masukan\n\n`config`:\n- `stages`: array nama stage berurutan, misalnya `[\"build\", \"test\", \"deploy\"]`.\n- `jobs`: objek nama job ke `{stage, needs?, rules?}`. Urutan kunci objek adalah urutan job di config.\n\n`konteks`: `{cabang}`, nama branch tempat pipeline berjalan.\n\n`rules` (opsional) adalah array `{cabang?, when?}`. Aturan dicek dari atas, yang pertama cocok menentukan nasib job. Aturan cocok bila `cabang` tidak ditulis atau sama persis dengan `konteks.cabang`. `when` bernilai `\"on_success\"` (default, job jalan) atau `\"never\"` (job dilewati). Bila `rules` ada tetapi tidak ada aturan yang cocok, job dilewati. Tanpa `rules`, job selalu jalan.\n\n## Urutan eksekusi\n\nHanya job yang tidak dilewati yang dihitung. Job dikelompokkan ke gelombang: semua job dalam satu gelombang boleh jalan bersamaan, dan gelombang berikutnya baru mulai setelah syaratnya selesai.\n\n- Job tanpa `needs` menunggu semua job aktif di stage yang lebih awal.\n- Job dengan `needs` hanya menunggu job yang tersebut di `needs`, tidak peduli batas stage. `needs: []` berarti langsung jalan di gelombang pertama.\n- `needs` yang menunjuk job yang dilewati diabaikan seolah tidak ditulis di daftar.\n- Dalam satu gelombang, job diurutkan seperti urutan di `config.jobs`.\n\nHasil sukses: `{ok: true, urutan, dilewati}`. `urutan` adalah array gelombang (tiap gelombang array nama job), `dilewati` array nama job yang dilewati sesuai urutan config.\n\n## Validasi\n\nCek berurutan, berhenti di kesalahan pertama. Hasilnya `{ok: false, galat, rinci}` dengan `rinci` berisi nama job bermasalah sesuai urutan config. Tiga cek pertama berlaku untuk semua job, termasuk yang dilewati.\n\n1. `\"stage-tidak-dikenal\"`: `stage` job tidak ada di `stages`.\n2. `\"needs-tidak-ada\"`: `needs` menyebut nama job yang tidak ada.\n3. `\"needs-stage-berikutnya\"`: `needs` menunjuk job di stage yang lebih akhir dari stage job itu.\n4. `\"siklus\"`: setelah job yang dilewati dibuang, ada job yang tak mungkin dijadwalkan karena saling menunggu (termasuk menunggu dirinya sendiri). `rinci` berisi semua job yang tidak bisa dijadwalkan, termasuk yang ikut tertahan oleh siklus.\n\n## Contoh\n\n```js\nrencana({\n  stages: [\"build\", \"test\"],\n  jobs: {\n    compile: { stage: \"build\" },\n    lint: { stage: \"test\", needs: [] },\n    unit: { stage: \"test\" },\n  },\n}, { cabang: \"main\" });\n// { ok: true, urutan: [[\"compile\", \"lint\"], [\"unit\"]], dilewati: [] }\n```",
+  "prompt": "Hitung urutan eksekusi job pipeline dari stages, needs, dan rules, serta deteksi konfigurasi yang salah.",
+  "starter": {
+    "code": "function rencana(config, konteks) {\n  const { stages, jobs } = config;\n  // TODO 1: validasi stage-tidak-dikenal, needs-tidak-ada, needs-stage-berikutnya\n  // TODO 2: buang job yang dilewati oleh rules\n  // TODO 3: tentukan job yang ditunggu tiap job (needs, atau semua job stage lebih awal)\n  // TODO 4: bentuk gelombang berulang-ulang; bila macet, itu siklus\n  return { ok: true, urutan: [], dilewati: [] };\n}\n"
+  },
+  "solution": {
+    "code": "function rencana(config, konteks) {\n  const { stages, jobs } = config;\n  const nama = Object.keys(jobs);\n  const ada = (n) => Object.hasOwn(jobs, n);\n  const idx = (j) => stages.indexOf(jobs[j].stage);\n  const butuh = (j) => jobs[j].needs || [];\n  const salah = (galat, rinci) => ({ ok: false, galat, rinci });\n\n  let r = nama.filter((j) => idx(j) < 0);\n  if (r.length) return salah(\"stage-tidak-dikenal\", r);\n  r = nama.filter((j) => butuh(j).some((n) => !ada(n)));\n  if (r.length) return salah(\"needs-tidak-ada\", r);\n  r = nama.filter((j) => butuh(j).some((n) => idx(n) > idx(j)));\n  if (r.length) return salah(\"needs-stage-berikutnya\", r);\n\n  const jalan = (j) => {\n    const rules = jobs[j].rules;\n    if (!rules) return true;\n    const cocok = rules.find((x) => x.cabang === undefined || x.cabang === konteks.cabang);\n    return !!cocok && (cocok.when ?? \"on_success\") !== \"never\";\n  };\n  const aktif = nama.filter(jalan);\n  const dilewati = nama.filter((j) => !jalan(j));\n\n  const tunggu = {};\n  for (const j of aktif) {\n    tunggu[j] = jobs[j].needs\n      ? jobs[j].needs.filter((n) => aktif.includes(n))\n      : aktif.filter((k) => idx(k) < idx(j));\n  }\n  const sisa = new Set(aktif);\n  const urutan = [];\n  while (sisa.size) {\n    const gelombang = [...sisa].filter((j) => tunggu[j].every((d) => !sisa.has(d)));\n    if (!gelombang.length) return salah(\"siklus\", [...sisa]);\n    urutan.push(gelombang);\n    gelombang.forEach((j) => sisa.delete(j));\n  }\n  return { ok: true, urutan, dilewati };\n}\n"
+  },
+  "setup": "const _C1 = {\n  stages: [\"build\", \"test\", \"deploy\"],\n  jobs: {\n    compile: { stage: \"build\" },\n    assets: { stage: \"build\" },\n    unit: { stage: \"test\" },\n    e2e: { stage: \"test\" },\n    rilis: { stage: \"deploy\" },\n  },\n};\nfunction _p(jobs, stages, cabang) {\n  return rencana({ stages: stages || [\"build\", \"test\", \"deploy\"], jobs }, { cabang: cabang || \"main\" });\n}\nfunction _s(x) { return JSON.stringify(x); }\n",
+  "tests": [
+    {
+      "name": "Contoh di brief: needs kosong langsung jalan",
+      "check": "_s(rencana({stages: [\"build\", \"test\"], jobs: {compile: {stage: \"build\"}, lint: {stage: \"test\", needs: []}, unit: {stage: \"test\"}}}, {cabang: \"main\"})) === '{\"ok\":true,\"urutan\":[[\"compile\",\"lint\"],[\"unit\"]],\"dilewati\":[]}'"
+    },
+    {
+      "name": "Job tanpa needs menunggu seluruh stage sebelumnya",
+      "check": "_s(rencana(_C1, {cabang: \"main\"})) === '{\"ok\":true,\"urutan\":[[\"compile\",\"assets\"],[\"unit\",\"e2e\"],[\"rilis\"]],\"dilewati\":[]}'"
+    },
+    {
+      "name": "Needs melewati batas stage dan hanya menunggu job yang disebut",
+      "check": "_s(_p({compile: {stage: \"build\"}, assets: {stage: \"build\"}, unit: {stage: \"test\", needs: [\"compile\"]}, rilis: {stage: \"deploy\", needs: [\"unit\"]}}).urutan) === '[[\"compile\",\"assets\"],[\"unit\"],[\"rilis\"]]' && _s(_p({a: {stage: \"build\"}, b: {stage: \"build\", needs: [\"a\"]}, c: {stage: \"test\", needs: [\"b\"]}, d: {stage: \"test\", needs: [\"a\"]}}).urutan) === '[[\"a\"],[\"b\",\"d\"],[\"c\"]]'"
+    },
+    {
+      "name": "Job tanpa needs tetap menunggu job ber-needs di stage sebelumnya",
+      "check": "_s(_p({a: {stage: \"build\"}, b: {stage: \"build\", needs: [\"a\"]}, c: {stage: \"test\"}}).urutan) === '[[\"a\"],[\"b\"],[\"c\"]]'"
+    },
+    {
+      "name": "Rules memilih job berdasarkan cabang, aturan pertama yang cocok menang",
+      "check": "(() => { const j = {compile: {stage: \"build\"}, rilis: {stage: \"deploy\", rules: [{cabang: \"main\"}]}, hotfix: {stage: \"deploy\", rules: [{cabang: \"main\", when: \"never\"}, {}]}, pratinjau: {stage: \"deploy\", rules: [{cabang: \"dev\", when: \"never\"}, {when: \"on_success\"}]}}; return _s(_p(j, null, \"main\")) === '{\"ok\":true,\"urutan\":[[\"compile\"],[\"rilis\",\"pratinjau\"]],\"dilewati\":[\"hotfix\"]}' && _s(_p(j, null, \"fitur\")) === '{\"ok\":true,\"urutan\":[[\"compile\"],[\"hotfix\",\"pratinjau\"]],\"dilewati\":[\"rilis\"]}'; })()"
+    },
+    {
+      "name": "Stage yang semua jobnya dilewati tidak menahan stage berikutnya",
+      "check": "_s(_p({a: {stage: \"build\"}, b: {stage: \"test\", rules: [{cabang: \"main\"}]}, c: {stage: \"deploy\"}}, null, \"fitur\")) === '{\"ok\":true,\"urutan\":[[\"a\"],[\"c\"]],\"dilewati\":[\"b\"]}'"
+    },
+    {
+      "name": "Needs ke job yang dilewati diabaikan",
+      "check": "_s(_p({a: {stage: \"build\", rules: [{cabang: \"main\"}]}, b: {stage: \"test\", needs: [\"a\"]}, c: {stage: \"test\", needs: [\"b\"]}}, null, \"fitur\")) === '{\"ok\":true,\"urutan\":[[\"b\"],[\"c\"]],\"dilewati\":[\"a\"]}' && _s(_p({a: {stage: \"build\", rules: [{cabang: \"main\"}]}, b: {stage: \"test\", needs: [\"a\"]}}, null, \"main\").urutan) === '[[\"a\"],[\"b\"]]'"
+    },
+    {
+      "name": "Stage tak dikenal dan needs yang tak ada dilaporkan",
+      "check": "_s(_p({a: {stage: \"build\"}, b: {stage: \"qa\"}, c: {stage: \"qa\"}})) === '{\"ok\":false,\"galat\":\"stage-tidak-dikenal\",\"rinci\":[\"b\",\"c\"]}' && _s(_p({a: {stage: \"build\"}, b: {stage: \"test\", needs: [\"a\", \"x\"]}, c: {stage: \"test\", needs: [\"y\"]}, d: {stage: \"qa\"}}, [\"build\", \"test\", \"qa\"])) === '{\"ok\":false,\"galat\":\"needs-tidak-ada\",\"rinci\":[\"b\",\"c\"]}'"
+    },
+    {
+      "name": "Needs ke stage yang lebih akhir ditolak, juga pada job yang dilewati",
+      "check": "_s(_p({a: {stage: \"build\", needs: [\"z\"]}, z: {stage: \"deploy\"}})) === '{\"ok\":false,\"galat\":\"needs-stage-berikutnya\",\"rinci\":[\"a\"]}' && _p({a: {stage: \"build\", needs: [\"z\"], rules: [{when: \"never\"}]}, z: {stage: \"deploy\"}}).galat === \"needs-stage-berikutnya\" && _p({a: {stage: \"test\", needs: [\"z\"]}, z: {stage: \"test\"}}).ok === true"
+    },
+    {
+      "name": "Siklus terdeteksi bersama job yang ikut tertahan",
+      "check": "_s(_p({x: {stage: \"build\"}, a: {stage: \"test\", needs: [\"b\"]}, b: {stage: \"test\", needs: [\"a\"]}, c: {stage: \"deploy\"}, d: {stage: \"test\", needs: [\"x\"]}})) === '{\"ok\":false,\"galat\":\"siklus\",\"rinci\":[\"a\",\"b\",\"c\"]}' && _p({a: {stage: \"test\", needs: [\"a\"]}}).galat === \"siklus\" && _p({a: {stage: \"test\", needs: [\"b\"], rules: [{when: \"never\"}]}, b: {stage: \"test\", needs: [\"a\"]}}).ok === true"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "kind": "python",
+  "title": "Database warung alat tulis",
+  "brief": "## Konteks\n\nWarung alat tulis daring \"Pena Kita\" masih mencatat semuanya di buku. Pemiliknya minta kamu menyiapkan database kecil: tabel, aturan supaya data tidak ngawur, beberapa laporan, dan satu fungsi untuk mencatat pesanan dengan aman.\n\nKamu mengisi tiga hal di Python: satu string skema, empat string query, dan satu fungsi `pesan`. Tes membuat database SQLite di memori (modul `sqlite3` bawaan), menjalankan skemamu, mengisi data contoh, lalu menjalankan query dan fungsimu. Foreign key sudah dinyalakan (`PRAGMA foreign_keys = ON`) di koneksi uji.\n\n## 1. `SKEMA`\n\nString berisi tiga perintah `CREATE TABLE` (dijalankan dengan `executescript`). Nama tabel dan kolom harus persis ini:\n\n| Tabel | Kolom dan aturan |\n|---|---|\n| `pelanggan` | `id` INTEGER PRIMARY KEY, `nama` TEXT wajib diisi, `email` TEXT wajib diisi dan tidak boleh kembar |\n| `produk` | `id` INTEGER PRIMARY KEY, `nama` TEXT wajib, `kategori` TEXT wajib, `harga` INTEGER wajib dan harus lebih dari 0, `stok` INTEGER wajib, bawaan 0, tidak boleh kurang dari 0 |\n| `pesanan` | `id` INTEGER PRIMARY KEY, `pelanggan_id` INTEGER wajib dan merujuk `pelanggan(id)`, `produk_id` INTEGER wajib dan merujuk `produk(id)`, `jumlah` INTEGER wajib dan harus lebih dari 0, `status` TEXT wajib, bawaan `'baru'` |\n\nPelanggaran aturan harus ditolak database (`sqlite3.IntegrityError`), bukan dicek di Python.\n\n## 2. Empat query\n\nTiap query adalah satu string `SELECT`. Urutan baris dan nama kolom hasil harus persis seperti di bawah.\n\n- `SQL_LAPORAN`: ringkasan per kategori produk, hanya kategori yang punya minimal 2 produk. Kolom: `kategori`, `jumlah_produk`, `total_stok`. Urut menurut `kategori` (A ke Z).\n- `SQL_TANPA_PESANAN`: nama pelanggan yang belum pernah punya pesanan (status apa pun). Satu kolom `nama`, urut menurut nama.\n- `SQL_BELANJA`: total belanja tiap pelanggan, yaitu jumlah dikali harga produk, dijumlahkan. Pesanan berstatus `'batal'` tidak dihitung, dan pelanggan tanpa pesanan yang dihitung tidak muncul. Kolom: `nama`, `total`. Urut dari total terbesar.\n- `SQL_DI_ATAS_RATA`: produk yang harganya di atas rata-rata harga seluruh produk. Kolom: `nama`, `harga`. Urut dari harga termahal.\n\nContoh pada data uji: `SQL_LAPORAN` menghasilkan `[(\"alat tulis\", 3, 170), (\"dapur\", 2, 18)]`, dan `SQL_TANPA_PESANAN` menghasilkan `[(\"Citra\",)]`.\n\n## 3. `pesan(db, pelanggan_id, produk_id, jumlah)`\n\nMencatat satu pesanan pada koneksi `db` dalam satu transaksi:\n\n1. Kurangi `stok` produk sebanyak `jumlah`.\n2. Tambah satu baris di `pesanan` (status bawaan).\n3. Simpan permanen (`COMMIT`) lalu kembalikan `True`.\n\nKalau ada yang gagal, misalnya stok kurang, pelanggan atau produk tidak ada, atau `jumlah` 0, batalkan semuanya (`ROLLBACK`) lalu kembalikan `False`. Stok tidak boleh berubah kalau pesanan gagal. Setelah fungsi selesai, tidak boleh ada transaksi yang masih menggantung (`db.in_transaction` harus `False`). Memesan sama persis dengan sisa stok itu boleh dan membuat stok jadi 0.\n\nGunakan parameter `?` untuk nilai, jangan menyambung string.",
+  "prompt": "Rakit skema, query, dan transaksi menjadi database kecil untuk warung alat tulis.",
+  "starter": {
+    "code": "# Tulis skema dan query sebagai string SQL. sqlite3 sudah diimpor.\n\nSKEMA = \"\"\"\n-- TODO: CREATE TABLE pelanggan, produk, pesanan (lihat aturan di brief)\n\"\"\"\n\nSQL_LAPORAN = \"\"\"\n-- TODO: GROUP BY kategori + HAVING COUNT(*) >= 2\n\"\"\"\n\nSQL_TANPA_PESANAN = \"\"\"\n-- TODO: LEFT JOIN pesanan lalu cari yang tidak punya pasangan\n\"\"\"\n\nSQL_BELANJA = \"\"\"\n-- TODO: JOIN tiga tabel, abaikan status 'batal', SUM(jumlah * harga)\n\"\"\"\n\nSQL_DI_ATAS_RATA = \"\"\"\n-- TODO: subquery AVG(harga) di WHERE\n\"\"\"\n\n\ndef pesan(db, pelanggan_id, produk_id, jumlah):\n    # TODO: kurangi stok, tambah pesanan, commit; kalau gagal rollback dan kembalikan False\n    return False\n"
+  },
+  "solution": {
+    "code": "SKEMA = \"\"\"\nCREATE TABLE pelanggan (\n    id INTEGER PRIMARY KEY,\n    nama TEXT NOT NULL,\n    email TEXT NOT NULL UNIQUE\n);\nCREATE TABLE produk (\n    id INTEGER PRIMARY KEY,\n    nama TEXT NOT NULL,\n    kategori TEXT NOT NULL,\n    harga INTEGER NOT NULL CHECK (harga > 0),\n    stok INTEGER NOT NULL DEFAULT 0 CHECK (stok >= 0)\n);\nCREATE TABLE pesanan (\n    id INTEGER PRIMARY KEY,\n    pelanggan_id INTEGER NOT NULL REFERENCES pelanggan(id),\n    produk_id INTEGER NOT NULL REFERENCES produk(id),\n    jumlah INTEGER NOT NULL CHECK (jumlah > 0),\n    status TEXT NOT NULL DEFAULT 'baru'\n);\n\"\"\"\n\nSQL_LAPORAN = \"\"\"\nSELECT kategori, COUNT(*) AS jumlah_produk, SUM(stok) AS total_stok\nFROM produk\nGROUP BY kategori\nHAVING COUNT(*) >= 2\nORDER BY kategori\n\"\"\"\n\nSQL_TANPA_PESANAN = \"\"\"\nSELECT p.nama\nFROM pelanggan AS p\nLEFT JOIN pesanan AS o ON o.pelanggan_id = p.id\nWHERE o.id IS NULL\nORDER BY p.nama\n\"\"\"\n\nSQL_BELANJA = \"\"\"\nSELECT p.nama, SUM(o.jumlah * r.harga) AS total\nFROM pelanggan AS p\nJOIN pesanan AS o ON o.pelanggan_id = p.id\nJOIN produk AS r ON r.id = o.produk_id\nWHERE o.status <> 'batal'\nGROUP BY p.id\nORDER BY total DESC\n\"\"\"\n\nSQL_DI_ATAS_RATA = \"\"\"\nSELECT nama, harga\nFROM produk\nWHERE harga > (SELECT AVG(harga) FROM produk)\nORDER BY harga DESC\n\"\"\"\n\n\ndef pesan(db, pelanggan_id, produk_id, jumlah):\n    try:\n        with db:\n            db.execute(\"UPDATE produk SET stok = stok - ? WHERE id = ?\", (jumlah, produk_id))\n            db.execute(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (?, ?, ?)\", (pelanggan_id, produk_id, jumlah))\n        return True\n    except sqlite3.IntegrityError:\n        return False\n"
+  },
+  "setup": "import sqlite3\n\ndef _db():\n    db = sqlite3.connect(\":memory:\")\n    db.execute(\"PRAGMA foreign_keys = ON\")\n    db.executescript(SKEMA)\n    db.executemany(\"INSERT INTO pelanggan (id, nama, email) VALUES (?, ?, ?)\", [(1, \"Ani\", \"ani@x.id\"), (2, \"Budi\", \"budi@x.id\"), (3, \"Citra\", \"citra@x.id\")])\n    db.executemany(\"INSERT INTO produk (id, nama, kategori, harga, stok) VALUES (?, ?, ?, ?, ?)\", [\n        (1, \"Pensil\", \"alat tulis\", 3000, 100), (2, \"Buku tulis\", \"alat tulis\", 8000, 50), (3, \"Penghapus\", \"alat tulis\", 2000, 20),\n        (4, \"Ransel\", \"tas\", 150000, 5), (5, \"Bekal\", \"dapur\", 25000, 10), (6, \"Botol\", \"dapur\", 30000, 8), (7, \"Payung\", \"lain\", 40000, 3)])\n    db.executemany(\"INSERT INTO pesanan (id, pelanggan_id, produk_id, jumlah, status) VALUES (?, ?, ?, ?, ?)\", [\n        (1, 1, 1, 2, \"selesai\"), (2, 1, 2, 1, \"baru\"), (3, 2, 4, 1, \"baru\"), (4, 2, 1, 10, \"batal\")])\n    db.commit()\n    return db\n\ndef _gagal(sql, *args):\n    db = _db()\n    try:\n        db.execute(sql, args)\n        return False\n    except sqlite3.IntegrityError:\n        return True\n\ndef _q(sql, *dulu):\n    db = _db()\n    for p in dulu:\n        db.execute(p)\n    return db.execute(sql).fetchall()\n\ndef _satu(db, sql):\n    return db.execute(sql).fetchone()[0]\n",
+  "tests": [
+    {
+      "name": "Harga dan jumlah tidak valid ditolak",
+      "check": "_gagal(\"INSERT INTO produk (nama, kategori, harga) VALUES (?, ?, ?)\", \"X\", \"y\", 0) and _gagal(\"INSERT INTO produk (nama, kategori, harga, stok) VALUES (?, ?, ?, ?)\", \"X\", \"y\", 100, -1) and _gagal(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (1, 1, 0)\") and _gagal(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (1, 1, -3)\")"
+    },
+    {
+      "name": "Email pelanggan kembar ditolak",
+      "check": "_gagal(\"INSERT INTO pelanggan (nama, email) VALUES (?, ?)\", \"Ani Lain\", \"ani@x.id\") and not _gagal(\"INSERT INTO pelanggan (nama, email) VALUES (?, ?)\", \"Dewi\", \"dewi@x.id\") and _gagal(\"INSERT INTO pelanggan (nama, email) VALUES (?, ?)\", None, \"e@x.id\")"
+    },
+    {
+      "name": "Pesanan untuk pelanggan atau produk yang tidak ada ditolak",
+      "check": "_gagal(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (99, 1, 1)\") and _gagal(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (1, 99, 1)\") and not _gagal(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (1, 1, 1)\")"
+    },
+    {
+      "name": "Stok dan status punya nilai bawaan",
+      "check": "(lambda db: (db.execute(\"INSERT INTO produk (nama, kategori, harga) VALUES ('Baru', 'x', 500)\"), db.execute(\"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah) VALUES (3, 1, 1)\"), (_satu(db, \"SELECT stok FROM produk WHERE nama = 'Baru'\"), _satu(db, \"SELECT status FROM pesanan ORDER BY rowid DESC LIMIT 1\")))[2])(_db()) == (0, \"baru\")"
+    },
+    {
+      "name": "Laporan kategori hanya memuat kategori dengan 2 produk atau lebih",
+      "check": "_q(SQL_LAPORAN) == [(\"alat tulis\", 3, 170), (\"dapur\", 2, 18)] and _q(SQL_LAPORAN, \"INSERT INTO produk (nama, kategori, harga, stok) VALUES ('Tas kecil', 'tas', 50000, 2)\") == [(\"alat tulis\", 3, 170), (\"dapur\", 2, 18), (\"tas\", 2, 7)]"
+    },
+    {
+      "name": "Pelanggan tanpa pesanan terdaftar urut nama",
+      "check": "_q(SQL_TANPA_PESANAN) == [(\"Citra\",)] and _q(SQL_TANPA_PESANAN, \"INSERT INTO pelanggan (id, nama, email) VALUES (4, 'Dewi', 'd@x.id')\") == [(\"Citra\",), (\"Dewi\",)] and _q(SQL_TANPA_PESANAN, \"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah, status) VALUES (3, 1, 1, 'batal')\") == []"
+    },
+    {
+      "name": "Total belanja mengabaikan pesanan batal",
+      "check": "_q(SQL_BELANJA) == [(\"Budi\", 150000), (\"Ani\", 14000)] and _q(SQL_BELANJA, \"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah, status) VALUES (3, 5, 2, 'selesai')\", \"INSERT INTO pelanggan (id, nama, email) VALUES (4, 'Dewi', 'd@x.id')\", \"INSERT INTO pesanan (pelanggan_id, produk_id, jumlah, status) VALUES (4, 4, 3, 'batal')\") == [(\"Budi\", 150000), (\"Citra\", 50000), (\"Ani\", 14000)]"
+    },
+    {
+      "name": "Produk di atas rata-rata harga",
+      "check": "_q(SQL_DI_ATAS_RATA) == [(\"Ransel\", 150000), (\"Payung\", 40000)] and _q(SQL_DI_ATAS_RATA, \"INSERT INTO produk (nama, kategori, harga, stok) VALUES ('Laptop', 'elektronik', 5000000, 1)\") == [(\"Laptop\", 5000000)]"
+    },
+    {
+      "name": "Pesanan berhasil mengurangi stok dan tersimpan",
+      "check": "(lambda db: (pesan(db, 1, 1, 5), _satu(db, \"SELECT stok FROM produk WHERE id = 1\"), db.execute(\"SELECT pelanggan_id, produk_id, jumlah, status FROM pesanan ORDER BY rowid DESC\").fetchone(), db.in_transaction, pesan(db, 2, 3, 20), _satu(db, \"SELECT stok FROM produk WHERE id = 3\"), db.in_transaction))(_db()) == (True, 95, (1, 1, 5, \"baru\"), False, True, 0, False)"
+    },
+    {
+      "name": "Pesanan gagal tidak mengubah stok maupun pesanan",
+      "check": "(lambda db: (pesan(db, 1, 3, 21), pesan(db, 99, 1, 1), pesan(db, 1, 99, 1), pesan(db, 1, 1, 0), _satu(db, \"SELECT stok FROM produk WHERE id = 1\"), _satu(db, \"SELECT stok FROM produk WHERE id = 3\"), _satu(db, \"SELECT COUNT(*) FROM pesanan\"), db.in_transaction))(_db()) == (False, False, False, False, 100, 20, 4, False)"
+    }
+  ]
+}

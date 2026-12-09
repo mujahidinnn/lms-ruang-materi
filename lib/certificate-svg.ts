@@ -47,7 +47,7 @@ export async function certificateSvg(c: CertificateArt): Promise<string> {
   const title = wrap(c.topicTitle, 30, TEXT_W, 0.56).slice(0, 2);
   const titleY = 400;
   const descY = titleY + (title.length - 1) * 38 + 44;
-  const desc = wrap("dengan menyelesaikan semua bab, lulus ujian akhir, dan menyelesaikan proyek akhir bila kelasnya punya.", 15, 640, 0.52);
+  const desc = wrap("dengan menyelesaikan semua bab, lulus ujian akhir, dan menyelesaikan proyek akhir.", 15, 640, 0.52);
   const url = c.verify.replace(/^https?:\/\//, "");
   const ring = "RUANG MATERI · SERTIFIKAT KELAS · SKILL DIGITAL · ";
 

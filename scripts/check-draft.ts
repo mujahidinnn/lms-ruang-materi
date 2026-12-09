@@ -44,6 +44,7 @@ for (const [i, c] of d.chapters.entries()) {
     if (e.kind !== "web" && !(await failingChecks({ ...e, solution: e.starter })).length) problems.push(`${n}: kode awal "${e.title}" sudah lolos semua pemeriksaan`);
   }
 }
+if (!d.project) problems.push("kelas wajib punya proyek akhir (syarat sertifikat)");
 if (d.project) {
   const failing = await failingChecks(d.project);
   console.log(`proyek: ${d.project.title} (${d.project.kind}), ${d.project.tests.length} pemeriksaan, ${failing.length ? "GAGAL" : "lolos"}`);

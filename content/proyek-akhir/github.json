@@ -1,0 +1,55 @@
+{
+  "kind": "js",
+  "title": "Pemeriksa aturan merge Pull Request",
+  "brief": "Tim kecil memakai GitHub dan bosan menekan tombol Merge pada PR yang belum layak. Tulis `bolehMerge(pr, aturan)` yang memutuskan apakah sebuah Pull Request boleh di-merge, lengkap dengan semua alasan bila belum boleh.\n\n## Masukan\n\n`pr`:\n- `penulis`: nama pembuat PR.\n- `draft`: `true` bila PR masih draft.\n- `konflik`: `true` bila ada merge conflict.\n- `review`: array `{oleh, status}` urut dari yang terlama, `status` salah satu `\"approve\"`, `\"changes\"` (Request changes), atau `\"komentar\"`.\n- `checks`: array `{nama, status}` urut dari yang terlama, `status` salah satu `\"success\"`, `\"failure\"`, `\"pending\"`.\n- `label`: array teks.\n- `strategi`: cara merge yang dipilih, misalnya `\"squash\"`.\n\n`aturan` (branch protection), semua kolom selalu ada:\n- `minApprove`: jumlah approve minimum.\n- `checkWajib`: array nama status check yang wajib sukses.\n- `labelTerlarang`: label yang membuat PR tidak boleh di-merge.\n- `labelWajib`: label yang harus ada.\n- `strategi`: array strategi yang diizinkan.\n\n## Aturan\n\nKumpulkan alasan dengan urutan tetap di bawah ini. Tiap alasan paling banyak muncul sekali per sebutan.\n\n1. `\"draft\"` bila PR masih draft.\n2. `\"konflik\"` bila ada konflik.\n3. Review: abaikan semua review milik `penulis`. Untuk tiap reviewer, hanya review `approve` atau `changes` terakhir miliknya yang berlaku (review `komentar` tidak mengubah apa pun).\n   - `\"minta-perubahan\"` bila ada reviewer yang status berlakunya `changes`.\n   - `\"kurang-approve\"` bila jumlah reviewer yang status berlakunya `approve` kurang dari `minApprove`.\n4. Check: untuk tiap nama di `checkWajib` (sesuai urutannya), ambil entri terakhir dengan nama itu di `checks`.\n   - `\"check-gagal:<nama>\"` bila statusnya `failure`.\n   - `\"check-menunggu:<nama>\"` bila `pending` atau tidak ada sama sekali.\n   - Check yang tidak ada di `checkWajib` diabaikan.\n5. Label, dibandingkan tanpa membedakan huruf besar dan kecil:\n   - `\"label-terlarang:<label>\"` untuk tiap label di `labelTerlarang` (urutan aturan) yang dimiliki PR.\n   - `\"label-kurang:<label>\"` untuk tiap label di `labelWajib` (urutan aturan) yang tidak dimiliki PR.\n   - Teks `<label>` ditulis persis seperti di `aturan`.\n6. `\"strategi-tidak-diizinkan\"` bila `pr.strategi` tidak ada di `aturan.strategi`.\n\nHasil: `{boleh, alasan}`. `boleh` bernilai `true` hanya bila `alasan` kosong.\n\n## Contoh\n\nPR draft milik `dina`, di-approve `ani` dan `budi`, check `test` sukses tetapi `lint` gagal, minimal 2 approve, `checkWajib: [\"test\", \"lint\"]`:\n\n```js\n{ boleh: false, alasan: [\"draft\", \"check-gagal:lint\"] }\n```",
+  "prompt": "Putuskan apakah sebuah PR boleh di-merge berdasarkan review, status check, label, dan branch protection.",
+  "starter": {
+    "code": "function bolehMerge(pr, aturan) {\n  const alasan = [];\n  // TODO: draft, konflik\n  // TODO: review (abaikan penulis, hanya review terakhir per reviewer)\n  // TODO: checkWajib (entri terakhir per nama)\n  // TODO: label terlarang / wajib (tanpa membedakan huruf besar-kecil)\n  // TODO: strategi\n  return { boleh: true, alasan };\n}\n"
+  },
+  "solution": {
+    "code": "function bolehMerge(pr, aturan) {\n  const alasan = [];\n  if (pr.draft) alasan.push(\"draft\");\n  if (pr.konflik) alasan.push(\"konflik\");\n\n  const berlaku = new Map();\n  for (const r of pr.review) {\n    if (r.oleh !== pr.penulis && r.status !== \"komentar\") berlaku.set(r.oleh, r.status);\n  }\n  const status = [...berlaku.values()];\n  if (status.includes(\"changes\")) alasan.push(\"minta-perubahan\");\n  if (status.filter((s) => s === \"approve\").length < aturan.minApprove) alasan.push(\"kurang-approve\");\n\n  const cek = new Map();\n  for (const c of pr.checks) cek.set(c.nama, c.status);\n  for (const nama of aturan.checkWajib) {\n    const s = cek.get(nama);\n    if (s === \"failure\") alasan.push(\"check-gagal:\" + nama);\n    else if (s !== \"success\") alasan.push(\"check-menunggu:\" + nama);\n  }\n\n  const label = pr.label.map((l) => l.toLowerCase());\n  for (const l of aturan.labelTerlarang) {\n    if (label.includes(l.toLowerCase())) alasan.push(\"label-terlarang:\" + l);\n  }\n  for (const l of aturan.labelWajib) {\n    if (!label.includes(l.toLowerCase())) alasan.push(\"label-kurang:\" + l);\n  }\n\n  if (!aturan.strategi.includes(pr.strategi)) alasan.push(\"strategi-tidak-diizinkan\");\n  return { boleh: alasan.length === 0, alasan };\n}\n"
+  },
+  "setup": "function _pr(o = {}) {\n  return {\n    penulis: \"dina\", draft: false, konflik: false,\n    review: [{ oleh: \"ani\", status: \"approve\" }, { oleh: \"budi\", status: \"approve\" }],\n    checks: [{ nama: \"test\", status: \"success\" }, { nama: \"lint\", status: \"success\" }],\n    label: [\"feature\"], strategi: \"squash\", ...o,\n  };\n}\nfunction _atur(o = {}) {\n  return {\n    minApprove: 2, checkWajib: [\"test\", \"lint\"],\n    labelTerlarang: [\"wip\", \"do-not-merge\"], labelWajib: [],\n    strategi: [\"squash\", \"merge\"], ...o,\n  };\n}\nfunction _a(pr, aturan) { return JSON.stringify(bolehMerge(pr, aturan || _atur()).alasan); }\n",
+  "tests": [
+    {
+      "name": "PR yang memenuhi semua aturan boleh di-merge",
+      "check": "JSON.stringify(bolehMerge(_pr(), _atur())) === '{\"boleh\":true,\"alasan\":[]}'"
+    },
+    {
+      "name": "Contoh di brief: draft dan check lint gagal",
+      "check": "JSON.stringify(bolehMerge(_pr({draft: true, checks: [{nama: \"test\", status: \"success\"}, {nama: \"lint\", status: \"failure\"}]}), _atur())) === '{\"boleh\":false,\"alasan\":[\"draft\",\"check-gagal:lint\"]}'"
+    },
+    {
+      "name": "Alasan keluar dalam urutan tetap",
+      "check": "_a(_pr({konflik: true, draft: true, strategi: \"rebase\", label: [\"WIP\"], review: [{oleh: \"ani\", status: \"changes\"}], checks: [{nama: \"test\", status: \"pending\"}]})) === '[\"draft\",\"konflik\",\"minta-perubahan\",\"kurang-approve\",\"check-menunggu:test\",\"check-menunggu:lint\",\"label-terlarang:wip\",\"strategi-tidak-diizinkan\"]'"
+    },
+    {
+      "name": "Approve dari penulis sendiri tidak dihitung",
+      "check": "_a(_pr({review: [{oleh: \"dina\", status: \"approve\"}, {oleh: \"ani\", status: \"approve\"}]})) === '[\"kurang-approve\"]' && _a(_pr({review: [{oleh: \"dina\", status: \"changes\"}, {oleh: \"ani\", status: \"approve\"}, {oleh: \"budi\", status: \"approve\"}]})) === \"[]\""
+    },
+    {
+      "name": "Hanya review terakhir tiap reviewer yang berlaku",
+      "check": "_a(_pr({review: [{oleh: \"ani\", status: \"approve\"}, {oleh: \"budi\", status: \"approve\"}, {oleh: \"ani\", status: \"changes\"}]})) === '[\"minta-perubahan\",\"kurang-approve\"]' && _a(_pr({review: [{oleh: \"ani\", status: \"changes\"}, {oleh: \"budi\", status: \"approve\"}, {oleh: \"ani\", status: \"approve\"}]})) === \"[]\""
+    },
+    {
+      "name": "Review komentar tidak mencabut approve atau changes",
+      "check": "_a(_pr({review: [{oleh: \"ani\", status: \"approve\"}, {oleh: \"budi\", status: \"approve\"}, {oleh: \"ani\", status: \"komentar\"}]})) === \"[]\" && _a(_pr({review: [{oleh: \"ani\", status: \"changes\"}, {oleh: \"budi\", status: \"approve\"}, {oleh: \"ani\", status: \"komentar\"}]}), _atur({minApprove: 1})) === '[\"minta-perubahan\"]'"
+    },
+    {
+      "name": "Check wajib: gagal, menunggu, hilang, dan entri terakhir menang",
+      "check": "_a(_pr({checks: [{nama: \"test\", status: \"failure\"}]})) === '[\"check-gagal:test\",\"check-menunggu:lint\"]' && _a(_pr({checks: [{nama: \"test\", status: \"failure\"}, {nama: \"lint\", status: \"pending\"}, {nama: \"test\", status: \"success\"}, {nama: \"lint\", status: \"success\"}]})) === \"[]\" && _a(_pr({checks: [{nama: \"test\", status: \"success\"}, {nama: \"lint\", status: \"success\"}, {nama: \"test\", status: \"failure\"}]})) === '[\"check-gagal:test\"]'"
+    },
+    {
+      "name": "Check di luar daftar wajib diabaikan",
+      "check": "_a(_pr({checks: [{nama: \"test\", status: \"success\"}, {nama: \"lint\", status: \"success\"}, {nama: \"coverage\", status: \"failure\"}]})) === \"[]\" && _a(_pr({checks: []}), _atur({checkWajib: []})) === \"[]\""
+    },
+    {
+      "name": "Label dibandingkan tanpa membedakan huruf besar-kecil",
+      "check": "_a(_pr({label: [\"Do-Not-Merge\", \"bug\"]})) === '[\"label-terlarang:do-not-merge\"]' && _a(_pr({label: [\"feature\"]}), _atur({labelWajib: [\"Reviewed\", \"feature\"]})) === '[\"label-kurang:Reviewed\"]' && _a(_pr({label: [\"REVIEWED\"]}), _atur({labelWajib: [\"reviewed\"]})) === \"[]\""
+    },
+    {
+      "name": "Strategi harus termasuk yang diizinkan",
+      "check": "_a(_pr({strategi: \"rebase\"})) === '[\"strategi-tidak-diizinkan\"]' && _a(_pr({strategi: \"merge\"})) === \"[]\""
+    }
+  ]
+}
