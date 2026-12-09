@@ -72,8 +72,8 @@ export async function certificateSvg(c: CertificateArt): Promise<string> {
 <circle cx="962" cy="400" r="94" fill="${PAPER}" stroke="${INK}" stroke-width="3"/>
 <circle cx="962" cy="400" r="86" fill="none" stroke="${INK}" stroke-dasharray="2 4"/>
 <circle cx="962" cy="400" r="58" fill="none" stroke="${INK}" stroke-width="1.5"/>
-<text class="b" font-size="11.5" font-weight="800" letter-spacing="2.2" fill="${INK}"><textPath href="#ring">${ring}</textPath></text>
-${mark(932, 370, 60)}
+<text class="b" font-size="12.5" font-weight="800" fill="${INK}"><textPath href="#ring" textLength="444" lengthAdjust="spacing">${ring}</textPath></text>
+${mark(927, 365, 70)}
 
 ${mark(LEFT, 70, 40)}
 <text class="b" x="${LEFT + 52}" y="98" font-size="22" font-weight="800" fill="${INK}">Ruang Materi</text>
