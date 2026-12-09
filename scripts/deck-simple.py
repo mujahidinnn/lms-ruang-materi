@@ -4848,6 +4848,799 @@ class Model(St):
     def mark(self, s, x, cy, i): shape(s, M.DIAMOND, x + 0.05, cy - 0.13, 0.26, 0.26, T.accent)
 
 
+# ---------- Marketing, AI, office, data science: shared base ----------
+def tri(s, x, y, w, h, color, rot=0): return shape(s, M.ISOSCELES_TRIANGLE, x, y, w, h, color, rot=rot)
+
+
+def mid(s, x, y, w, h, t, size, color, bold=True, **k):  # centred label
+    return text(s, x, y, w, h, t, size, bold, color, gap=0, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, **k)
+
+
+class Fit(St):
+    """Side-by-side bullets/code; code font shrinks to fit its panel."""
+    ratio = 0.42
+    codebg, codefg = None, None
+    pad, gap = 0.2, 0.65
+    longest = 0           # longest code line of the current slide, set by content()
+
+    def split(self, box):
+        x, y, w, h = box
+        a = max(w * 0.33, min(w * self.ratio, w - self.longest * 0.61 * 13 / 72 - 0.7))
+        return (x, y, a, h), (x + a + 0.2, y, w - a - 0.2, h)
+
+    def panel(self, s, x, y, w, h):
+        rrect(s, x, y, w, h, self.codebg or T.ink, adj=0.04)
+        return 0.25
+
+    def code(self, s, code, box):
+        x, y, w, h = box
+        top = self.panel(s, x, y, w, h)
+        lines = code.splitlines()
+        sz = max(10, min(16, int((w - 0.5) * 72 / (0.61 * max(map(len, lines)))), int((h - top - 0.15) * 72 / (1.3 * len(lines)))))
+        text(s, x + 0.25, y + top, w - 0.35, h - top - 0.1, lines, sz, color=self.codefg or C("E2E8F0"), gap=1, font=MONO)
+
+    def front(self, s, sl, x, y, w, color=None, sub=None, size=50, h=2.5):
+        t = sl["title"]
+        text(s, x, y, w, h, t, size if len(t) <= 24 else size - 8, True, color or WHITE, gap=0, font=self.head, anchor=MSO_ANCHOR.BOTTOM)
+        text(s, x, y + h + 0.25, w, 1.3, spec.get("subtitle", ""), 17, color=sub or SLATE, gap=0)
+
+    def kick(self, sl): return sl.get("kicker", spec.get("kicker", "KELAS")).capitalize()
+
+    def count(self, s, n, x=0.6, color=None):
+        text(s, x, 7.05, 9, 0.25, f"{spec['deck']}   {n} / {N}", 10, color=color or self.sub, gap=0)
+
+
+# ---------- Digital marketing: funnel ----------
+class Funnel(Fit):
+    def funnel(self, s, x, y, w, h):
+        for i, c in enumerate((T.accent, T.amber, T.mid, T.light)):
+            ww = w * (1 - i * 0.22)
+            shape(s, M.TRAPEZOID, x + (w - ww) / 2, y + i * h, ww, h * 0.9, c, rot=180)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.funnel(s, 7.6, 1.2, 5.0, 1.3)
+        logo(s, "white", 0.8, 0.7, 0.9)
+        self.front(s, sl, 0.8, 1.9, 6.4)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 2.5, H, T.ink)
+        self.funnel(s, 0.35, 0.5, 1.8, 0.5)
+        text(s, 0.3, 2.8, 1.9, 1.0, self.kick(sl), 16, True, WHITE, gap=0)
+        logo(s, "white", 0.35, 6.3, 0.6)
+        self.title(s, 3.0, 0.55, 9.8, sl["title"])
+        return (3.0, 1.65, 9.9, 5.15)
+
+    def foot(self, s, n, sl): self.count(s, n, 3.0)
+    def rowbg(self, s, x, y, w, h, i): shape(s, M.PENTAGON, x, y + 0.06, w - i * 0.12, h - 0.12, T.card, adj=0.3)
+    def mark(self, s, x, cy, i): tri(s, x, cy - 0.12, 0.28, 0.24, T.accent, rot=180)
+
+
+# ---------- Copywriting: marked-up manuscript ----------
+class Manuscript(Fit):
+    head = "DejaVu Serif"; body = "DejaVu Serif"; tsize = 27; size = 17
+    pad, gap = 0.0, 0.55
+    RED = C("E11D48")
+    codefg = C("2B2118")
+
+    @property
+    def bg(self): return C("FDFBF3")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.bg)
+        for k in range(1, 12): rect(s, 0, k * 0.62, W, 0.012, T.line)
+        rect(s, 1.5, 0, 0.03, H, self.RED)
+        rect(s, 2.0, 4.0, 8.6, 0.25, T.light)
+        self.front(s, sl, 2.0, 1.7, 9.6, T.ink, T.grey, 56)
+        oval(s, 10.5, 0.7, 2.0, 2.0, line=self.RED, lw=4)
+        logo(s, "accent", 10.95, 1.15, 1.1)
+
+    def chrome(self, s, n, sl):
+        rect(s, 1.25, 0, 0.025, H, self.RED)
+        text(s, 0.15, 0.7, 0.95, 0.4, str(n), 20, color=self.RED, gap=0, align=PP_ALIGN.RIGHT, font=self.head, italic=True)
+        rect(s, 1.6, 1.08, min(10.0, len(sl["title"]) * 0.23), 0.22, T.light)
+        self.title(s, 1.6, 0.65, 10.8, sl["title"])
+        text(s, 9.6, 0.2, 3.2, 0.3, self.kick(sl), 13, color=self.RED, gap=0, italic=True, align=PP_ALIGN.RIGHT, font=self.head)
+        return (1.6, 1.75, 11.3, 5.1)
+
+    def foot(self, s, n, sl): self.count(s, n, 1.6)
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + h - 0.02, w, 0.012, T.line)
+    def mark(self, s, x, cy, i): text(s, x, cy - 0.3, 0.4, 0.5, "‸", 28, True, self.RED, gap=0, font=self.head)
+
+    def panel(self, s, x, y, w, h):
+        rect(s, x, y, w, h, WHITE, line=T.line)
+        rect(s, x + w / 2 - 0.7, y - 0.1, 1.4, 0.24, T.light)
+        return 0.3
+
+
+# ---------- Social media: story rings and a feed post ----------
+class Feed(Fit):
+    pad, gap = 0.2, 0.7
+
+    @property
+    def bg(self): return T.light
+
+    def ring(self, s, x, y, d, fill):
+        oval(s, x, y, d, d, T.accent)
+        oval(s, x + d * 0.08, y + d * 0.08, d * 0.84, d * 0.84, WHITE)
+        oval(s, x + d * 0.16, y + d * 0.16, d * 0.68, d * 0.68, fill)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.accent)
+        rrect(s, 7.9, 0.7, 4.5, 6.1, WHITE, adj=0.06)
+        self.ring(s, 8.2, 0.95, 0.7, T.ink)
+        rrect(s, 9.1, 1.2, 1.8, 0.16, T.line, adj=0.5)
+        rect(s, 8.15, 1.85, 4.0, 3.9, T.light)
+        logo(s, "accent", 9.15, 2.8, 2.0)
+        shape(s, M.HEART, 8.2, 5.95, 0.45, 0.45, T.accent)
+        oval(s, 8.85, 5.95, 0.45, 0.45, line=T.ink, lw=2.5)
+        tri(s, 9.5, 5.97, 0.45, 0.42, T.ink, rot=90)
+        self.front(s, sl, 0.8, 1.7, 6.4, WHITE, WHITE)
+
+    def chrome(self, s, n, sl):
+        rrect(s, 0.35, 0.3, 12.65, 6.65, WHITE, adj=0.04)
+        self.ring(s, 0.7, 0.55, 0.85, T.accent)
+        self.title(s, 1.8, 0.55, 10.6, sl["title"], h=0.55, size=27)
+        text(s, 1.8, 1.15, 8, 0.3, self.kick(sl), 13, color=T.grey, gap=0)
+        shape(s, M.HEART, 12.2, 6.45, 0.36, 0.34, T.accent)
+        return (0.7, 1.7, 11.95, 4.6)
+
+    def foot(self, s, n, sl): text(s, 0.7, 6.5, 9, 0.25, f"{spec['deck']}   {n} / {N}", 11, True, T.ink, gap=0)
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x + 0.65, y + 0.06, w - 0.65, h - 0.12, T.card, adj=0.4)
+    def mark(self, s, x, cy, i): self.ring(s, x - 0.15, cy - 0.23, 0.46, T.ink if i % 2 else T.accent)
+
+
+# ---------- Ads: billboard ----------
+class Billboard(Fit):
+    head = "Liberation Sans"; tsize = 28
+    Y = C("FBBC04")
+
+    @property
+    def bg(self): return mix(WHITE, T.accent, 0.1)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for x in (3.2, 10.0): rect(s, x, 5.9, 0.22, 1.6, T.mid)
+        rect(s, 0.8, 0.9, 11.7, 5.0, WHITE, line=T.accent, lw=10)
+        for k in range(6): tri(s, 1.4 + k * 2.0, 0.35, 0.5, 0.4, self.Y, rot=180)
+        rrect(s, 1.4, 1.25, 1.7, 0.42, self.Y, adj=0.3)
+        mid(s, 1.4, 1.25, 1.7, 0.42, "Bersponsor", 14, T.ink)
+        self.front(s, sl, 1.4, 1.7, 8.0, T.ink, T.grey, 46, 2.2)
+        logo(s, "accent", 10.0, 2.4, 1.9)
+
+    def chrome(self, s, n, sl):
+        rect(s, 2.5, 6.8, 0.14, 0.7, T.mid); rect(s, 10.7, 6.8, 0.14, 0.7, T.mid)
+        rect(s, 0.4, 1.45, 12.5, 5.4, WHITE, line=T.accent, lw=3)
+        rect(s, 0.4, 0.3, 12.5, 1.15, T.accent)
+        self.title(s, 0.75, 0.42, 10.9, sl["title"], h=0.55, color=WHITE)
+        text(s, 0.75, 1.03, 8, 0.3, self.kick(sl), 13, color=WHITE, gap=0)
+        logo(s, "white", 11.95, 0.52, 0.7)
+        return (0.7, 1.7, 11.95, 4.9)
+
+    def foot(self, s, n, sl): self.count(s, n, 3.0)
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, 0.09, h - 0.12, self.Y if i % 2 else T.accent)
+    def mark(self, s, x, cy, i): shape(s, M.STAR_5_POINT, x + 0.05, cy - 0.17, 0.34, 0.34, self.Y)
+
+
+# ---------- Google Analytics: report with side nav and trend ----------
+class Report(Fit):
+    head = "Liberation Sans"; tsize = 28
+
+    @property
+    def bg(self): return C("F8F9FA")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, WHITE)
+        for i, h in enumerate((1.8, 3.3, 5.4)):
+            rrect(s, 7.9 + i * 1.5, 6.6 - h, 1.1, h, T.accent if i == 2 else T.amber, adj=0.25)
+        oval(s, 6.9, 5.8, 0.8, 0.8, T.ink)
+        logo(s, "accent", 0.8, 0.7, 0.9)
+        self.front(s, sl, 0.8, 1.9, 5.8, T.ink, T.grey, 46)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 0.95, H, WHITE); rect(s, 0.95, 0, 0.015, H, T.line)
+        logo(s, "accent", 0.2, 0.25, 0.55)
+        for i in range(5): rrect(s, 0.27, 1.5 + i * 0.7, 0.42, 0.42, T.accent if i == n % 5 else T.line, adj=0.25)
+        text(s, 1.4, 0.3, 8, 0.3, f"Laporan  >  {self.kick(sl)}", 13, color=T.grey, gap=0)
+        self.title(s, 1.4, 0.7, 9.6, sl["title"])
+        pts = [(11.2 + i * 0.28, 1.25 - 0.75 * v) for i, v in enumerate((0.2, 0.35, 0.25, 0.6, 0.5, 1.0))]
+        poly(s, pts, T.accent, 3)
+        oval(s, pts[-1][0] - 0.09, pts[-1][1] - 0.09, 0.18, 0.18, T.accent)
+        rrect(s, 1.2, 1.5, 11.85, 5.4, WHITE, line=T.line, adj=0.03)
+        return (1.4, 1.75, 11.45, 4.95)
+
+    def foot(self, s, n, sl): self.count(s, n, 1.4)
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.line)
+    def mark(self, s, x, cy, i):
+        for k, hh in enumerate((0.14, 0.22, 0.32)): rect(s, x + k * 0.12, cy + 0.16 - hh, 0.08, hh, T.accent)
+
+
+# ---------- AI basics: nested rings (AI > ML > DL) ----------
+class Orbit(Fit):
+    pad, gap = 0.15, 0.72
+
+    def rings(self, s, cx, cy, ds, cols):
+        for d, c in zip(ds, cols): oval(s, cx - d / 2, cy - d / 2, d, d, c)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.rings(s, 10.0, 3.75, (6.2, 4.2, 2.2), (T.deep, T.mid, T.accent))
+        for t, y in (("AI", 0.95), ("ML", 1.95), ("DL", 3.5)): mid(s, 9.0, y, 2.0, 0.5, t, 22, WHITE)
+        self.front(s, sl, 0.8, 1.8, 5.8)
+
+    def chrome(self, s, n, sl):
+        for d, c in ((1.9, T.light), (1.3, mix(WHITE, T.accent, 0.35)), (0.7, T.accent)):
+            oval(s, 12.05 - d / 2, 1.05 - d / 2, d, d, c)
+        rrect(s, 0.6, 0.35, 2.8, 0.42, T.light, adj=0.5)
+        mid(s, 0.6, 0.35, 2.8, 0.42, self.kick(sl), 13, T.accent)
+        self.title(s, 0.6, 0.95, 10.2, sl["title"])
+        return (0.6, 2.1, 12.1, 4.7)
+
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x + 0.2, y + 0.06, w - 0.2, h - 0.12, T.card, adj=0.5)
+    def mark(self, s, x, cy, i): self.rings(s, x + 0.3, cy, (0.5, 0.32, 0.14), (T.light, mix(WHITE, T.accent, 0.5), T.accent))
+
+
+# ---------- Prompt engineering: chat ----------
+class Chat(Fit):
+    head = "Liberation Sans"; tsize = 25
+    pad, gap = 0.25, 0.55
+
+    @property
+    def bg(self): return C("FAFAF9")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        shape(s, M.RIGHT_TRIANGLE, 12.0, 4.05, 0.5, 0.55, T.accent, rot=90)
+        rrect(s, 3.2, 0.8, 9.3, 3.5, T.accent, adj=0.18)
+        mid(s, 3.8, 1.0, 8.2, 3.1, sl["title"], 50, WHITE, font=self.head)
+        rrect(s, 0.8, 4.9, 8.0, 1.6, T.deep, adj=0.25)
+        text(s, 1.2, 5.0, 7.3, 1.4, spec.get("subtitle", ""), 17, color=WHITE, gap=0, anchor=MSO_ANCHOR.MIDDLE)
+        for k in range(3): oval(s, 9.4 + k * 0.35, 5.6, 0.22, 0.22, T.amber)
+
+    def chrome(self, s, n, sl):
+        w = min(11.0, 1.2 + len(sl["title"]) * 0.23)
+        shape(s, M.RIGHT_TRIANGLE, 12.4, 1.1, 0.35, 0.35, T.accent, rot=90)
+        rrect(s, 12.8 - w, 0.3, w, 0.95, T.accent, adj=0.3)
+        mid(s, 12.8 - w, 0.3, w, 0.95, sl["title"], 25, WHITE, font=self.head)
+        oval(s, 0.5, 1.6, 0.7, 0.7, T.ink); logo(s, "white", 0.64, 1.74, 0.42)
+        text(s, 1.4, 1.75, 6, 0.4, self.kick(sl), 14, True, T.grey, gap=0)
+        rrect(s, 1.3, 2.25, 11.6, 4.65, T.light, adj=0.06)
+        return (1.5, 2.4, 11.2, 4.35)
+
+    def foot(self, s, n, sl): self.count(s, n, 1.4)
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x, y + 0.05, w, h - 0.1, WHITE, adj=0.3)
+    def mark(self, s, x, cy, i): shape(s, M.CHEVRON, x, cy - 0.11, 0.24, 0.22, T.accent)
+
+
+# ---------- LLM apps: tokens on a dark stage ----------
+class Tokens(Fit):
+    dark = True
+    head = "DejaVu Sans"; tsize = 26; size = 18
+    pad, gap = 0.2, 0.7
+    COLS = ("22D3EE", "A78BFA", "34D399", "FBBF24", "F472B6")
+    codebg = C("000000")
+
+    @property
+    def bg(self): return T.ink
+
+    def strip(self, s, x, y, widths, h):
+        for i, w in enumerate(widths):
+            rrect(s, x, y, w, h, C(self.COLS[i % 5]), adj=0.25)
+            x += w + 0.07
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for r, ws in enumerate(((1.2, 0.5, 2.0, 0.8), (0.7, 1.6, 0.6, 1.4), (1.9, 0.9, 1.1, 0.4), (0.5, 0.8, 1.7, 1.2))):
+            self.strip(s, 7.9, 1.5 + r * 0.75, ws, 0.55)
+        rect(s, 7.9, 4.55, 0.12, 0.6, WHITE)
+        logo(s, "white", 0.8, 0.7, 0.8)
+        self.front(s, sl, 0.8, 1.8, 6.6)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.2, 6, 0.3, self.kick(sl), 13, color=C("22D3EE"), gap=0)
+        self.title(s, 0.6, 0.6, 12.1, sl["title"])
+        self.strip(s, 0.6, 1.4, [max(0.25, len(w) * 0.2) for w in sl["title"].split()], 0.1)
+        return (0.6, 1.8, 12.1, 5.0)
+
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x, y + 0.06, w, h - 0.12, T.deep, adj=0.2)
+    def mark(self, s, x, cy, i): rrect(s, x, cy - 0.18, 0.4, 0.36, C(self.COLS[i % 5]), adj=0.25)
+
+
+# ---------- Embedding & RAG: retrieved document chunks ----------
+class Chunks(Fit):
+    head = "Liberation Sans"; tsize = 29
+
+    def doc(self, s, x, y, w, h, fill, lines):
+        shape(s, M.FOLDED_CORNER, x, y, w, h, fill, line=T.accent)
+        for k in range(lines): rect(s, x + w * 0.15, y + h * 0.18 + k * h * 0.15, w * (0.7 if k % 3 else 0.5), h * 0.045, T.accent)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for k in range(3): self.doc(s, 7.6 + k * 0.22, 1.2 + k * 0.22, 2.0, 2.6, T.light, 5)
+        shape(s, M.RIGHT_ARROW, 10.35, 2.4, 0.8, 0.6, T.accent)
+        for i, (x, y) in enumerate(((11.4, 1.5), (12.2, 2.1), (11.7, 2.9), (12.4, 3.5), (11.3, 3.8))):
+            oval(s, x, y, 0.3, 0.3, T.amber if i in (1, 2) else T.mid)
+        self.front(s, sl, 0.8, 1.8, 6.4)
+
+    def chrome(self, s, n, sl):
+        rect(s, 12.35, 0, 0.99, H, T.ink)
+        for i in range(6):
+            hot = i == n % 6
+            rrect(s, 11.95 if hot else 12.2, 0.4 + i * 0.95, 0.9, 0.78, T.accent if hot else T.mid, adj=0.15)
+        self.doc(s, 0.55, 0.45, 0.65, 0.85, T.light, 4)
+        text(s, 1.45, 0.4, 8, 0.3, f"{self.kick(sl)}, potongan {n}", 13, True, T.accent, gap=0)
+        self.title(s, 1.45, 0.78, 10.3, sl["title"])
+        return (0.55, 1.75, 11.2, 5.05)
+
+    def foot(self, s, n, sl): self.count(s, n, 0.55)
+    def rowbg(self, s, x, y, w, h, i): shape(s, M.SNIP_1_RECTANGLE, x, y + 0.06, w, h - 0.12, T.card, line=T.line)
+    def mark(self, s, x, cy, i): self.doc(s, x, cy - 0.2, 0.3, 0.4, WHITE, 4)
+
+
+# ---------- AI agent: plan, act, observe loop ----------
+class Loop(Fit):
+    head = "DejaVu Sans"; tsize = 26; size = 18
+    pad, gap = 0.2, 0.75
+    STEPS = ("Rencana", "Aksi", "Amati")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        shape(s, M.DONUT, 8.2, 1.5, 4.4, 4.4, T.mid, adj=0.06)
+        for t, x, y in zip(self.STEPS, (9.5, 11.0, 7.8), (1.25, 4.5, 4.5)):
+            rrect(s, x, y, 1.8, 0.75, T.accent, adj=0.4)
+            mid(s, x, y, 1.8, 0.75, t, 18, WHITE)
+        logo(s, "white", 9.8, 3.1, 1.2)
+        self.front(s, sl, 0.8, 1.8, 6.4)
+
+    def chrome(self, s, n, sl):
+        self.title(s, 0.6, 0.45, 8.9, sl["title"])
+        text(s, 0.6, 1.2, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        for i, t in enumerate(self.STEPS):
+            on = i == n % 3
+            shape(s, M.CHEVRON, 9.55 + i * 1.12, 0.55, 1.2, 0.5, T.accent if on else T.light, adj=0.3)
+            mid(s, 9.55 + i * 1.12, 0.55, 1.2, 0.5, t, 11, WHITE if on else T.ink)
+        rect(s, 0.6, 1.65, 12.1, 0.04, T.accent)
+        return (0.6, 1.9, 12.1, 4.9)
+
+    def bullets(self, s, items, box, size=None):  # numbered nodes on one rail
+        x, y, w, h = box
+        step = min(1.0, h / len(items))
+        if len(items) > 1: rect(s, x + 0.41, y + step / 2, 0.04, step * (len(items) - 1), T.line)
+        for i, b in enumerate(items):
+            cy = y + i * step + step / 2
+            oval(s, x + 0.2, cy - 0.23, 0.46, 0.46, T.accent)
+            mid(s, x + 0.2, cy - 0.23, 0.46, 0.46, str(i + 1), 14, WHITE)
+            text(s, x + 0.95, y + i * step, w - 1.0, step, b, size or self.size, color=T.ink, gap=0, anchor=MSO_ANCHOR.MIDDLE)
+
+
+# ---------- AI safety: hazard tape ----------
+class Hazard(Fit):
+    head = "Liberation Sans"; tsize = 29
+    Y = C("FACC15")
+
+    def tape(self, s, y, h):
+        rect(s, 0, y, W, h, self.Y)
+        for i in range(23): shape(s, M.PARALLELOGRAM, i * 0.58, y, 0.45, h, T.ink, adj=0.5)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.tape(s, 0.45, 0.45); self.tape(s, 6.6, 0.45)
+        tri(s, 8.7, 1.6, 4.0, 3.5, self.Y)
+        mid(s, 8.7, 2.5, 4.0, 2.6, "!", 120, T.ink, font=self.head)
+        self.front(s, sl, 0.8, 1.4, 7.2)
+
+    def chrome(self, s, n, sl):
+        self.tape(s, 0, 0.22)
+        rect(s, 0.6, 0.55, 0.14, 1.0, T.accent)
+        text(s, 0.95, 0.55, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.95, 0.95, 10.6, sl["title"])
+        tri(s, 11.9, 0.55, 0.8, 0.7, self.Y)
+        mid(s, 11.9, 0.7, 0.8, 0.55, "!", 20, T.ink)
+        return (0.6, 1.9, 12.1, 4.9)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, w, h - 0.12, T.card, line=T.line)
+    def mark(self, s, x, cy, i): shape(s, M.OCTAGON, x, cy - 0.18, 0.36, 0.36, T.accent)
+
+
+# ---------- Excel: formula bar, column letters, sheet tabs ----------
+class Spreadsheet(Fit):
+    head = "Liberation Sans"; body = "Liberation Sans"; tsize = 24; size = 17
+    pad, gap = 0.1, 0.7
+    codefg = C("0B2A1A")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, WHITE)
+        for i in range(1, 14): rect(s, i, 0, 0.012, H, T.line)
+        for j in range(1, 15): rect(s, 0, j * 0.5, W, 0.012, T.line)
+        rect(s, 1.0, 1.0, 8.0, 5.0, T.ink, line=T.accent, lw=6)
+        rect(s, 8.87, 5.87, 0.26, 0.26, T.accent, line=WHITE)
+        self.front(s, sl, 1.5, 1.3, 7.2, size=54)
+        for i, h in enumerate((1.0, 1.5, 2.5, 3.5)):
+            rect(s, 9.55 + i * 0.75, 6.0 - h, 0.55, h, T.accent if i == 3 else mix(WHITE, T.accent, 0.4))
+        logo(s, "accent", 10.4, 0.7, 1.3)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 0.95, T.card)
+        rect(s, 0.2, 0.2, 1.0, 0.56, WHITE, line=T.line)
+        mid(s, 0.2, 0.2, 1.0, 0.56, f"A{n}", 15, T.ink, False)
+        mid(s, 1.35, 0.2, 0.5, 0.56, "fx", 17, T.accent, False, italic=True)
+        rect(s, 1.95, 0.2, 11.2, 0.56, WHITE, line=T.line)
+        self.title(s, 2.15, 0.22, 10.8, sl["title"], h=0.52, anchor=MSO_ANCHOR.MIDDLE)
+        rect(s, 0, 0.95, W, 0.36, T.light); rect(s, 0, 0.95, 0.5, 6.1, T.light)
+        for i, ch in enumerate("ABCDEFGHIJKL"):
+            mid(s, 0.5 + i * 1.07, 0.98, 1.07, 0.3, ch, 11, T.grey, False)
+        for j in range(14):
+            mid(s, 0.05, 1.32 + j * 0.4, 0.4, 0.4, str(j + 1), 10, T.grey, False)
+            rect(s, 0, 1.31 + j * 0.4, W, 0.008, T.line)
+        return (0.75, 1.55, 12.3, 5.3)
+
+    def foot(self, s, n, sl):
+        rect(s, 0, 7.05, W, 0.45, T.card)
+        rect(s, 0.6, 7.05, 2.6, 0.38, WHITE); rect(s, 0.6, 7.39, 2.6, 0.05, T.accent)
+        mid(s, 0.6, 7.07, 2.6, 0.32, self.kick(sl), 12, T.accent)
+        text(s, 8.0, 7.12, 5.0, 0.25, f"{spec['deck']}   {n} / {N}", 10, color=T.grey, gap=0, align=PP_ALIGN.RIGHT)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y, w, h, T.card if i % 2 else WHITE, line=T.line)
+    def mark(self, s, x, cy, i):
+        rect(s, x, cy - 0.18, 0.46, 0.36, T.accent)
+        mid(s, x, cy - 0.18, 0.46, 0.36, str(i + 1), 12, WHITE)
+    def panel(self, s, x, y, w, h):
+        rect(s, x, y, w, h, WHITE, line=T.accent, lw=2.5)
+        return 0.2
+
+
+# ---------- Word: ribbon, ruler, page ----------
+class Page(Fit):
+    head = "Liberation Serif"; body = "Liberation Serif"; tsize = 31; size = 20
+    pad, gap = 0.05, 0.5
+    codefg = C("0B1F3A")
+
+    @property
+    def bg(self): return C("DDE3EC")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.accent)
+        shape(s, M.FOLDED_CORNER, 7.9, 0.7, 4.5, 6.1, WHITE)
+        logo(s, "accent", 8.4, 1.2, 0.9)
+        for k in range(11): rect(s, 8.4, 2.5 + k * 0.33, 3.5 if k % 4 != 3 else 2.0, 0.09, T.line)
+        self.front(s, sl, 0.8, 1.7, 6.4, WHITE, WHITE, 54)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 0.42, T.accent)
+        text(s, 0.4, 0.08, 10, 0.28, f"Beranda      Sisipkan      Tata Letak      {self.kick(sl)}", 12, color=WHITE, gap=0)
+        rect(s, 0.9, 0.55, 11.53, 0.28, WHITE)
+        for i in range(45): rect(s, 1.1 + i * 0.25, 0.62, 0.012, 0.14 if i % 4 == 0 else 0.07, T.grey)
+        tri(s, 1.55, 0.72, 0.18, 0.16, T.accent); tri(s, 11.6, 0.72, 0.18, 0.16, T.accent)
+        rect(s, 0.9, 0.98, 11.53, 6.52, WHITE)
+        self.title(s, 1.4, 1.2, 10.6, sl["title"], color=T.accent)
+        return (1.4, 2.1, 10.6, 4.8)
+
+    def foot(self, s, n, sl):
+        text(s, 1.4, 7.08, 7, 0.25, spec["deck"], 10, color=T.grey, gap=0)
+        text(s, 10.0, 7.08, 2.0, 0.25, f"Halaman {n}", 10, color=T.grey, gap=0, align=PP_ALIGN.RIGHT)
+
+    def mark(self, s, x, cy, i): rect(s, x + 0.08, cy - 0.06, 0.12, 0.12, T.ink)
+    def panel(self, s, x, y, w, h):
+        rect(s, x, y, w, h, C("F1F5F9"), line=T.line)
+        return 0.2
+
+
+# ---------- PowerPoint: slide sorter ----------
+class Sorter(Fit):
+    tsize = 30
+    pad, gap = 0.1, 0.65
+    ratio = 0.4
+
+    @property
+    def bg(self): return C("EDEBE9")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.accent)
+        oval(s, 8.1, 1.1, 5.0, 5.0, T.mid)
+        shape(s, M.PIE_WEDGE, 10.7, 1.2, 2.3, 2.3, T.amber, rot=90)
+        logo(s, "white", 9.5, 2.6, 2.2)
+        self.front(s, sl, 0.8, 1.7, 7.0, WHITE, WHITE, 52)
+
+    def chrome(self, s, n, sl):
+        for i in range(5):
+            k = max(1, min(n - 2, N - 4)) + i
+            y = 0.35 + i * 1.34
+            on = k == n
+            text(s, 0.1, y, 0.4, 0.3, str(k), 11, on, T.accent if on else T.grey, gap=0, align=PP_ALIGN.RIGHT)
+            rect(s, 0.6, y, 1.75, 1.05, WHITE, line=T.accent if on else T.line, lw=3.5 if on else 1)
+            rect(s, 0.72, y + 0.14, 1.0, 0.12, T.accent)
+            for r in range(3): rect(s, 0.72, y + 0.42 + r * 0.18, 1.4, 0.06, T.line)
+        rect(s, 2.65, 0.35, 10.4, 6.6, WHITE)
+        rect(s, 2.65, 0.35, 10.4, 0.12, T.accent)
+        text(s, 3.0, 0.65, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 3.0, 1.0, 9.8, sl["title"])
+        return (2.9, 1.9, 9.95, 4.85)
+
+    def foot(self, s, n, sl): self.count(s, n, 2.65)
+    def rowbg(self, s, x, y, w, h, i): rect(s, x + 0.65, y + h - 0.02, w - 0.65, 0.012, T.line)
+    def mark(self, s, x, cy, i): shape(s, M.PIE_WEDGE, x, cy - 0.18, 0.36, 0.36, T.accent)
+
+
+# ---------- Power BI: report canvas with tiles and page tabs ----------
+class Canvas(Fit):
+    head = "Liberation Sans"; tsize = 28
+    pad, gap = 0.25, 0.65
+    Y = C("F2C811")
+
+    @property
+    def bg(self): return C("F3F2F1")
+
+    def tile(self, s, x, y, w, h):
+        rect(s, x + 0.04, y + 0.04, w, h, T.line)
+        rect(s, x, y, w, h, WHITE)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        rect(s, 7.7, 0.9, 5.0, 5.7, T.deep)
+        for i, h in enumerate((1.1, 1.9, 1.5, 2.6, 3.0)):
+            rect(s, 8.1 + i * 0.88, 4.2 - h, 0.65, h, self.Y if i == 4 else T.mid)
+        shape(s, M.DONUT, 8.1, 4.55, 1.7, 1.7, self.Y, adj=0.22)
+        for k in range(3): rect(s, 10.2, 4.8 + k * 0.45, 2.1 - k * 0.4, 0.2, T.mid)
+        logo(s, "white", 0.8, 0.7, 0.9)
+        self.front(s, sl, 0.8, 1.8, 6.4)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 0.16, self.Y)
+        self.tile(s, 0.35, 0.4, 10.4, 1.05); self.tile(s, 10.95, 0.4, 2.05, 1.05)
+        rect(s, 0.35, 0.4, 0.1, 1.05, self.Y)
+        self.title(s, 0.7, 0.4, 9.9, sl["title"], h=1.05, anchor=MSO_ANCHOR.MIDDLE)
+        mid(s, 10.95, 0.45, 2.05, 0.65, f"{round(n / N * 100)}%", 30, T.accent)
+        mid(s, 10.95, 1.08, 2.05, 0.28, "materi", 11, T.grey, False)
+        self.tile(s, 0.35, 1.65, 12.65, 5.25)
+        return (0.55, 1.85, 12.25, 4.85)
+
+    def foot(self, s, n, sl):
+        rect(s, 0.35, 7.05, 2.6, 0.36, WHITE); rect(s, 0.35, 7.05, 2.6, 0.06, self.Y)
+        mid(s, 0.35, 7.12, 2.6, 0.28, self.kick(sl), 11, T.ink)
+        text(s, 8.0, 7.14, 5.0, 0.25, f"{spec['deck']}   {n} / {N}", 10, color=T.grey, gap=0, align=PP_ALIGN.RIGHT)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.05, w, h - 0.1, T.card)
+    def mark(self, s, x, cy, i): rect(s, x - 0.25, cy - 0.2, 0.16 + 0.07 * (i + 1), 0.4, self.Y)
+
+
+# ---------- NumPy & pandas: array cells ----------
+class Array(Fit):
+    head = "DejaVu Sans"; tsize = 27; size = 18
+    pad, gap = 0.05, 0.85
+    codefg = C("1B1033")
+
+    def brackets(self, s, x, y, w, h, color, t):
+        for xx, d in ((x, 0), (x + w - t, -0.2)):
+            rect(s, xx, y, t, h, color)
+            for yy in (y, y + h - t): rect(s, xx + d, yy, 0.2 + t, t, color)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for r in range(4):
+            for c in range(4):
+                x, y = 8.2 + c * 1.02, 1.7 + r * 1.02
+                rect(s, x, y, 0.92, 0.92, T.accent if r == c else T.deep)
+                mid(s, x, y, 0.92, 0.92, str(r * 4 + c), 20, WHITE, False, font=MONO)
+        self.brackets(s, 7.85, 1.5, 4.7, 4.4, T.amber, 0.09)
+        self.front(s, sl, 0.8, 1.8, 6.4)
+
+    def chrome(self, s, n, sl):
+        self.title(s, 0.6, 0.45, 9.0, sl["title"])
+        text(s, 0.6, 1.2, 8, 0.3, f"{self.kick(sl)}  [{n - 1}]", 13, color=T.accent, gap=0, font=MONO)
+        for i in range(8): rect(s, 9.9 + i * 0.36, 0.55, 0.32, 0.45, T.accent if i == n % 8 else T.light)
+        return (0.6, 1.8, 12.1, 5.0)
+
+    def mark(self, s, x, cy, i):
+        rect(s, x, cy - 0.22, 0.6, 0.44, T.light, line=T.accent)
+        mid(s, x, cy - 0.22, 0.6, 0.44, str(i), 14, T.accent, font=MONO)
+
+    def panel(self, s, x, y, w, h):
+        rect(s, x, y, w, h, T.card)
+        self.brackets(s, x, y, w, h, T.accent, 0.06)
+        return 0.25
+
+
+# ---------- Statistics: bell curve ----------
+class Bell(Fit):
+    head = "DejaVu Serif"; tsize = 26
+    pad, gap = 0.15, 0.55
+
+    def curve(self, s, x, base, w, h, color, lw=3):
+        poly(s, [(x + w * i / 60, base - h * math.exp(-((i - 30) / 11) ** 2)) for i in range(61)], color, lw)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for i in range(25):
+            hh = 2.8 * math.exp(-((i - 12) / 5) ** 2)
+            rect(s, 0.45 + i * 0.5, 7.1 - hh, 0.42, hh, T.accent if 8 <= i <= 16 else T.mid)
+        self.curve(s, 0.4, 7.1, 12.55, 3.0, T.amber, 4)
+        mid(s, 0.8, 0.6, 11.7, 2.0, sl["title"], 46, WHITE, font=self.head)
+        mid(s, 2.0, 2.8, 9.3, 0.9, spec.get("subtitle", ""), 17, SLATE, False)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.35, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.6, 0.75, 9.3, sl["title"])
+        self.curve(s, 10.0, 1.45, 2.8, 1.1, T.accent)
+        rect(s, 10.0, 1.45, 2.8, 0.02, T.grey)
+        rect(s, 10.2 + 2.4 * (n - 1) / max(1, N - 1), 0.3, 0.03, 1.15, T.ink)
+        return (0.6, 1.85, 12.1, 4.95)
+
+    def rowbg(self, s, x, y, w, h, i):
+        if i: rect(s, x, y, w, 0.012, T.line)
+    def mark(self, s, x, cy, i): shape(s, M.FLOWCHART_DELAY, x, cy - 0.2, 0.34, 0.34, T.accent, rot=270)
+
+
+# ---------- Data visualisation: bar-chart colour blocks ----------
+class Bars(Fit):
+    head = "Liberation Sans"; tsize = 29
+    pad, gap = 0.2, 0.55
+    COLS = ("7C3AED", "0EA5E9", "10B981", "F59E0B", "EF4444")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, WHITE)
+        for i, h in enumerate((2.2, 3.6, 2.9, 5.6, 4.4)):
+            rect(s, 7.4 + i * 1.1, H - h, 0.95, h, C(self.COLS[i]))
+            mid(s, 7.4 + i * 1.1, H - h - 0.45, 0.95, 0.4, str(round(h * 20)), 14, T.ink)
+        self.front(s, sl, 0.8, 1.4, 6.2, T.ink, T.grey, 48)
+
+    def chrome(self, s, n, sl):
+        c = C(self.COLS[n % 5])
+        for i in range(5): rect(s, i * W / 5, 0, W / 5, 0.14, C(self.COLS[i]))
+        for i, h in enumerate((0.4, 0.65, 0.9)): rect(s, 0.6 + i * 0.24, 1.35 - h, 0.18, h, c)
+        text(s, 1.55, 0.4, 8, 0.3, self.kick(sl), 13, True, c, gap=0)
+        self.title(s, 1.55, 0.76, 11.2, sl["title"])
+        rect(s, 0.6, 1.55, 12.1, 0.025, T.ink)
+        return (0.6, 1.8, 12.1, 5.0)
+
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.08, 0.1, h - 0.16, C(self.COLS[i % 5]))
+    def mark(self, s, x, cy, i): pass
+    def panel(self, s, x, y, w, h):
+        rect(s, x, y, w, h, T.ink); rect(s, x, y, w, 0.1, C(self.COLS[1]))
+        return 0.3
+
+
+# ---------- Streamlit: app with a widget sidebar ----------
+class Widgets(Fit):
+    head = "Liberation Sans"; tsize = 28; size = 18
+    R = C("FF4B4B")
+    codefg = C("1B1033")
+    ratio = 0.4
+
+    def slider(self, s, x, y, w, v):
+        rrect(s, x, y, w, 0.08, C("D5D8E0"), adj=0.5)
+        rrect(s, x, y, w * v, 0.08, self.R, adj=0.5)
+        oval(s, x + w * v - 0.12, y - 0.08, 0.24, 0.24, self.R)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, WHITE)
+        rect(s, 0, 0, 3.6, H, C("F0F2F6"))
+        logo(s, "accent", 0.6, 0.7, 0.9)
+        for k, v in enumerate((0.7, 0.35, 0.85)): self.slider(s, 0.6, 2.5 + k * 0.8, 2.4, v)
+        for k in range(2): rrect(s, 0.6, 5.0 + k * 0.65, 2.4, 0.45, WHITE, line=T.line if k else self.R, adj=0.25)
+        rect(s, 0, 0, W, 0.1, self.R)
+        self.front(s, sl, 4.4, 1.7, 8.0, T.ink, T.grey, 50)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, 2.3, H, C("F0F2F6")); rect(s, 0, 0, W, 0.08, self.R)
+        logo(s, "accent", 0.35, 0.45, 0.65)
+        text(s, 0.35, 1.5, 1.7, 0.8, self.kick(sl), 15, True, T.ink, gap=0)
+        text(s, 0.35, 2.9, 1.7, 0.3, f"slide = {n}", 12, color=self.R, gap=0, font=MONO)
+        self.slider(s, 0.35, 3.35, 1.55, n / N)
+        self.title(s, 2.65, 0.55, 10.2, sl["title"])
+        return (2.65, 1.6, 10.4, 5.2)
+
+    def foot(self, s, n, sl): self.count(s, n, 2.65)
+    def rowbg(self, s, x, y, w, h, i): rrect(s, x, y + 0.06, w, h - 0.12, WHITE, line=T.line, adj=0.15)
+    def mark(self, s, x, cy, i):
+        rrect(s, x, cy - 0.15, 0.3, 0.3, self.R, adj=0.2)
+        mid(s, x, cy - 0.15, 0.3, 0.3, "✓", 13, WHITE, font="DejaVu Sans")
+    def panel(self, s, x, y, w, h):
+        rrect(s, x, y, w, h, C("F0F2F6"), adj=0.04)
+        return 0.25
+
+
+# ---------- ML maths: chalkboard ----------
+class Chalk(Fit):
+    dark = True
+    head = "DejaVu Serif"; body = "DejaVu Serif"; tsize = 27; size = 17
+    pad, gap = 0.05, 0.6
+    CH, WOOD = C("FDE68A"), C("8B5A2B")
+
+    @property
+    def bg(self): return C("1F3D31")
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, self.WOOD); rect(s, 0.2, 0.2, W - 0.4, H - 0.4, self.bg)
+        rect(s, 8.2, 5.4, 4.4, 0.03, WHITE); rect(s, 10.4, 1.4, 0.03, 4.4, WHITE)
+        poly(s, [(10.4 + t / 10, 5.4 - 3.8 * (t / 20) ** 2) for t in range(-20, 21)], self.CH, 3.5)
+        for t in (-17, -12, -7, -3): oval(s, 10.31 + t / 10, 5.31 - 3.8 * (t / 20) ** 2, 0.18, 0.18, C("F87171"))
+        text(s, 8.3, 0.7, 4.4, 0.5, "θ ← θ − α∇J(θ)", 20, color=WHITE, gap=0, font=self.head, italic=True)
+        self.front(s, sl, 0.9, 1.6, 6.6, WHITE, WHITE, 46)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 7.38, W, 0.12, self.WOOD)
+        rect(s, 10.9, 7.24, 0.7, 0.12, WHITE); rect(s, 11.75, 7.24, 0.45, 0.12, self.CH)
+        text(s, 0.6, 0.35, 8, 0.3, self.kick(sl), 13, color=self.CH, gap=0, italic=True, font=self.head)
+        self.title(s, 0.6, 0.75, 11.0, sl["title"])
+        poly(s, [(0.6 + i * 0.2, 1.52 + 0.03 * (i % 2)) for i in range(int(min(52, len(sl["title"]) * 1.05)))], self.CH, 2)
+        text(s, 11.7, 0.35, 1.1, 0.8, "∑" if n % 2 else "∫", 44, color=SLATE, gap=0, align=PP_ALIGN.RIGHT, font=self.head)
+        return (0.6, 1.8, 12.1, 5.0)
+
+    def foot(self, s, n, sl): self.count(s, n)
+    def mark(self, s, x, cy, i): text(s, x, cy - 0.17, 0.5, 0.4, f"{i + 1})", 17, color=self.CH, gap=0, font=self.head)
+    def panel(self, s, x, y, w, h):
+        rect(s, x, y, w, h, C("12281F"), line=WHITE, lw=1.25)
+        return 0.25
+    def note(self, s, note, box):
+        x, y, w, h = box
+        rect(s, x, y, w, h, line=self.CH, lw=2)
+        text(s, x + 0.3, y, w - 0.6, h, note, 14, color=self.CH, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
+
+
+# ---------- Feature engineering: raw shapes into one shape ----------
+class Transform(Fit):
+    head = "Liberation Sans"; tsize = 28
+    pad, gap = 0.4, 0.6
+    KINDS = (M.OVAL, M.ISOSCELES_TRIANGLE, M.DIAMOND, M.PENTAGON, M.RECTANGLE)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        for i, k in enumerate(self.KINDS):
+            y = 1.1 + i * 1.1
+            shape(s, k, 7.9, y, 0.7, 0.7, T.mid)
+            shape(s, M.RIGHT_ARROW, 8.9, y + 0.2, 0.6, 0.3, T.amber)
+            rect(s, 11.4, y, 1.1, 0.7, T.accent)
+        shape(s, M.FLOWCHART_MERGE, 9.75, 2.9, 1.4, 1.1, T.light, rot=270)
+        self.front(s, sl, 0.8, 1.8, 6.4, size=48)
+
+    def chrome(self, s, n, sl):
+        rect(s, 0, 0, W, 1.55, T.card)
+        for i, t in enumerate(("mentah", "ubah", "fitur")):
+            x = 9.4 + i * 1.15
+            shape(s, M.CHEVRON if i else M.PENTAGON, x, 0.18, 1.2, 0.42, T.accent if i == n % 3 else T.light, adj=0.3)
+            mid(s, x, 0.18, 1.2, 0.42, t, 11, T.ink)
+        text(s, 0.6, 0.25, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.6, 0.75, 12.0, sl["title"])
+        for i in range(33): rect(s, 0.07 + i * 0.4, 1.55, 0.36, 0.1, T.accent if i < round(33 * n / N) else T.line)
+        return (0.6, 1.95, 12.1, 4.85)
+
+    def rowbg(self, s, x, y, w, h, i): shape(s, M.CHEVRON, x, y + 0.06, w, h - 0.12, T.card, adj=0.25)
+    def mark(self, s, x, cy, i): shape(s, self.KINDS[i % 5], x, cy - 0.15, 0.3, 0.3, T.accent)
+
+
+# ---------- Model deployment: shipping containers ----------
+class Containers(Fit):
+    head = "DejaVu Sans"; tsize = 26; size = 18
+
+    def box(self, s, x, y, w, h, fill):
+        rect(s, x, y, w, h, fill)
+        for k in range(1, int(w / 0.28)): rect(s, x + k * 0.28, y + 0.07, 0.05, h - 0.14, mix(fill, T.ink, 0.3))
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, mix(WHITE, T.accent, 0.12))
+        rect(s, 0, 6.3, W, 1.2, T.ink)
+        rect(s, 10.55, 0, 0.04, 2.3, T.ink)
+        for x, y, c in ((7.3, 5.0, T.accent), (10.0, 5.0, T.ink), (8.0, 3.65, T.mid), (10.7, 3.65, T.accent), (9.3, 2.3, T.ink)):
+            self.box(s, x, y, 2.55, 1.25, c)
+        logo(s, "accent", 0.8, 0.7, 0.9)
+        self.front(s, sl, 0.8, 1.7, 6.2, T.ink, T.grey, 44)
+
+    def chrome(self, s, n, sl):
+        self.box(s, 0, 0, 0.55, H, T.accent)
+        text(s, 1.0, 0.3, 7, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 1.0, 0.75, 9.8, sl["title"])
+        rrect(s, 11.0, 0.25, 1.8, 0.45, C("DCFCE7"), adj=0.5)
+        oval(s, 11.15, 0.38, 0.18, 0.18, C("16A34A"))
+        text(s, 11.4, 0.25, 1.4, 0.45, "200 OK", 13, True, C("166534"), gap=0, anchor=MSO_ANCHOR.MIDDLE, font=MONO)
+        rect(s, 1.0, 1.55, 11.8, 0.05, T.ink)
+        return (0.95, 1.85, 11.9, 4.95)
+
+    def foot(self, s, n, sl): self.count(s, n, 1.0)
+    def rowbg(self, s, x, y, w, h, i): rect(s, x, y + 0.06, w, h - 0.12, T.card, line=T.line)
+    def mark(self, s, x, cy, i): self.box(s, x, cy - 0.15, 0.4, 0.3, T.accent)
+
+
 STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "dart": Dartboard, "golang": Pipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
           "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": Phone, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
@@ -4856,8 +5649,10 @@ STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "
           "wp": Blocks, "hosting": Rack, "seo": Snippet, "woo": Storefront, "wpdev": Hook,
           "layanan": Daemon, "netsec": Firewall,
           "sig": Contour, "leaflet": Tiles, "maplibre": Extrude, "turf": Buffer, "postgis": Geom, "ogc": Layers, "openlayers": Projection, "qgis": Desktop,
-          "dm": Sky, "copy": Editorial, "sosmed": Sky, "ads": Editorial, "ga": Sky,
-          "aidasar": Sky, "aiprompt": Editorial, "aillm": Sky, "airag": Editorial, "aiagent": Sky, "aietika": Editorial, "excel": Sky, "word": Editorial, "ppt": Sky, "powerbi": Editorial,
+          "dm": Funnel, "copy": Manuscript, "sosmed": Feed, "ads": Billboard, "ga": Report,
+          "aidasar": Orbit, "aiprompt": Chat, "aillm": Tokens, "airag": Chunks, "aiagent": Loop, "aietika": Hazard,
+          "excel": Spreadsheet, "word": Page, "ppt": Sorter, "powerbi": Canvas,
+          "numpy": Array, "statistika": Bell, "visualisasi": Bars, "streamlit": Widgets, "matematika": Chalk, "feature": Transform, "deploy-ml": Containers,
           "geopandas": Frame, "remote": Raster, "routing": Graph, "tiles": Pyramid}
 st = STYLES[spec["theme"]]()
 
@@ -4872,6 +5667,7 @@ def content(n, sl):
         h -= nh + 0.2
         st.note(s, note, (x, y + h + 0.2, w, nh))
         box = (x, y, w, h)
+    st.longest = max(map(len, (code or "").splitlines()), default=0)
     if bullets and code:
         a, b = st.split(box)
         st.bullets(s, bullets, a, 16); st.code(s, code, b)
