@@ -412,6 +412,23 @@ export const Siber = (p: P) => (
   </Svg>
 );
 
+export const Megafon = (p: P) => (
+  <Svg {...p}>
+    <path d="M14 29l3 12h7l-3-12" style={paper} />
+    <path d="M6 17h10l18-9v30l-18-9H6z" style={paper} />
+    <path d="M16 17l18-9v30l-18-9z" style={tint} />
+    <path d="M39 17l5-3M40 23h5M39 29l5 3" />
+  </Svg>
+);
+export const Berkas = (p: P) => (
+  <Svg {...p}>
+    <path d="M10 4h19l10 10v30H10z" style={paper} />
+    <path d="M29 4v10h10" />
+    <rect x="16" y="22" width="17" height="15" rx="2" style={tint} />
+    <path d="M16 29.500h17M24.500 22v15" strokeWidth={2.500} />
+  </Svg>
+);
+
 // One icon per roadmap track. A track picks a preset key, or inline <svg> markup
 // (shown through <img>, so scripts in it never run); with neither, a word in
 // its slug decides, and anything else gets the route icon.
@@ -449,15 +466,21 @@ export const TRACK_PRESETS = {
   toko: ["Toko online", Toko],
   peta: ["Peta", Peta],
   siber: ["Keamanan siber", Siber],
+  megafon: ["Pemasaran", Megafon],
+  berkas: ["Perkantoran", Berkas],
 } as const;
 export type PresetKey = keyof typeof TRACK_PRESETS;
 const BY_SLUG: [RegExp, PresetKey][] = [
+  [/marketing|pemasaran/, "megafon"],
+  [/perkantoran|administrasi/, "berkas"],
+  [/(^|-)ai(-|$)/, "otak"],
+  [/pemrograman/, "terminal"],
   [/webgis|peta/, "peta"],
   [/wordpress|bisnis/, "toko"],
   [/cyber|siber/, "siber"],
   [/komputer/, "router"],
   [/frontend|web/, "frontend"],
-  [/git/, "git"],
+  [/(^|-)git(-|$)/, "git"],
   [/backend|api/, "backend"],
   [/infrastruktur|server|jaringan/, "infrastruktur"],
   [/elektronika|iot|robot/, "robot"],
