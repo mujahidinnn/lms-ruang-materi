@@ -30,8 +30,8 @@ for (const arg of slugs) {
   const [slug, pptx] = arg.split("=");
   const dir = mkdtempSync(join(tmpdir(), "restyle-"));
   try {
-    const { data: topic } = await db.from("topics").select("id").eq("slug", slug).single();
-    const { data: rows } = await db.from("slides").select("index").eq("topic_id", topic.id).eq("status", "published");
+    const topic = await retry("topik", () => db.from("topics").select("id").eq("slug", slug).single());
+    const rows = await retry("slide", () => db.from("slides").select("index").eq("topic_id", topic.id).eq("status", "published"));
     if (pptx) copyFileSync(pptx, join(dir, "deck.pptx"));
     else execFileSync("python3", ["deck-simple.py", join(root, `content/decks/${slug}.json`), join(dir, "deck.pptx")], { cwd: join(root, "scripts") });
     execFileSync("soffice", ["--headless", "--convert-to", "pdf", "--outdir", dir, join(dir, "deck.pptx")], { timeout: 300000 });
