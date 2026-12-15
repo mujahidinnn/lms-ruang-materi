@@ -5781,6 +5781,90 @@ STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "
           "excel": Spreadsheet, "word": Page, "ppt": Sorter, "powerbi": Canvas,
           "numpy": Array, "statistika": Bell, "visualisasi": Bars, "streamlit": Widgets, "matematika": Chalk, "logika": Venn, "diskrit": Nodes, "geometri": Unit, "feature": Transform, "deploy-ml": Containers,
           "geopandas": Frame, "remote": Raster, "routing": Graph, "tiles": Pyramid}
+# ---------- Fisika dan Kimia: satu gaya, satu gambar per tema ----------
+def sci_art(s, kind, cx, cy, k, ink):
+    """Gambar dalam kotak [-1,1], diskalakan k inci dan berpusat di (cx, cy)."""
+    def P(pts, col=None, w=3, close=False): poly(s, [(cx + x * k, cy + y * k) for x, y in pts], col or ink, max(1.2, w * min(1, k / 1.6)), close)
+    def D(x, y, r, col=None): oval(s, cx + (x - r) * k, cy + (y - r) * k, 2 * r * k, 2 * r * k, col or T.accent)
+    ts = [i / 60 for i in range(61)]
+    if kind == "mekanika":
+        P([(-1, .7), (1, .7)]); P([(-.9 + 1.8 * t, .7 - 5 * t * (1 - t)) for t in ts], T.accent)
+        for t in (0, .2, .5, .8, 1): D(-.9 + 1.8 * t, .7 - 5 * t * (1 - t), .09, ink)
+    elif kind == "energi":
+        P([(-.5, -.8), (.5, -.8)]); P([(1.3 * math.sin(a), -.8 + 1.3 * math.cos(a)) for a in (-.6 + 1.2 * t for t in ts)], T.accent, 2)
+        for a, c in ((-.6, T.accent), (0, ink)):
+            P([(0, -.8), (1.3 * math.sin(a), -.8 + 1.3 * math.cos(a))], c); D(1.3 * math.sin(a), -.8 + 1.3 * math.cos(a), .16, c)
+    elif kind == "gelombang":
+        P([(-1, 0), (1, 0)], w=1.5)
+        P([(-1 + 2 * t, -.6 * math.sin(4 * math.pi * t)) for t in ts], T.accent, 4)
+        P([(-1 + 2 * t, -.3 * math.sin(8 * math.pi * t)) for t in ts], w=2)
+    elif kind == "listrik":
+        P([(-.9, -.6), (-.35, -.6)]); P([(-.35 + .1 * i, -.6 + (0 if i in (0, 7) else .18 * (-1) ** i)) for i in range(8)], T.accent)
+        P([(.35, -.6), (.9, -.6), (.9, .6), (-.9, .6), (-.9, .12)]); P([(-.9, -.12), (-.9, -.6)])
+        P([(-1.1, -.12), (-.7, -.12)], T.accent); P([(-1, .12), (-.8, .12)], T.accent, 6); D(.9, 0, .17)
+    elif kind == "termo":
+        P([(.6, -.7), (-1, -.7), (-1, .7), (.6, .7)]); P([(.45, -.66), (.45, .66)], T.accent, 8); P([(.45, 0), (1, 0)], T.accent, 4)
+        for x, y in ((-.75, -.4), (-.4, .1), (-.1, -.35), (.15, .4), (-.65, .45), (.2, -.05), (-.2, .3)): D(x, y, .09)
+    elif kind == "atom":
+        for a in (0, 60, 120):
+            c, n = math.cos(math.radians(a)), math.sin(math.radians(a))
+            pt = [(math.cos(u) * c - .36 * math.sin(u) * n, math.cos(u) * n + .36 * math.sin(u) * c) for u in (2 * math.pi * t for t in ts)]
+            P(pt, w=2); D(pt[a // 6][0], pt[a // 6][1], .09)
+        D(0, 0, .2)
+    elif kind == "ikatan":
+        for x in (-.75, .75): P([(0, -.25), (x, .45)], w=8)
+        D(0, -.25, .42); D(-.75, .45, .25, ink); D(.75, .45, .25, ink)
+    elif kind == "reaksi":
+        for y in (-.5, .5): D(-.9, y, .17, ink); D(-.62, y, .17, ink)
+        D(-.28, 0, .2); D(.02, 0, .2)
+        P([(.2, 0), (.5, 0)], w=4); P([(.4, -.1), (.52, 0), (.4, .1)], w=4)
+        for y in (-.45, .45): D(.82, y, .22); D(.65, y + .18, .12, ink); D(.99, y + .18, .12, ink)
+    elif kind == "larutan":
+        P([(-.22, -.9), (-.22, -.3), (-.75, .75), (.75, .75), (.22, -.3), (.22, -.9)])
+        P([(-.47, .2), (.47, .2)], T.accent)
+        for x, y, r in ((-.3, .5, .1), (.1, .42, .07), (.35, .58, .09), (-.05, .62, .05), (0, -.05, .07), (.05, -.55, .05)): D(x, y, r)
+    elif kind == "energi-reaksi":
+        P([(-1, -.9), (-1, .8), (1, .8)], w=2)
+        P([(-.9, .1), (-.55, .1)] + [(-.55 + 1.1 * t, .1 + .45 * t - .95 * math.sin(math.pi * t)) for t in ts] + [(.95, .55)], T.accent, 4)
+        D(0, -.62, .09, ink)
+    elif kind == "elektro":
+        for x in (-.55, .55):
+            P([(x - .35, -.1), (x - .35, .8), (x + .35, .8), (x + .35, -.1)]); P([(x - .35, .2), (x + .35, .2)], T.accent, 2)
+            P([(x, .6), (x, -.6)], T.accent, 8)
+        P([(-.55, -.6), (-.55, -.85), (.55, -.85), (.55, -.6)]); D(0, -.85, .16); P([(-.2, .45), (-.2, .05), (.2, .05), (.2, .45)], w=5)
+    else:  # organik: cincin benzena dan rantai
+        hexa = [(-.35 + .55 * math.cos(math.radians(60 * i)), .55 * math.sin(math.radians(60 * i))) for i in range(6)]
+        P(hexa, close=True)
+        P([(-.35 + .37 * math.cos(math.radians(60 * i)), .37 * math.sin(math.radians(60 * i))) for i in range(6)], T.accent, 2, True)
+        P([(.2, 0), (.5, -.28), (.75, 0), (1, -.28)])
+        for x, y in hexa + [(.5, -.28), (.75, 0), (1, -.28)]: D(x, y, .08)
+
+
+class Sains(Fit):
+    head = "Liberation Sans"; tsize = 27
+    pad, gap = 0.2, 0.55
+
+    def __init__(self, kind): self.kind = kind
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        sci_art(s, self.kind, 10.1, 3.75, 2.3, WHITE)
+        self.front(s, sl, 0.8, 1.8, 6.4, size=46)
+
+    def chrome(self, s, n, sl):
+        rrect(s, 0.6, 0.35, 0.12, 0.3, T.accent, adj=0.5)
+        text(s, 0.85, 0.35, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.6, 0.78, 10.2, sl["title"])
+        sci_art(s, self.kind, 12.0, 0.92, 0.55, T.ink)
+        rect(s, 0.6, 1.62, 12.1, 0.02, T.line)
+        return (0.6, 1.85, 12.1, 4.95)
+
+    def mark(self, s, x, cy, i): oval(s, x, cy - 0.11, 0.22, 0.22, T.light, line=T.accent, lw=2)
+
+
+STYLES.update({f"fisika-{k}": (lambda k=k: Sains(k)) for k in ("mekanika", "energi", "gelombang", "listrik", "termo")})
+STYLES.update({f"kimia-{k}": (lambda k=k: Sains(k)) for k in ("atom", "ikatan", "reaksi", "larutan", "elektro", "organik")})
+STYLES["kimia-termo"] = lambda: Sains("energi-reaksi")
 st = STYLES[spec["theme"]]()
 
 
