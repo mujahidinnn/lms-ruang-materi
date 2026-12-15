@@ -5604,6 +5604,64 @@ class Venn(Fit):
     def mark(self, s, x, cy, i): oval(s, x, cy - 0.12, 0.24, 0.24, mix(T.accent, WHITE, 0.55), line=T.accent, lw=2)
 
 
+# ---------- Matematika diskrit: simpul dan sisi ----------
+class Nodes(Fit):
+    head = "DejaVu Serif"; tsize = 26
+    pad, gap = 0.15, 0.55
+    PTS = [(0, 0.2), (1.1, 1.3), (2.4, 0.1), (3.3, 1.5), (1.4, 2.7), (2.9, 2.9)]
+    EDG = [(0, 1), (1, 2), (1, 4), (2, 3), (3, 5), (4, 5), (1, 3)]
+
+    def graph(self, s, x, y, k, line, dot, r=0.2):
+        for a, b in self.EDG:
+            (x1, y1), (x2, y2) = self.PTS[a], self.PTS[b]
+            poly(s, [(x + x1 * k, y + y1 * k), (x + x2 * k, y + y2 * k)], line, 2.5)
+        for px, py in self.PTS: oval(s, x + px * k - r, y + py * k - r, 2 * r, 2 * r, dot, line=line, lw=2)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.graph(s, 8.6, 1.6, 1.15, T.amber, T.accent, 0.22)
+        text(s, 0.8, 5.4, 11.7, 0.5, "G = (V, E)   BFS   DFS   O(n log n)   a·b mod m", 20, color=T.amber, gap=0, font=self.head)
+        self.front(s, sl, 0.8, 0.8, 6.9, WHITE, SLATE, 44)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.35, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.6, 0.75, 10.0, sl["title"])
+        self.graph(s, 11.0, 0.4, 0.32, T.accent, T.light, 0.07)
+        rect(s, 0.6, 1.62, 12.1, 0.02, T.line)
+        return (0.6, 1.85, 12.1, 4.95)
+
+    def mark(self, s, x, cy, i): oval(s, x, cy - 0.11, 0.22, 0.22, T.light, line=T.accent, lw=2)
+
+
+# ---------- Trigonometri: lingkaran satuan ----------
+class Unit(Fit):
+    head = "DejaVu Serif"; tsize = 26
+    pad, gap = 0.15, 0.55
+
+    def dial(self, s, cx, cy, r, line, fill, ang=0.9, lw=2.5):
+        oval(s, cx - r, cy - r, 2 * r, 2 * r, fill, line=line, lw=lw)
+        poly(s, [(cx - r, cy), (cx + r, cy)], line, 1.5); poly(s, [(cx, cy - r), (cx, cy + r)], line, 1.5)
+        px, py = cx + r * math.cos(ang), cy - r * math.sin(ang)
+        poly(s, [(cx, cy), (px, py)], T.accent, 3); poly(s, [(px, py), (px, cy)], T.amber, 2.5)
+        oval(s, px - r * 0.07, py - r * 0.07, r * 0.14, r * 0.14, T.accent)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        self.dial(s, 10.2, 3.2, 2.1, SLATE, T.deep)
+        poly(s, [(0.6 + i * 0.1, 6.5 - 0.5 * math.sin(i / 6)) for i in range(120)], T.amber, 3)
+        text(s, 0.8, 5.3, 11.7, 0.5, "sin θ   cos θ   atan2(y, x)   lerp   Bezier", 20, color=T.amber, gap=0, font=self.head)
+        self.front(s, sl, 0.8, 0.8, 6.9, WHITE, SLATE, 44)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.35, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.6, 0.75, 10.0, sl["title"])
+        self.dial(s, 11.9, 0.95, 0.5, T.accent, T.light, 0.6 + n * 0.35, 2)
+        rect(s, 0.6, 1.62, 12.1, 0.02, T.line)
+        return (0.6, 1.85, 12.1, 4.95)
+
+    def mark(self, s, x, cy, i): oval(s, x, cy - 0.11, 0.22, 0.22, T.light, line=T.accent, lw=2)
+
+
 # ---------- Feature engineering: raw shapes into one shape ----------
 class Transform(Fit):
     head = "Liberation Sans"; tsize = 28
@@ -5721,7 +5779,7 @@ STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "
           "dm": Funnel, "copy": Manuscript, "sosmed": Feed, "ads": Billboard, "ga": Report,
           "aidasar": Orbit, "aiprompt": Chat, "aillm": Tokens, "airag": Chunks, "aiagent": Loop, "aietika": Hazard,
           "excel": Spreadsheet, "word": Page, "ppt": Sorter, "powerbi": Canvas,
-          "numpy": Array, "statistika": Bell, "visualisasi": Bars, "streamlit": Widgets, "matematika": Chalk, "logika": Venn, "feature": Transform, "deploy-ml": Containers,
+          "numpy": Array, "statistika": Bell, "visualisasi": Bars, "streamlit": Widgets, "matematika": Chalk, "logika": Venn, "diskrit": Nodes, "geometri": Unit, "feature": Transform, "deploy-ml": Containers,
           "geopandas": Frame, "remote": Raster, "routing": Graph, "tiles": Pyramid}
 st = STYLES[spec["theme"]]()
 
