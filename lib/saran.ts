@@ -12,7 +12,7 @@ export function pasangSaran(input: HTMLInputElement, { searchAll = true } = {}) 
   box.id = `saran-${Math.random().toString(36).slice(2, 8)}`;
   box.setAttribute("role", "listbox");
   box.hidden = true;
-  box.className = "absolute inset-x-0 top-full z-30 mt-2 max-h-96 overflow-y-auto rounded-2xl border-2 border-noir bg-zinc-900 p-2 text-left shadow-hard-lg";
+  box.className = "absolute inset-x-0 top-full z-30 mt-2 max-h-[min(24rem,45dvh)] overflow-y-auto overscroll-contain scrollbar-thin rounded-2xl border-2 border-noir bg-zinc-900 p-2 text-left shadow-hard-lg";
   host.appendChild(box);
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
