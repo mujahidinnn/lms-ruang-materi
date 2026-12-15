@@ -382,3 +382,22 @@ export async function searchContent(raw: string): Promise<SearchHit[]> {
       : { kind: "bab", href: `/belajar/${r.topic_slug}/${r.slug}`, title: r.title, context: r.topic_title, snippet: snippet(r.body) },
   );
 }
+
+export type SimInfo = { name: string; title: string; topicSlug: string; topicTitle: string; chapterSlug: string; chapterTitle: string; body: string };
+
+// Every simulation a published chapter embeds with ![judul](sim:nama), first
+// chapter wins. Feeds /simulasi (standalone pages for search engines).
+export function getSims(): Promise<SimInfo[]> {
+  return cached(`getSims`, async () => {
+    const { data, error } = await publicClient.from("chapters").select("slug, title, body, position, topics!inner(slug, title, created_at)").like("body", "%(sim:%");
+    if (error) throw new Error(`getSims: ${error.message}`);
+    const rows = data as unknown as { slug: string; title: string; body: string; position: number; topics: { slug: string; title: string; created_at: string } }[];
+    const seen = new Map<string, SimInfo>();
+    for (const c of rows.toSorted((a, b) => a.topics.created_at.localeCompare(b.topics.created_at) || a.position - b.position)) {
+      for (const m of c.body.matchAll(/!\[([^\]]*)\]\(sim:([a-z0-9]+(?:-[a-z0-9]+)*)\)/g)) {
+        if (!seen.has(m[2])) seen.set(m[2], { name: m[2], title: m[1] || c.title, topicSlug: c.topics.slug, topicTitle: c.topics.title, chapterSlug: c.slug, chapterTitle: c.title, body: c.body });
+      }
+    }
+    return [...seen.values()];
+  });
+}

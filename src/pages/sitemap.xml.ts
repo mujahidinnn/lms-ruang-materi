@@ -1,12 +1,12 @@
 import type { APIRoute } from "astro";
-import { getTopics, getTracks } from "@/lib/content";
+import { getSims, getTopics, getTracks } from "@/lib/content";
 import { SITE_URL } from "@/lib/site";
 import { publicStudio } from "@/lib/studio/data";
 
 type Entry = { url: string; changeFrequency: string; priority: number };
 
 export const GET: APIRoute = async () => {
-  const [presentations, tracks, studio] = await Promise.all([getTopics(), getTracks(), publicStudio()]);
+  const [presentations, tracks, studio, sims] = await Promise.all([getTopics(), getTracks(), publicStudio(), getSims()]);
 
   const entries: Entry[] = [
     { url: SITE_URL, changeFrequency: "monthly", priority: 1 },
@@ -16,6 +16,8 @@ export const GET: APIRoute = async () => {
     { url: `${SITE_URL}/playground`, changeFrequency: "monthly", priority: 0.6 },
     ...(studio.length ? [{ url: `${SITE_URL}/studio-proyek`, changeFrequency: "weekly", priority: 0.9 }] : []),
     ...studio.map((p) => ({ url: `${SITE_URL}/studio-proyek/${p.slug}`, changeFrequency: "monthly", priority: 0.7 })),
+    { url: `${SITE_URL}/simulasi`, changeFrequency: "weekly", priority: 0.8 },
+    ...sims.map((s) => ({ url: `${SITE_URL}/simulasi/${s.name}`, changeFrequency: "monthly", priority: 0.6 })),
     ...tracks.map((track) => ({ url: `${SITE_URL}/roadmap/${track.slug}`, changeFrequency: "weekly", priority: 0.9 })),
     ...presentations
       .filter((presentation) => presentation.practiceCount > 0)
