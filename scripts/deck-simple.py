@@ -5578,6 +5578,32 @@ class Chalk(Fit):
         text(s, x + 0.3, y, w - 0.6, h, note, 14, color=self.CH, gap=0, anchor=MSO_ANCHOR.MIDDLE, font=self.body)
 
 
+# ---------- Matematika dasar: diagram Venn ----------
+class Venn(Fit):
+    head = "DejaVu Serif"; tsize = 26
+    pad, gap = 0.15, 0.55
+
+    def pair(self, s, x, y, d, a=T.accent, b=T.ink):
+        oval(s, x, y, d, d, mix(a, WHITE, 0.55), line=a, lw=2.5)
+        oval(s, x + d * 0.62, y, d, d, mix(b, WHITE, 0.6), line=b, lw=2.5)
+
+    def cover(self, s, sl):
+        rect(s, 0, 0, W, H, T.ink)
+        oval(s, 8.1, 1.3, 3.6, 3.6, T.deep, line=T.amber, lw=3); oval(s, 9.8, 1.3, 3.6, 3.6, T.mid, line=WHITE, lw=3)
+        text(s, 10.15, 2.7, 1.2, 0.8, "A ∩ B", 22, True, WHITE, gap=0, align=PP_ALIGN.CENTER, font=self.head)
+        text(s, 0.8, 5.4, 11.7, 0.5, "p ∧ q   ∀x ∈ A   f : A → B   ∑   ∫", 20, color=T.amber, gap=0, font=self.head)
+        self.front(s, sl, 0.8, 0.8, 6.9, WHITE, SLATE, 44)
+
+    def chrome(self, s, n, sl):
+        text(s, 0.6, 0.35, 8, 0.3, self.kick(sl), 13, True, T.accent, gap=0)
+        self.title(s, 0.6, 0.75, 10.4, sl["title"])
+        self.pair(s, 11.2, 0.35, 0.85)
+        rect(s, 0.6, 1.62, 12.1, 0.02, T.line)
+        return (0.6, 1.85, 12.1, 4.95)
+
+    def mark(self, s, x, cy, i): oval(s, x, cy - 0.12, 0.24, 0.24, mix(T.accent, WHITE, 0.55), line=T.accent, lw=2)
+
+
 # ---------- Feature engineering: raw shapes into one shape ----------
 class Transform(Fit):
     head = "Liberation Sans"; tsize = 28
@@ -5695,7 +5721,7 @@ STYLES = {"terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "
           "dm": Funnel, "copy": Manuscript, "sosmed": Feed, "ads": Billboard, "ga": Report,
           "aidasar": Orbit, "aiprompt": Chat, "aillm": Tokens, "airag": Chunks, "aiagent": Loop, "aietika": Hazard,
           "excel": Spreadsheet, "word": Page, "ppt": Sorter, "powerbi": Canvas,
-          "numpy": Array, "statistika": Bell, "visualisasi": Bars, "streamlit": Widgets, "matematika": Chalk, "feature": Transform, "deploy-ml": Containers,
+          "numpy": Array, "statistika": Bell, "visualisasi": Bars, "streamlit": Widgets, "matematika": Chalk, "logika": Venn, "feature": Transform, "deploy-ml": Containers,
           "geopandas": Frame, "remote": Raster, "routing": Graph, "tiles": Pyramid}
 st = STYLES[spec["theme"]]()
 
