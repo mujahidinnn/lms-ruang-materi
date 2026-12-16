@@ -1,0 +1,391 @@
+{
+ "theme": "ngrx",
+ "deck": "NgRx: State Management Angular",
+ "kicker": "KELAS",
+ "subtitle": "Store, effects, entity, SignalStore, DevTools, dan pengujian state di Angular",
+ "slides": [
+  {
+   "title": "NgRx: State Management Angular"
+  },
+  {
+   "title": "Masalah state di aplikasi besar",
+   "kicker": "KENAPA STATE MANAGEMENT",
+   "bullets": [
+    "Banyak komponen membaca dan mengubah data yang sama",
+    "Data dikirim lewat input dan output berlapis-lapis",
+    "Sulit dilacak: siapa yang mengubah nilai ini, dan kapan?",
+    "State tersebar di banyak service tanpa aturan seragam",
+    "Bug muncul saat dua tempat mengubah data bersamaan"
+   ]
+  },
+  {
+   "title": "Kapan perlu store, kapan tidak",
+   "kicker": "KENAPA STATE MANAGEMENT",
+   "bullets": [
+    "Perlu: state dipakai banyak halaman, dilacak riwayatnya, atau tim besar",
+    "Tidak perlu: state lokal satu komponen, cukup signal",
+    "Tidak perlu: data server saja, cukup service dengan cache",
+    "Aturan praktis: mulai sederhana, naik tingkat saat terasa sakit",
+    "NgRx menambah kode; harganya sepadan hanya bila masalahnya nyata"
+   ],
+   "note": "Store bukan tempat menaruh semua variabel. Pakai untuk state yang benar-benar dibagi."
+  },
+  {
+   "title": "Alur satu arah NgRx",
+   "kicker": "KENAPA STATE MANAGEMENT",
+   "bullets": [
+    "Komponen mengirim action (kejadian) lewat dispatch",
+    "Reducer menghitung state baru dari state lama dan action",
+    "State tunggal tersimpan di Store, tidak diubah langsung",
+    "Selector memilih potongan state untuk komponen",
+    "Effects menangani side effect seperti HTTP, lalu mengirim action baru"
+   ]
+  },
+  {
+   "title": "Memasang NgRx",
+   "kicker": "ACTION DAN REDUCER",
+   "bullets": [
+    "Versi paket NgRx mengikuti versi mayor Angular (Angular 22 memakai NgRx 22)",
+    "ng add memasang paket dan mendaftarkan provider",
+    "provideStore() didaftarkan di app.config.ts",
+    "Paket terpisah: store, effects, entity, store-devtools, signals",
+    "SignalStore ada di @ngrx/signals, terpisah dari Store global"
+   ],
+   "code": "ng add @ngrx/store@latest\nng add @ngrx/effects@latest\nng add @ngrx/store-devtools@latest\nnpm install @ngrx/signals\n\n// app.config.ts\nproviders: [\n  provideStore(),\n  provideEffects(),\n]"
+  },
+  {
+   "title": "Action dengan createActionGroup",
+   "kicker": "ACTION DAN REDUCER",
+   "bullets": [
+    "Action = objek biasa berisi type dan data (payload)",
+    "Beri nama dari sudut pandang kejadian, bukan perintah",
+    "Tipe otomatis berbentuk [Sumber] Nama Kejadian",
+    "Nama creator dibuat camelCase dari nama kejadian",
+    "Dua kejadian bernama sama dalam satu grup ditolak kompiler"
+   ],
+   "code": "export const KeranjangActions = createActionGroup({\n  source: 'Keranjang',\n  events: {\n    'Item Ditambah': props<{ id: number }>(),\n    'Item Dikurangi': props<{ id: number }>(),\n    Dikosongkan: emptyProps(),\n  },\n});\n// type: '[Keranjang] Item Ditambah'"
+  },
+  {
+   "title": "Reducer dengan createReducer",
+   "kicker": "ACTION DAN REDUCER",
+   "bullets": [
+    "Reducer fungsi murni: (state, action) menghasilkan state baru",
+    "Daftarkan penangan tiap action dengan on()",
+    "Jangan ubah state lama; buat objek dan array baru",
+    "Tanpa penangan yang cocok, state dikembalikan apa adanya",
+    "State awal didefinisikan sekali sebagai initialState"
+   ],
+   "code": "const initialState: State = { items: [] };\n\nexport const reducer = createReducer(\n  initialState,\n  on(KeranjangActions.itemDitambah, (state, { id }) => ({\n    ...state,\n    items: [...state.items, { id, qty: 1 }],\n  })),\n  on(KeranjangActions.dikosongkan, () => initialState),\n);"
+  },
+  {
+   "title": "Dispatch dan aturan reducer murni",
+   "kicker": "ACTION DAN REDUCER",
+   "bullets": [
+    "Komponen memanggil store.dispatch(action) untuk melapor kejadian",
+    "Reducer tidak boleh memanggil HTTP, Date.now(), atau Math.random()",
+    "Hasil harus sama untuk masukan yang sama (dapat diprediksi)",
+    "Dalam mode pengembangan NgRx memberi peringatan bila state diubah langsung",
+    "Kemurnian membuat reducer mudah diuji dan DevTools bisa memutar ulang"
+   ],
+   "code": "private store = inject(Store);\n\ntambah(id: number) {\n  this.store.dispatch(KeranjangActions.itemDitambah({ id }));\n}"
+  },
+  {
+   "title": "Selector dengan createSelector",
+   "kicker": "SELECTOR DAN FEATURE",
+   "bullets": [
+    "Selector fungsi murni yang mengambil atau menghitung dari state",
+    "Selector bisa disusun dari selector lain",
+    "Hasil diingat (memoization): hitung ulang hanya bila masukan berubah",
+    "Letakkan hitungan turunan di selector, bukan di komponen",
+    "Properti projector memudahkan menguji tanpa store"
+   ],
+   "code": "export const selectTotal = createSelector(\n  selectItems,\n  selectHarga,\n  (items, harga) =>\n    items.reduce((t, i) => t + i.qty * harga[i.id], 0),\n);"
+  },
+  {
+   "title": "createFeature: reducer dan selector sekaligus",
+   "kicker": "SELECTOR DAN FEATURE",
+   "bullets": [
+    "Satu panggilan menghasilkan nama fitur, reducer, dan selector",
+    "Selector otomatis: selectKeranjangState dan satu per properti state",
+    "extraSelectors untuk selector turunan yang kamu tulis sendiri",
+    "Mengurangi kode berulang di file selector",
+    "Nama fitur menjadi kunci di state global"
+   ],
+   "code": "export const keranjangFeature = createFeature({\n  name: 'keranjang',\n  reducer,\n  extraSelectors: ({ selectItems }) => ({\n    selectJumlah: createSelector(selectItems,\n      (items) => items.reduce((n, i) => n + i.qty, 0)),\n  }),\n});"
+  },
+  {
+   "title": "Membaca store di komponen",
+   "kicker": "SELECTOR DAN FEATURE",
+   "bullets": [
+    "store.select(selector) menghasilkan Observable",
+    "store.selectSignal(selector) menghasilkan Signal siap pakai di template",
+    "Gunakan selectSignal agar gaya sama dengan signals Angular",
+    "Komponen hanya membaca lewat selector, mengubah lewat dispatch",
+    "Komponen tetap tipis: tidak tahu bentuk state mentah"
+   ],
+   "code": "@Component({\n  template: `<p>Total: {{ total() }}</p>`,\n})\nexport class RingkasanKeranjang {\n  private store = inject(Store);\n  total = this.store.selectSignal(selectTotal);\n}"
+  },
+  {
+   "title": "provideState dan fitur lazy",
+   "kicker": "SELECTOR DAN FEATURE",
+   "bullets": [
+    "provideStore() menyiapkan Store akar, bisa dengan reducer global",
+    "provideState(fitur) mendaftarkan fitur saat dibutuhkan",
+    "Pasang di providers rute agar state dimuat bersama rute lazy",
+    "Fitur yang belum dimuat tidak ada di state global",
+    "State fitur dibuat sekali dan hidup selama aplikasi berjalan"
+   ],
+   "code": "export const routes: Routes = [\n  {\n    path: 'keranjang',\n    providers: [\n      provideState(keranjangFeature),\n      provideEffects(KeranjangEffects),\n    ],\n    loadComponent: () => import('./keranjang-page'),\n  },\n];"
+  },
+  {
+   "title": "Kenapa butuh Effects",
+   "kicker": "EFFECTS",
+   "bullets": [
+    "Reducer murni, jadi tidak boleh memanggil HTTP",
+    "Side effect: HTTP, localStorage, timer, navigasi, notifikasi",
+    "Effects mendengarkan aliran semua action yang dikirim",
+    "Effect memfilter action tertentu, bekerja, lalu mengirim action hasil",
+    "Komponen cukup melapor niat; effect yang mengurus caranya"
+   ],
+   "note": "Pola: action pemicu, effect memanggil API, action sukses atau gagal, reducer mengubah state."
+  },
+  {
+   "title": "createEffect untuk memuat data HTTP",
+   "kicker": "EFFECTS",
+   "bullets": [
+    "Effect adalah class injectable dengan Actions dari inject(Actions)",
+    "ofType memilih action yang ditangani",
+    "Hasil effect harus action yang akan dikirim ulang ke store",
+    "Action sukses dan gagal ditangani reducer",
+    "Daftarkan class dengan provideEffects(...)"
+   ],
+   "code": "muat$ = createEffect(() =>\n  this.actions$.pipe(\n    ofType(ProdukActions.halamanDibuka),\n    exhaustMap(() => this.api.semua().pipe(\n      map((produk) => ProdukApi.berhasil({ produk })),\n      catchError((e) =>\n        of(ProdukApi.gagal({ pesan: e.message }))),\n    )),\n  ));"
+  },
+  {
+   "title": "Memilih operator flattening",
+   "kicker": "EFFECTS",
+   "bullets": [
+    "switchMap: batalkan permintaan lama, cocok untuk pencarian",
+    "concatMap: antre berurutan, cocok untuk simpan yang berurutan",
+    "exhaustMap: abaikan yang baru selagi sibuk, cocok untuk klik kirim",
+    "mergeMap: jalankan paralel, urutan hasil tidak terjamin",
+    "catchError ditaruh di dalam, supaya effect tidak mati saat error"
+   ],
+   "note": "Error yang lolos ke aliran luar mengakhiri effect selamanya."
+  },
+  {
+   "title": "Functional effects dan dispatch: false",
+   "kicker": "EFFECTS",
+   "bullets": [
+    "Sejak NgRx 15.2 effect bisa berupa fungsi, tanpa class",
+    "Tambahkan functional: true dan ambil layanan dengan inject()",
+    "Effect yang hanya tap (log, alert) memakai dispatch: false",
+    "Tanpa dispatch: false, effect yang tidak mengembalikan action menimbulkan error",
+    "Class dan fungsi boleh dicampur dalam satu aplikasi"
+   ],
+   "code": "export const tampilkanGalat = createEffect(\n  () => inject(Actions).pipe(\n    ofType(ProdukApi.gagal),\n    tap(({ pesan }) => alert(pesan)),\n  ),\n  { functional: true, dispatch: false },\n);"
+  },
+  {
+   "title": "Masalah menyimpan koleksi",
+   "kicker": "ENTITY",
+   "bullets": [
+    "Array biasa membuat pencarian per id lambat dan reducer berbelit",
+    "Update satu item berarti memetakan seluruh array",
+    "Normalisasi: simpan ids (urutan) dan entities (kamus per id)",
+    "Pencarian per id jadi akses kamus langsung",
+    "@ngrx/entity menyediakan pola ini siap pakai"
+   ]
+  },
+  {
+   "title": "createEntityAdapter",
+   "kicker": "ENTITY",
+   "bullets": [
+    "Adapter membuat state { ids, entities } dan fungsi pengubahnya",
+    "selectId opsional bila entitas punya properti id",
+    "sortComparer mengurutkan ids; false berarti tanpa urut",
+    "State fitur boleh menambah properti lain di atas EntityState",
+    "getInitialState menyiapkan state awal"
+   ],
+   "code": "export interface State extends EntityState<Produk> {\n  loading: boolean;\n}\nexport const adapter = createEntityAdapter<Produk>({\n  sortComparer: (a, b) => a.nama.localeCompare(b.nama),\n});\nexport const initialState: State = adapter.getInitialState({\n  loading: false,\n});"
+  },
+  {
+   "title": "Metode adapter dan selector entity",
+   "kicker": "ENTITY",
+   "bullets": [
+    "addOne, addMany, setAll, setOne, upsertOne, removeOne, removeMany",
+    "updateOne menerima { id, changes } dan menggabungkan perubahan",
+    "Dipakai di dalam on() sebagai pengganti kode manual",
+    "getSelectors memberi selectIds, selectEntities, selectAll, selectTotal",
+    "Sambungkan ke selector fitur agar bisa dipakai komponen"
+   ],
+   "code": "on(ProdukApi.berhasil, (state, { produk }) =>\n  adapter.setAll(produk, { ...state, loading: false })),\non(ProdukPage.hapus, (state, { id }) =>\n  adapter.removeOne(id, state)),\n\nconst { selectAll, selectTotal } = adapter.getSelectors();"
+  },
+  {
+   "title": "Apa itu SignalStore",
+   "kicker": "SIGNALS STORE",
+   "bullets": [
+    "Pustaka @ngrx/signals: store berbasis signal, lebih ringan dari Store global",
+    "Dibuat dengan fungsi signalStore() dan fitur withXxx yang dirangkai",
+    "Hasilnya service injectable, tanpa action dan reducer",
+    "Cocok untuk state fitur atau komponen; bisa juga global lewat providedIn: 'root'",
+    "Bukan pengganti penuh Store: tidak ada riwayat action seperti DevTools global"
+   ],
+   "note": "Dua alat NgRx yang berbeda: Store global (Redux) dan SignalStore (signal)."
+  },
+  {
+   "title": "withState dan withComputed",
+   "kicker": "SIGNALS STORE",
+   "bullets": [
+    "withState(initial) membuat signal untuk tiap properti state",
+    "Objek bersarang menjadi DeepSignal, dibaca store.filter.query()",
+    "withComputed menambah nilai turunan dari signal yang sudah ada",
+    "Fungsi biasa yang dikembalikan di withComputed dibungkus jadi computed",
+    "State harus berupa objek literal, bukan array atau primitif"
+   ],
+   "code": "export const ProdukStore = signalStore(\n  { providedIn: 'root' },\n  withState({ produk: [] as Produk[], loading: false }),\n  withComputed(({ produk }) => ({\n    jumlah: computed(() => produk().length),\n  })),\n);"
+  },
+  {
+   "title": "withMethods dan patchState",
+   "kicker": "SIGNALS STORE",
+   "bullets": [
+    "withMethods menambah method yang mengubah state atau menjalankan side effect",
+    "patchState(store, ...) mengubah state; langsung dari luar store dilarang",
+    "Secara bawaan state dilindungi (protectedState) dari perubahan luar",
+    "Layanan seperti HttpClient di-inject di dalam factory",
+    "Method bisa async dengan Promise untuk kasus sederhana"
+   ],
+   "code": "withMethods((store, api = inject(ProdukService)) => ({\n  tambah(p: Produk) {\n    patchState(store, (s) => ({ produk: [...s.produk, p] }));\n  },\n  async muat() {\n    patchState(store, { loading: true });\n    patchState(store, { produk: await api.semua(), loading: false });\n  },\n}))"
+  },
+  {
+   "title": "rxMethod dan tapResponse",
+   "kicker": "SIGNALS STORE",
+   "bullets": [
+    "rxMethod dari @ngrx/signals/rxjs-interop membuat method reaktif",
+    "Menerima nilai, signal, atau observable sebagai masukan",
+    "Dibersihkan otomatis saat injector dihancurkan",
+    "tapResponse dari @ngrx/operators menangani next dan error dengan aman",
+    "Cocok untuk pencarian dengan debounceTime dan switchMap"
+   ],
+   "code": "cari: rxMethod<string>(pipe(\n  debounceTime(300),\n  switchMap((q) => api.cari(q).pipe(\n    tapResponse({\n      next: (produk) => patchState(store, { produk }),\n      error: () => patchState(store, { loading: false }),\n    }),\n  )),\n)),"
+  },
+  {
+   "title": "withEntities dan withHooks",
+   "kicker": "SIGNALS STORE",
+   "bullets": [
+    "withEntities dari @ngrx/signals/entities menambah ids, entityMap, entities",
+    "Pengubah entity dipakai dengan patchState: addEntity, removeEntity, setAllEntities",
+    "updateEntity menerima { id, changes }",
+    "withHooks menjalankan onInit saat store dibuat dan onDestroy saat dibuang",
+    "onInit cocok untuk memuat data awal"
+   ],
+   "code": "export const TodoStore = signalStore(\n  withEntities<Todo>(),\n  withMethods((store) => ({\n    tambah: (t: Todo) => patchState(store, addEntity(t)),\n  })),\n  withHooks({ onInit: (store) => console.log(store.entities().length) }),\n);"
+  },
+  {
+   "title": "Redux DevTools",
+   "kicker": "DEVTOOLS DAN STRUKTUR",
+   "bullets": [
+    "Pasang ekstensi Redux DevTools di Chrome atau Firefox",
+    "Daftarkan provideStoreDevtools() di app.config.ts",
+    "Daftar action, state sesudah tiap action, dan selisih state",
+    "Time travel: lompat ke action tertentu atau lewati sebuah action",
+    "maxAge membatasi jumlah state yang disimpan; logOnly: !isDevMode() untuk produksi"
+   ],
+   "code": "provideStoreDevtools({\n  maxAge: 25,\n  logOnly: !isDevMode(),\n  autoPause: true,\n}),"
+  },
+  {
+   "title": "Struktur folder per fitur",
+   "kicker": "DEVTOOLS DAN STRUKTUR",
+   "bullets": [
+    "Kelompokkan per fitur, bukan per jenis file",
+    "Satu folder fitur berisi actions, reducer (atau feature), selectors, effects",
+    "State dibagi menurut domain: keranjang, produk, pengguna",
+    "Komponen halaman memakai selector dan dispatch, bukan state mentah",
+    "Beri file nama konsisten supaya mudah dicari"
+   ],
+   "code": "src/app/keranjang/\n  state/\n    keranjang.actions.ts\n    keranjang.reducer.ts\n    keranjang.selectors.ts\n    keranjang.effects.ts\n  keranjang-page.ts\n  keranjang.routes.ts"
+  },
+  {
+   "title": "Konvensi nama dan meta-reducer",
+   "kicker": "DEVTOOLS DAN STRUKTUR",
+   "bullets": [
+    "Action: [Sumber] Kejadian yang sudah terjadi, misalnya Item Ditambah",
+    "Pisahkan action halaman dan action API (Muat Berhasil, Muat Gagal)",
+    "Simpan state minimum; nilai turunan jadi selector",
+    "Meta-reducer membungkus reducer untuk logging atau reset state",
+    "Jangan menaruh nilai yang tak bisa diserialisasi (Date, fungsi, class) di state"
+   ],
+   "note": "Satu kejadian di UI boleh memicu banyak reducer. Itu kekuatan action sebagai kejadian."
+  },
+  {
+   "title": "Menguji reducer",
+   "kicker": "TESTING",
+   "bullets": [
+    "Reducer fungsi murni: panggil langsung tanpa TestBed",
+    "Uji: state awal, tiap action, dan action tak dikenal",
+    "Action tak dikenal harus mengembalikan referensi state yang sama",
+    "Pastikan state lama tidak berubah",
+    "Tes cepat dan stabil karena tanpa Angular"
+   ],
+   "code": "it('menambah item baru', () => {\n  const awal = { items: [] };\n  const baru = reducer(awal, KeranjangActions.itemDitambah({ id: 1 }));\n  expect(baru.items).toEqual([{ id: 1, qty: 1 }]);\n  expect(awal.items.length).toBe(0);\n});"
+  },
+  {
+   "title": "Menguji selector dan effect",
+   "kicker": "TESTING",
+   "bullets": [
+    "Selector: panggil selector.projector(...) dengan masukan langsung",
+    "Effect: provideMockActions dengan aliran action buatan",
+    "Layanan HTTP diganti tiruan agar tes tidak memanggil jaringan",
+    "Periksa action hasil, baik sukses maupun gagal",
+    "Effect waktu-sensitif diuji dengan marble atau TestScheduler"
+   ],
+   "code": "it('menghitung total', () => {\n  const hasil = selectTotal.projector(\n    [{ id: 1, qty: 2 }],\n    { 1: 5000 },\n  );\n  expect(hasil).toBe(10000);\n});"
+  },
+  {
+   "title": "Menguji komponen dan SignalStore",
+   "kicker": "TESTING",
+   "bullets": [
+    "provideMockStore({ initialState }) menggantikan Store sungguhan",
+    "overrideSelector menetapkan nilai selector tanpa membangun state",
+    "MockStore mencatat dispatch lewat spy atau scannedActions$",
+    "SignalStore diuji lewat TestBed.inject lalu panggil method dan baca signal",
+    "Uji perilaku yang terlihat, bukan detail internal"
+   ],
+   "code": "TestBed.configureTestingModule({\n  providers: [provideMockStore({ initialState })],\n});\nstore = TestBed.inject(MockStore);\nstore.overrideSelector(selectTotal, 25000);"
+  },
+  {
+   "title": "Service + signals vs NgRx",
+   "kicker": "PERBANDINGAN",
+   "bullets": [
+    "Service + signal: sedikit kode, tanpa pustaka tambahan",
+    "NgRx Store: alur tertib, riwayat action, DevTools, effect terpisah",
+    "Biaya NgRx: boilerplate dan kurva belajar",
+    "Biaya service biasa: aturan tiap tim bisa berbeda-beda",
+    "Keduanya sah; pilih sesuai ukuran tim dan kerumitan state"
+   ],
+   "code": "@Injectable({ providedIn: 'root' })\nexport class KeranjangService {\n  items = signal<Item[]>([]);\n  jumlah = computed(() => this.items().length);\n  tambah(i: Item) { this.items.update((a) => [...a, i]); }\n}"
+  },
+  {
+   "title": "Tiga pilihan: kapan memakai apa",
+   "kicker": "PERBANDINGAN",
+   "bullets": [
+    "Service + signal: state kecil sampai menengah, satu tim kecil",
+    "SignalStore: state fitur yang butuh struktur tanpa boilerplate Store",
+    "Store global: state lintas fitur, audit action, tim besar, DevTools penting",
+    "Boleh digabung: Store untuk inti aplikasi, SignalStore untuk fitur lokal",
+    "Jangan pindah ke NgRx sebelum ada masalah nyata yang diselesaikannya"
+   ],
+   "note": "Pertanyaan kunci: apakah kamu butuh riwayat dan jejak setiap perubahan?"
+  },
+  {
+   "title": "Penutup dan langkah lanjut",
+   "kicker": "PERBANDINGAN",
+   "bullets": [
+    "Ingat alurnya: action, reducer, store, selector, effect",
+    "State minimum di store, turunan di selector, side effect di effect",
+    "Uji reducer dan selector dulu; itu tes paling murah",
+    "Latih dengan proyek keranjang belanja di kelas ini",
+    "Lanjut: router-store, meta-reducer, dan pola fasad untuk aplikasi besar"
+   ]
+  }
+ ]
+}
