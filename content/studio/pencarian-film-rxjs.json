@@ -1,0 +1,450 @@
+{
+  "slug": "pencarian-film-rxjs",
+  "title": "Pencarian Film dengan Angular dan RxJS",
+  "summary": "Bangun pencarian sambil mengetik dengan Angular 22 dan RxJS: debounce, switchMap untuk membatalkan permintaan basi, coba lagi saat gagal, dan daftar tontonan dengan BehaviorSubject. Data lokal tanpa kunci API, 10 tes termasuk marble test, lalu deploy ke GitHub Pages.",
+  "level": "menengah",
+  "est_hours": 10,
+  "steps": [
+    {
+      "stage": "brief",
+      "slug": "kenali-masalah-pencarian",
+      "title": "Kenali masalah kotak pencarian",
+      "est_minutes": 20,
+      "body": "## Kotak pencarian yang terlihat mudah\n\nKamu diminta membuat **CariFilm**: pengunjung mengetik judul atau genre, daftar film muncul sambil mereka mengetik, dan film yang menarik bisa disimpan ke daftar tontonan.\n\nVersi naifnya (kirim permintaan setiap tombol ditekan, tampilkan apa pun yang datang) punya tiga penyakit:\n\n1. **Boros.** Mengetik \"komedi\" berarti enam permintaan, padahal cukup satu.\n2. **Balapan.** Jawaban untuk \"se\" bisa tiba sesudah jawaban \"senja\", lalu layar menampilkan hasil yang salah.\n3. **Rapuh.** Sekali server gagal, kotak pencarian ikut mati sampai halaman dimuat ulang.\n\nProyek ini menyelesaikan ketiganya dengan RxJS: `debounceTime`, `switchMap`, `retry`, dan `catchError`. Datanya film rekaan di berkas lokal, dijawab oleh server tiruan di dalam aplikasi, jadi tidak perlu kunci API dan kamu bisa membuat kegagalan kapan saja.\n\n## Yang perlu kamu kerjakan\n\n1. Salin `brief.md` dan isi bagian \"Untuk siapa\".\n2. Coba kotak pencarian di tiga situs yang kamu pakai. Catat apa yang terjadi saat hasil sedang dimuat, saat tidak ada hasil, dan saat internet dimatikan.",
+      "materials": [
+        {
+          "id": "film-brief",
+          "kind": "kode",
+          "name": "brief.md",
+          "lang": "md",
+          "content": "# CariFilm\n\n## Untuk siapa\n(isi: siapa yang memakai dan kapan)\n\n## Harus bisa\n- Mencari film berdasarkan judul atau genre sambil mengetik\n- Menunjukkan keadaan: menunggu ketikan, memuat, ada hasil, kosong, gagal\n- Mencoba lagi setelah gagal\n- Menyimpan daftar tontonan yang bertahan setelah halaman dimuat ulang\n\n## Tidak dikerjakan\n- Akun pengguna, pemutar video, database\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-brief-isi",
+          "text": "brief.md terisi, termasuk siapa pemakainya"
+        },
+        {
+          "id": "film-brief-amati",
+          "text": "Perilaku memuat, kosong, dan gagal di tiga kotak pencarian sudah dicatat"
+        }
+      ]
+    },
+    {
+      "stage": "brainstorming",
+      "slug": "petakan-keadaan-dan-kasus-tepi",
+      "title": "Petakan keadaan layar dan kasus tepi",
+      "est_minutes": 35,
+      "body": "## Layar selalu berada di satu keadaan\n\nSebelum menulis kode, daftar semua hal yang bisa dilihat pengunjung di area hasil:\n\n| Keadaan | Kapan | Yang tampil |\n| --- | --- | --- |\n| awal | kata kurang dari 2 huruf | ajakan mengetik |\n| memuat | permintaan sedang berjalan | \"Mencari ...\" |\n| sukses | jawaban tiba | jumlah dan kartu film, termasuk nol film |\n| gagal | dua percobaan gagal | pesan dan tombol Coba lagi |\n\nEmpat keadaan ini nanti menjadi satu tipe TypeScript. Tidak ada kombinasi aneh seperti \"memuat sekaligus gagal\".\n\n## Kasus tepi yang wajib dijawab\n\n- `\"  Senja \"` dan `\"senja\"` dianggap kata yang sama.\n- Pengunjung mengetik lalu menghapus lagi ke kata semula dalam 300 ms: tidak perlu meminta ulang.\n- Kata dikosongkan saat permintaan masih berjalan: permintaan dibatalkan, layar kembali ke awal.\n- `localStorage` berisi teks rusak: daftar tontonan dianggap kosong, aplikasi tetap jalan.\n\n## Yang perlu kamu kerjakan\n\nTambahkan minimal dua kasus tepi versimu ke tabel, lalu tulis keadaan mana yang harus muncul.",
+      "materials": [],
+      "checks": [
+        {
+          "id": "film-peta-keadaan",
+          "text": "Empat keadaan layar bisa kamu sebutkan tanpa melihat tabel"
+        },
+        {
+          "id": "film-peta-tepi",
+          "text": "Dua kasus tepi buatanmu sudah punya jawaban"
+        }
+      ]
+    },
+    {
+      "stage": "teknologi",
+      "slug": "pilih-angular-rxjs-dan-cek-alat",
+      "title": "Pilih Angular 22 dan RxJS, lalu cek alat",
+      "est_minutes": 30,
+      "body": "## Yang dipakai\n\n| Kebutuhan | Pilihan | Alasan singkat |\n| --- | --- | --- |\n| Framework | Angular 22 | Komponen standalone, `HttpClient`, dan perkakas tes sudah lengkap |\n| Aliran kejadian | RxJS 7.8 | Ketikan, waktu tunggu, pembatalan, dan coba lagi disusun sebagai operator |\n| Ke template | `toSignal` dan pipe `async` | Tidak perlu `subscribe` manual di komponen |\n| Server | Interceptor HTTP | Menjawab `/api/film` di browser, bisa dibuat lambat dan gagal |\n| Tes | Vitest dan `TestScheduler` | Waktu 300 ms diuji tanpa benar-benar menunggu |\n| Hosting | GitHub Pages | Gratis, dan Actions menjalankan tes sebelum menerbitkan |\n\n## Signals atau RxJS?\n\nSignal cocok untuk **nilai saat ini**. RxJS cocok untuk **kejadian sepanjang waktu**: \"tunggu ketikan berhenti, batalkan yang lama, ulangi sekali\". Di proyek ini RxJS mengurus waktunya, lalu hasil akhirnya diubah menjadi signal untuk dibaca template.\n\n## Yang perlu kamu kerjakan\n\n1. Jalankan `cek-alat.sh`. Angular 22 butuh Node.js `^22.22.3`, `^24.15.0`, atau 26 ke atas.\n2. Siapkan akun GitHub.\n3. Baca pengantar Observable di rxjs.dev, lalu jelaskan beda Observable dan Promise dengan kata-katamu sendiri.",
+      "materials": [
+        {
+          "id": "film-cek-alat",
+          "kind": "kode",
+          "name": "cek-alat.sh",
+          "lang": "bash",
+          "content": "node -v\nnpm -v\ngit --version\nnpx -y @angular/cli@22 version\n"
+        },
+        {
+          "id": "film-doc-rxjs",
+          "kind": "tautan",
+          "name": "RxJS: Observable",
+          "url": "https://rxjs.dev/guide/observable"
+        },
+        {
+          "id": "film-doc-interop",
+          "kind": "tautan",
+          "name": "Angular: toSignal",
+          "url": "https://angular.dev/ecosystem/rxjs-interop"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-tek-node",
+          "text": "node -v memenuhi syarat Angular 22"
+        },
+        {
+          "id": "film-tek-observable",
+          "text": "Beda Observable dan Promise sudah bisa kamu jelaskan"
+        }
+      ]
+    },
+    {
+      "stage": "merancang",
+      "slug": "rancang-aliran-operator",
+      "title": "Rancang aliran operator",
+      "est_minutes": 50,
+      "body": "## Satu pipa dari ketikan ke layar\n\n![Baca dari kiri ke kanan: setiap operator menyelesaikan satu masalah dari brief](/studio/pencarian-film-rxjs/alur-operator.svg)\n\n## Mengapa switchMap\n\nSetiap kata baru memulai satu permintaan. `switchMap` **membuang langganan lama** begitu kata baru datang, sehingga jawaban yang basi tidak pernah sampai ke layar. `HttpClient` ikut membatalkan permintaannya.\n\n![Bandingkan baris atas dan bawah: tanpa switchMap, jawaban lama yang lambat menimpa jawaban baru](/studio/pencarian-film-rxjs/balapan.svg)\n\n| Operator | Perilaku saat kata baru datang | Cocok untuk |\n| --- | --- | --- |\n| `switchMap` | batalkan yang lama | pencarian |\n| `mergeMap` | jalankan semuanya | unggah banyak berkas |\n| `concatMap` | antre berurutan | menyimpan perubahan |\n| `exhaustMap` | abaikan yang baru | tombol masuk |\n\n## Letak catchError\n\n`catchError` dipasang **di dalam** `switchMap`, pada permintaannya. Kalau dipasang di pipa luar, satu kegagalan menyelesaikan seluruh aliran dan kotak pencarian berhenti bekerja.\n\n## Berkas yang akan dibuat\n\n- `film.ts`, `api-tiruan.ts`, `film-api.ts`: data dan server tiruan\n- `alur-pencarian.ts`: pipa di atas, fungsi biasa tanpa Angular\n- `daftar-tontonan.ts`: state tersimpan dengan `BehaviorSubject`\n- `app.ts`, `app.html`: tampilan\n\n## Yang perlu kamu kerjakan\n\nGambar ulang pipa di atas di kertas, lalu sketsa halaman untuk layar HP: kotak cari, hasil, daftar tontonan.",
+      "materials": [
+        {
+          "id": "film-doc-switchmap",
+          "kind": "tautan",
+          "name": "RxJS: switchMap",
+          "url": "https://rxjs.dev/api/operators/switchMap"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-rancang-pipa",
+          "text": "Alasan memakai switchMap dan bukan mergeMap sudah jelas"
+        },
+        {
+          "id": "film-rancang-catch",
+          "text": "Kamu tahu akibat catchError di pipa luar"
+        },
+        {
+          "id": "film-rancang-sketsa",
+          "text": "Sketsa layar HP sudah ada"
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "siapkan-proyek-angular",
+      "title": "Siapkan proyek Angular",
+      "est_minutes": 30,
+      "body": "## Target\n\nAplikasi menyala di `http://localhost:4200/` dengan judul CariFilm.\n\n## Langkah-langkah\n\n1. Jalankan `setup.sh` baris demi baris. CLI membuat folder, memasang paket, dan membuat commit git pertama. Jawaban soal analytics bebas.\n2. Ganti isi `src/app/app.html` dengan satu baris `<h1>CariFilm</h1>`.\n3. Ganti isi `src/styles.css` dengan versi di bagian Bahan.\n4. Di `src/index.html`, ubah `lang=\"en\"` menjadi `lang=\"id\"`.\n5. Jalankan `npm start`, buka alamatnya, lalu hentikan dengan Ctrl+C.\n6. Commit: `git add -A` lalu `git commit -m \"Kerangka CariFilm\"`.\n\n`app.spec.ts` bawaan dihapus karena memeriksa halaman sambutan yang sudah kamu ganti. Tesnya ditulis ulang di langkah Uji.",
+      "materials": [
+        {
+          "id": "film-setup",
+          "kind": "kode",
+          "name": "setup.sh",
+          "lang": "bash",
+          "content": "npx -y @angular/cli@22 new cari-film --defaults --style=css --ssr=false --routing=false --ai-config=none\ncd cari-film\nrm src/app/app.spec.ts\nnpm start\n"
+        },
+        {
+          "id": "film-styles",
+          "kind": "kode",
+          "name": "src/styles.css",
+          "lang": "css",
+          "content": ":root {\n  --tinta: #1c211a;\n  --kertas: #f7f8f2;\n  --garis: #d5d9cb;\n  --hijau: #3f6212;\n  --muda: #e3edc8;\n  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;\n  color: var(--tinta);\n  background: var(--kertas);\n}\n* { box-sizing: border-box; }\nbody { margin: 0; }\nheader, main { max-width: 64rem; margin: 0 auto; padding: 1rem; }\nh1 { margin: 0 0 0.75rem; font-size: 1.6rem; }\nh2 { margin: 0; font-size: 1.1rem; }\nlabel { display: block; margin-bottom: 0.25rem; font-weight: 600; }\ninput, button {\n  font: inherit; min-height: 2.75rem; padding: 0.5rem 0.75rem;\n  border: 1px solid var(--garis); border-radius: 0.5rem; background: #fff; color: inherit;\n}\ninput { width: 100%; }\nbutton { cursor: pointer; font-weight: 600; }\nbutton[aria-pressed='true'] { background: var(--hijau); border-color: var(--hijau); color: #fff; }\n:focus-visible { outline: 3px solid #84a83a; outline-offset: 2px; }\nmain { display: grid; gap: 1.5rem; }\n@media (min-width: 48rem) { main { grid-template-columns: 1fr 18rem; align-items: start; } }\nul { list-style: none; margin: 0; padding: 0; }\n.kisi { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }\n.kartu { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; background: #fff; border: 1px solid var(--garis); border-radius: 0.75rem; padding: 1rem; }\n.kartu p { margin: 0; }\n.kartu button { margin-top: auto; }\n.info { font-size: 0.85rem; color: var(--hijau); font-weight: 700; }\naside { background: var(--muda); border-radius: 0.75rem; padding: 1rem; }\naside li { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; margin-top: 0.5rem; }\n.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }\n"
+        },
+        {
+          "id": "film-doc-cli",
+          "kind": "tautan",
+          "name": "Angular: instalasi",
+          "url": "https://angular.dev/installation"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-siap-jalan",
+          "text": "Judul CariFilm tampil di localhost:4200"
+        },
+        {
+          "id": "film-siap-commit",
+          "text": "Commit kerangka sudah dibuat"
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "data-dan-server-tiruan",
+      "title": "Buat data film dan server tiruan",
+      "est_minutes": 60,
+      "body": "## Server tanpa server\n\n`apiTiruan` adalah interceptor: semua permintaan `HttpClient` lewat sini lebih dulu. Permintaan ke `/api/film?q=...` dijawab dari `public/data/film.json`, dengan dua sifat sengaja:\n\n- **Kata pendek lebih lambat** (`se` 1,6 detik, `senja` 0,4 detik), supaya balapan jawaban mudah dipancing.\n- **Kata `error` selalu gagal** dengan status 500.\n\nKarena dijawab di dalam aplikasi, permintaan `/api/film` **tidak muncul di tab Network**. Jejaknya ada di Console: `minta`, `selesai`, `gagal`, atau `dibatalkan`.\n\n## Langkah-langkah\n\n1. Buat `public/data/film.json`, `src/app/film.ts`, `src/app/api-tiruan.ts`, dan `src/app/film-api.ts`.\n2. Ganti `src/app/app.config.ts` untuk memasang `HttpClient` beserta interceptor.\n3. Buat `src/app/film.spec.ts`, lalu jalankan `npm test -- --watch=false`. Harus **3 tes lulus**.\n4. Commit: `Data film dan server tiruan`.\n\nSemua film di berkas data adalah rekaan. Silakan tambah judulmu sendiri dengan `id` yang belum dipakai.",
+      "materials": [
+        {
+          "id": "film-data",
+          "kind": "kode",
+          "name": "public/data/film.json",
+          "lang": "json",
+          "content": "[\n  {\"id\": 1, \"judul\": \"Senja di Pelabuhan\", \"tahun\": 2019, \"genre\": \"Drama\", \"sinopsis\": \"Seorang nelayan tua menunggu kapal anaknya yang tak kunjung pulang.\"},\n  {\"id\": 2, \"judul\": \"Senandung Sawah\", \"tahun\": 2021, \"genre\": \"Keluarga\", \"sinopsis\": \"Dua kakak beradik menghidupkan lagi lagu panen di desanya.\"},\n  {\"id\": 3, \"judul\": \"Sandi Terakhir\", \"tahun\": 2022, \"genre\": \"Misteri\", \"sinopsis\": \"Arsiparis menemukan pesan rahasia di dalam buku resep lama.\"},\n  {\"id\": 4, \"judul\": \"Hujan Bulan Juli\", \"tahun\": 2018, \"genre\": \"Romantis\", \"sinopsis\": \"Dua penyiar radio bertukar cerita tanpa pernah bertemu.\"},\n  {\"id\": 5, \"judul\": \"Hutan Sunyi\", \"tahun\": 2020, \"genre\": \"Petualangan\", \"sinopsis\": \"Tim peneliti tersesat di hutan yang tidak tercatat di peta.\"},\n  {\"id\": 6, \"judul\": \"Kopi Tengah Malam\", \"tahun\": 2023, \"genre\": \"Komedi\", \"sinopsis\": \"Warung kopi kecil mendadak ramai karena salah paham di internet.\"},\n  {\"id\": 7, \"judul\": \"Kota Tanpa Jam\", \"tahun\": 2024, \"genre\": \"Fiksi Ilmiah\", \"sinopsis\": \"Semua jam di kota berhenti, hanya satu gadis yang menyadarinya.\"},\n  {\"id\": 8, \"judul\": \"Kompas Nenek\", \"tahun\": 2017, \"genre\": \"Keluarga\", \"sinopsis\": \"Kompas rusak menuntun seorang anak ke masa muda neneknya.\"},\n  {\"id\": 9, \"judul\": \"Layang Merah\", \"tahun\": 2016, \"genre\": \"Drama\", \"sinopsis\": \"Lomba layang-layang mempertemukan dua sahabat lama.\"},\n  {\"id\": 10, \"judul\": \"Langit Kedua\", \"tahun\": 2025, \"genre\": \"Fiksi Ilmiah\", \"sinopsis\": \"Pilot muda menemukan awan yang menyimpan rekaman suara.\"},\n  {\"id\": 11, \"judul\": \"Pasar Terapung\", \"tahun\": 2019, \"genre\": \"Komedi\", \"sinopsis\": \"Pedagang perahu berebut pelanggan dengan cara yang makin aneh.\"},\n  {\"id\": 12, \"judul\": \"Peta yang Hilang\", \"tahun\": 2022, \"genre\": \"Petualangan\", \"sinopsis\": \"Kartografer mencari pulau yang terhapus dari semua atlas.\"},\n  {\"id\": 13, \"judul\": \"Rumah di Atas Awan\", \"tahun\": 2020, \"genre\": \"Keluarga\", \"sinopsis\": \"Keluarga pemetik teh mempertahankan rumah di puncak bukit.\"},\n  {\"id\": 14, \"judul\": \"Robot Penjual Bakso\", \"tahun\": 2023, \"genre\": \"Komedi\", \"sinopsis\": \"Robot bekas belajar meracik kuah dari pemiliknya yang cerewet.\"},\n  {\"id\": 15, \"judul\": \"Malam Seribu Lampion\", \"tahun\": 2018, \"genre\": \"Romantis\", \"sinopsis\": \"Perajin lampion mendapat pesanan dari orang tak dikenal.\"},\n  {\"id\": 16, \"judul\": \"Mercusuar Terakhir\", \"tahun\": 2021, \"genre\": \"Misteri\", \"sinopsis\": \"Penjaga mercusuar menerima sinyal dari kapal yang sudah lama karam.\"},\n  {\"id\": 17, \"judul\": \"Bayang di Stasiun\", \"tahun\": 2024, \"genre\": \"Misteri\", \"sinopsis\": \"Penumpang yang sama muncul di setiap kereta terakhir.\"},\n  {\"id\": 18, \"judul\": \"Bintang Lapangan\", \"tahun\": 2025, \"genre\": \"Drama\", \"sinopsis\": \"Tim futsal kampung berlatih di atap pasar demi satu turnamen.\"}\n]\n"
+        },
+        {
+          "id": "film-film",
+          "kind": "kode",
+          "name": "src/app/film.ts",
+          "lang": "ts",
+          "content": "export interface Film {\n  id: number;\n  judul: string;\n  tahun: number;\n  genre: string;\n  sinopsis: string;\n}\n\n// Cocok di judul atau genre, tanpa membedakan huruf besar dan kecil.\nexport function cariFilm(daftar: Film[], kata: string): Film[] {\n  const q = kata.trim().toLowerCase();\n  return daftar.filter((f) => `${f.judul} ${f.genre}`.toLowerCase().includes(q));\n}\n"
+        },
+        {
+          "id": "film-api-tiruan",
+          "kind": "kode",
+          "name": "src/app/api-tiruan.ts",
+          "lang": "ts",
+          "content": "import { HttpErrorResponse, HttpInterceptorFn, HttpParams, HttpResponse } from '@angular/common/http';\nimport { finalize, map, switchMap, tap, throwError, timer } from 'rxjs';\nimport { cariFilm, Film } from './film';\n\n// Kata pendek sengaja dibuat lebih lambat, seperti server yang harus memilah lebih banyak data.\nexport const jeda = (q: string) => Math.max(200, 2400 - q.length * 400);\n\n// \"Server\" tiruan: menjawab GET /api/film?q=... dari public/data/film.json.\nexport const apiTiruan: HttpInterceptorFn = (req, next) => {\n  if (req.url !== '/api/film') return next(req);\n\n  const q = req.params.get('q') ?? '';\n  let terjawab = false;\n  console.info(`minta: ${q}`);\n\n  return timer(jeda(q)).pipe(\n    switchMap(() =>\n      // Ketik \"error\" untuk memancing kegagalan server.\n      q === 'error'\n        ? throwError(() => new HttpErrorResponse({ status: 500, url: req.url }))\n        : next(req.clone({ url: 'data/film.json', params: new HttpParams() })),\n    ),\n    map((e) => (e instanceof HttpResponse ? e.clone({ body: cariFilm(e.body as Film[], q) }) : e)),\n    tap({\n      next: (e) => {\n        if (!(e instanceof HttpResponse)) return;\n        terjawab = true;\n        console.info(`selesai: ${q}`);\n      },\n      error: () => {\n        terjawab = true;\n        console.info(`gagal: ${q}`);\n      },\n    }),\n    finalize(() => {\n      if (!terjawab) console.info(`dibatalkan: ${q}`);\n    }),\n  );\n};\n"
+        },
+        {
+          "id": "film-film-api",
+          "kind": "kode",
+          "name": "src/app/film-api.ts",
+          "lang": "ts",
+          "content": "import { HttpClient } from '@angular/common/http';\nimport { inject, Injectable } from '@angular/core';\nimport { Film } from './film';\n\n@Injectable({ providedIn: 'root' })\nexport class FilmApi {\n  private http = inject(HttpClient);\n\n  cari(q: string) {\n    return this.http.get<Film[]>('/api/film', { params: { q } });\n  }\n}\n"
+        },
+        {
+          "id": "film-config",
+          "kind": "kode",
+          "name": "src/app/app.config.ts",
+          "lang": "ts",
+          "content": "import { provideHttpClient, withInterceptors } from '@angular/common/http';\nimport { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';\nimport { apiTiruan } from './api-tiruan';\n\nexport const appConfig: ApplicationConfig = {\n  providers: [\n    provideBrowserGlobalErrorListeners(),\n    provideHttpClient(withInterceptors([apiTiruan])),\n  ],\n};\n"
+        },
+        {
+          "id": "film-film-spec",
+          "kind": "kode",
+          "name": "src/app/film.spec.ts",
+          "lang": "ts",
+          "content": "import { cariFilm, Film } from './film';\n\nconst data: Film[] = [\n  { id: 1, judul: 'Senja di Pelabuhan', tahun: 2019, genre: 'Drama', sinopsis: '' },\n  { id: 2, judul: 'Kopi Tengah Malam', tahun: 2023, genre: 'Komedi', sinopsis: '' },\n];\nconst judul = (kata: string) => cariFilm(data, kata).map((f) => f.judul);\n\ndescribe('cariFilm', () => {\n  it('mencocokkan judul tanpa membedakan huruf besar', () => {\n    expect(judul('SENJA')).toEqual(['Senja di Pelabuhan']);\n  });\n\n  it('mencocokkan genre', () => {\n    expect(judul('komedi')).toEqual(['Kopi Tengah Malam']);\n  });\n\n  it('mengembalikan daftar kosong kalau tidak ada yang cocok', () => {\n    expect(judul('zzz')).toEqual([]);\n  });\n});\n"
+        },
+        {
+          "id": "film-doc-interceptor",
+          "kind": "tautan",
+          "name": "Angular: interceptor HTTP",
+          "url": "https://angular.dev/guide/http/interceptors"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-data-tes",
+          "text": "3 tes cariFilm lulus"
+        },
+        {
+          "id": "film-data-paham",
+          "text": "Kamu tahu mengapa /api/film tidak muncul di tab Network"
+        },
+        {
+          "id": "film-data-commit",
+          "text": "Commit data sudah dibuat"
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "alur-pencarian-rxjs",
+      "title": "Susun alur pencarian dengan operator",
+      "est_minutes": 90,
+      "body": "## Inti proyek\n\n`alurPencarian` menerima dua Observable (ketikan dan tombol Coba lagi) serta satu fungsi pencari, lalu mengeluarkan `Keadaan`. Tidak ada Angular di dalamnya, jadi bisa diuji dengan waktu tiruan.\n\n## Langkah-langkah\n\n1. Buat `src/app/alur-pencarian.ts`.\n2. Buat `src/app/alur-pencarian.spec.ts` dan jalankan `npm test -- --watch=false`. Harus **8 tes lulus**.\n3. Baca marble di tes kedua: `\"se\"` diminta pada 300 ms, `\"ko\"` datang sebelum jawabannya, dan hasil `\"se\"` tidak pernah keluar.\n4. Ganti `switchMap` dengan `mergeMap` (impor dan pemakaiannya), jalankan tes, lihat tes pembatalan gagal. Kembalikan.\n5. Commit: `Alur pencarian RxJS`.\n\n## Operator demi operator\n\n- `map` merapikan kata **sebelum** dibandingkan.\n- `debounceTime(300)` menunggu ketikan diam 300 ms.\n- `distinctUntilChanged` menahan kata yang sama dengan sebelumnya.\n- `combineLatest` dengan `ulang$` memancarkan ulang kata terakhir saat Coba lagi ditekan, melewati penahan di atas.\n- `retry({ count: 1, delay: 500 })` mencoba sekali lagi. `catchError` mengubah kegagalan menjadi keadaan biasa.\n- `startWith` memancarkan \"memuat\" sebelum jawaban tiba.",
+      "materials": [
+        {
+          "id": "film-alur",
+          "kind": "kode",
+          "name": "src/app/alur-pencarian.ts",
+          "lang": "ts",
+          "content": "import {\n  catchError,\n  combineLatest,\n  debounceTime,\n  distinctUntilChanged,\n  map,\n  Observable,\n  of,\n  retry,\n  startWith,\n  switchMap,\n} from 'rxjs';\nimport { Film } from './film';\n\nexport type Keadaan =\n  | { status: 'awal' }\n  | { status: 'memuat'; q: string }\n  | { status: 'sukses'; q: string; film: Film[] }\n  | { status: 'gagal'; q: string };\n\nexport function alurPencarian(\n  ketikan$: Observable<string>,\n  ulang$: Observable<void>,\n  cari: (q: string) => Observable<Film[]>,\n): Observable<Keadaan> {\n  const kata$ = ketikan$.pipe(\n    map((teks) => teks.trim().toLowerCase()),\n    debounceTime(300),\n    distinctUntilChanged(),\n  );\n\n  // ulang$ memancarkan kata yang sama sekali lagi, untuk tombol \"Coba lagi\".\n  return combineLatest([kata$, ulang$.pipe(startWith(undefined))]).pipe(\n    switchMap(([q]) => {\n      if (q.length < 2) return of<Keadaan>({ status: 'awal' });\n      return cari(q).pipe(\n        retry({ count: 1, delay: 500 }),\n        map((film): Keadaan => ({ status: 'sukses', q, film })),\n        catchError(() => of<Keadaan>({ status: 'gagal', q })),\n        startWith<Keadaan>({ status: 'memuat', q }),\n      );\n    }),\n  );\n}\n"
+        },
+        {
+          "id": "film-alur-spec",
+          "kind": "kode",
+          "name": "src/app/alur-pencarian.spec.ts",
+          "lang": "ts",
+          "content": "import { map, Observable, of, throwError, timer } from 'rxjs';\nimport { TestScheduler } from 'rxjs/testing';\nimport { alurPencarian } from './alur-pencarian';\nimport { Film } from './film';\n\nconst film = (judul: string): Film => ({ id: 1, judul, tahun: 2020, genre: 'Drama', sinopsis: '' });\n\n// Di dalam run(), satu \"-\" adalah 1 ms waktu tiruan. Tidak ada yang benar-benar menunggu.\nconst scheduler = () => new TestScheduler((nyata, harapan) => expect(nyata).toEqual(harapan));\n\ndescribe('alurPencarian', () => {\n  it('menunggu ketikan berhenti 300 ms, lalu hanya mencari kata terakhir', () => {\n    scheduler().run(({ hot, expectObservable }) => {\n      const diminta: string[] = [];\n      const ketikan$ = hot('a 100ms b 100ms c', { a: 'se', b: 'sen', c: 'senj' });\n      const cari = (q: string) => {\n        diminta.push(q);\n        return of([film(q)]);\n      };\n\n      // c datang di 202 ms, hasilnya keluar 300 ms kemudian.\n      expectObservable(alurPencarian(ketikan$, hot('-'), cari)).toBe('502ms (ms)', {\n        m: { status: 'memuat', q: 'senj' },\n        s: { status: 'sukses', q: 'senj', film: [film('senj')] },\n      });\n    });\n  });\n\n  it('membatalkan permintaan lama saat kata berganti', () => {\n    scheduler().run(({ hot, expectObservable }) => {\n      const ketikan$ = hot('a 499ms b', { a: 'se', b: 'ko' });\n      // \"se\" butuh 1000 ms, \"ko\" hanya 100 ms.\n      const cari = (q: string) => timer(q === 'se' ? 1000 : 100).pipe(map(() => [film(q)]));\n\n      expectObservable(alurPencarian(ketikan$, hot('-'), cari)).toBe('300ms m 499ms n 99ms s', {\n        m: { status: 'memuat', q: 'se' },\n        n: { status: 'memuat', q: 'ko' },\n        s: { status: 'sukses', q: 'ko', film: [film('ko')] },\n      });\n    });\n  });\n\n  it('mencoba sekali lagi, lalu melapor gagal tanpa mematikan aliran', () => {\n    scheduler().run(({ hot, expectObservable }) => {\n      const ketikan$ = hot('a 999ms b', { a: 'error', b: 'ko' });\n      const cari = (q: string): Observable<Film[]> =>\n        q === 'error'\n          ? throwError(() => new Error('500'))\n          : of([film(q)]);\n\n      expectObservable(alurPencarian(ketikan$, hot('-'), cari)).toBe('300ms m 499ms g 499ms (ns)', {\n        m: { status: 'memuat', q: 'error' },\n        g: { status: 'gagal', q: 'error' },\n        n: { status: 'memuat', q: 'ko' },\n        s: { status: 'sukses', q: 'ko', film: [film('ko')] },\n      });\n    });\n  });\n\n  it('mengulang kata yang sama saat tombol Coba lagi ditekan', () => {\n    scheduler().run(({ hot, expectObservable }) => {\n      const ketikan$ = hot('a', { a: 'ko' });\n      const ulang$ = hot<void>('500ms u', { u: undefined });\n      const cari = (q: string) => of([film(q)]);\n\n      expectObservable(alurPencarian(ketikan$, ulang$, cari)).toBe('300ms (ms) 196ms (ms)', {\n        m: { status: 'memuat', q: 'ko' },\n        s: { status: 'sukses', q: 'ko', film: [film('ko')] },\n      });\n    });\n  });\n\n  it('tidak mencari kata yang kurang dari 2 huruf', () => {\n    scheduler().run(({ hot, expectObservable }) => {\n      const cari = () => throwError(() => new Error('tidak boleh dipanggil'));\n\n      expectObservable(alurPencarian(hot('a', { a: ' k ' }), hot('-'), cari)).toBe('300ms w', {\n        w: { status: 'awal' },\n      });\n    });\n  });\n});\n"
+        },
+        {
+          "id": "film-doc-marble",
+          "kind": "tautan",
+          "name": "RxJS: marble testing",
+          "url": "https://rxjs.dev/guide/testing/marble-testing"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-alur-tes",
+          "text": "8 tes lulus"
+        },
+        {
+          "id": "film-alur-rusak",
+          "text": "Tes pembatalan gagal saat memakai mergeMap, lalu kodenya dikembalikan"
+        },
+        {
+          "id": "film-alur-commit",
+          "text": "Commit alur pencarian sudah dibuat"
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "daftar-tontonan-behaviorsubject",
+      "title": "Simpan daftar tontonan dengan BehaviorSubject",
+      "est_minutes": 45,
+      "body": "## State yang selalu punya nilai\n\n`BehaviorSubject` menyimpan nilai terakhir dan langsung memberikannya kepada pelanggan baru. Itu yang dibutuhkan daftar tontonan: komponen yang baru muncul harus segera tahu isinya.\n\n## Langkah-langkah\n\n1. Buat `src/app/daftar-tontonan.ts`.\n2. Commit: `Service daftar tontonan`.\n\n## Yang perlu dipahami\n\n- Subject-nya `private`. Luar service hanya melihat `film$` dan `id$`, dan mengubah lewat `ubah()`.\n- `ubah()` membuat array baru, tidak memakai `push`, sehingga setiap perubahan jelas.\n- `id$` adalah turunan berisi `Set` untuk mengecek cepat apakah sebuah film sudah disimpan.\n- `baca()` tahan terhadap isi penyimpanan yang rusak.",
+      "materials": [
+        {
+          "id": "film-tontonan",
+          "kind": "kode",
+          "name": "src/app/daftar-tontonan.ts",
+          "lang": "ts",
+          "content": "import { Injectable } from '@angular/core';\nimport { BehaviorSubject, map, skip } from 'rxjs';\nimport { Film } from './film';\n\nexport const KUNCI = 'cari-film.tontonan';\n\nfunction baca(): Film[] {\n  try {\n    const isi: unknown = JSON.parse(localStorage.getItem(KUNCI) ?? '[]');\n    return Array.isArray(isi) ? isi : [];\n  } catch {\n    return [];\n  }\n}\n\n@Injectable({ providedIn: 'root' })\nexport class DaftarTontonan {\n  private readonly isi = new BehaviorSubject<Film[]>(baca());\n\n  readonly film$ = this.isi.asObservable();\n  readonly id$ = this.isi.pipe(map((daftar) => new Set(daftar.map((f) => f.id))));\n\n  constructor() {\n    // skip(1): nilai awal berasal dari penyimpanan, tidak perlu ditulis balik.\n    this.isi.pipe(skip(1)).subscribe((daftar) => localStorage.setItem(KUNCI, JSON.stringify(daftar)));\n  }\n\n  ubah(film: Film) {\n    const daftar = this.isi.value;\n    const ada = daftar.some((f) => f.id === film.id);\n    this.isi.next(ada ? daftar.filter((f) => f.id !== film.id) : [...daftar, film]);\n  }\n}\n"
+        },
+        {
+          "id": "film-doc-subject",
+          "kind": "tautan",
+          "name": "RxJS: Subject",
+          "url": "https://rxjs.dev/guide/subject"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-tonton-build",
+          "text": "npm run build selesai tanpa error"
+        },
+        {
+          "id": "film-tonton-private",
+          "text": "Komponen tidak bisa memanggil next() pada Subject"
+        },
+        {
+          "id": "film-tonton-commit",
+          "text": "Commit service sudah dibuat"
+        }
+      ]
+    },
+    {
+      "stage": "ngoding",
+      "slug": "tampilan-hasil-pencarian",
+      "title": "Sambungkan alur ke tampilan",
+      "est_minutes": 75,
+      "body": "## Komponen yang tipis\n\n`app.ts` hanya menyediakan dua `Subject` (ketikan dan coba lagi) dan mengubah hasil pipa menjadi signal dengan `toSignal`. Langganan dan penutupannya diurus Angular.\n\n## Langkah-langkah\n\n1. Ganti `src/app/app.ts` dan `src/app/app.html`, lalu hapus `src/app/app.css`.\n2. Jalankan `npm start` dan buka Console browser.\n3. Ketik `se`, tunggu sampai tulisan \"Mencari\" muncul, lalu lanjutkan `nja`. Console menulis `dibatalkan: se`, dan hanya hasil \"senja\" yang tampil.\n4. Ketik `error`. Setelah dua percobaan, muncul pesan gagal dan tombol Coba lagi. Ganti katanya: pencarian tetap bekerja.\n5. Simpan dua film, muat ulang halaman, pastikan daftarnya masih ada.\n6. Persempit jendela sampai 320 px. Tidak boleh ada gulir ke samping.\n7. Commit: `Tampilan pencarian`.\n\n![Hasil akhirnya: kartu film di kiri, daftar tontonan di kanan](/studio/pencarian-film-rxjs/hasil.webp)\n\nTeks status memakai `role=\"status\"` sehingga pembaca layar mengumumkan perubahan. Tombol Simpan membawa judul film di teks tersembunyi agar tiap tombol bisa dibedakan.",
+      "materials": [
+        {
+          "id": "film-app",
+          "kind": "kode",
+          "name": "src/app/app.ts",
+          "lang": "ts",
+          "content": "import { AsyncPipe } from '@angular/common';\nimport { Component, inject } from '@angular/core';\nimport { toSignal } from '@angular/core/rxjs-interop';\nimport { Subject } from 'rxjs';\nimport { alurPencarian, Keadaan } from './alur-pencarian';\nimport { DaftarTontonan } from './daftar-tontonan';\nimport { FilmApi } from './film-api';\n\n@Component({\n  selector: 'app-root',\n  imports: [AsyncPipe],\n  templateUrl: './app.html',\n})\nexport class App {\n  private api = inject(FilmApi);\n  protected tontonan = inject(DaftarTontonan);\n\n  protected readonly ketikan$ = new Subject<string>();\n  protected readonly ulang$ = new Subject<void>();\n\n  protected readonly keadaan = toSignal(\n    alurPencarian(this.ketikan$, this.ulang$, (q) => this.api.cari(q)),\n    { initialValue: { status: 'awal' } as Keadaan },\n  );\n}\n"
+        },
+        {
+          "id": "film-app-html",
+          "kind": "kode",
+          "name": "src/app/app.html",
+          "lang": "html",
+          "content": "<header>\n  <h1>CariFilm</h1>\n  <label for=\"kata\">Cari judul atau genre</label>\n  <input\n    #kotak\n    id=\"kata\"\n    type=\"search\"\n    autocomplete=\"off\"\n    placeholder=\"Misalnya: hujan, komedi\"\n    (input)=\"ketikan$.next(kotak.value)\"\n  />\n</header>\n\n<main>\n  @let k = keadaan();\n  @let disimpan = tontonan.id$ | async;\n\n  <section aria-label=\"Hasil pencarian\">\n    <p role=\"status\">\n      @switch (k.status) {\n        @case ('awal') {\n          Ketik minimal 2 huruf.\n        }\n        @case ('memuat') {\n          Mencari \"{{ k.q }}\"…\n        }\n        @case ('sukses') {\n          {{ k.film.length ? k.film.length + ' film untuk' : 'Tidak ada film untuk' }} \"{{ k.q }}\".\n        }\n        @case ('gagal') {\n          Pencarian \"{{ k.q }}\" gagal. Server tidak menjawab.\n        }\n      }\n    </p>\n\n    @if (k.status === 'gagal') {\n      <button type=\"button\" (click)=\"ulang$.next()\">Coba lagi</button>\n    }\n\n    @if (k.status === 'sukses') {\n      <ul class=\"kisi\">\n        @for (f of k.film; track f.id) {\n          <li class=\"kartu\">\n            <h2>{{ f.judul }}</h2>\n            <p class=\"info\">{{ f.tahun }} · {{ f.genre }}</p>\n            <p>{{ f.sinopsis }}</p>\n            <button type=\"button\" [attr.aria-pressed]=\"disimpan?.has(f.id)\" (click)=\"tontonan.ubah(f)\">\n              {{ disimpan?.has(f.id) ? 'Tersimpan' : 'Simpan' }}\n              <span class=\"sr\">{{ f.judul }}</span>\n            </button>\n          </li>\n        }\n      </ul>\n    }\n  </section>\n\n  <aside aria-labelledby=\"judul-tontonan\">\n    @let daftar = tontonan.film$ | async;\n    <h2 id=\"judul-tontonan\">Mau ditonton ({{ daftar?.length ?? 0 }})</h2>\n    <ul>\n      @for (f of daftar; track f.id) {\n        <li>\n          <span>{{ f.judul }}</span>\n          <button type=\"button\" (click)=\"tontonan.ubah(f)\">\n            Hapus <span class=\"sr\">{{ f.judul }}</span>\n          </button>\n        </li>\n      } @empty {\n        <li>Belum ada. Tekan \"Simpan\" pada sebuah film.</li>\n      }\n    </ul>\n  </aside>\n</main>\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-ui-batal",
+          "text": "Console menunjukkan dibatalkan: se saat kata diteruskan"
+        },
+        {
+          "id": "film-ui-gagal",
+          "text": "Kata error menampilkan pesan gagal dan aplikasi tetap bisa mencari"
+        },
+        {
+          "id": "film-ui-simpan",
+          "text": "Daftar tontonan bertahan setelah muat ulang"
+        },
+        {
+          "id": "film-ui-hp",
+          "text": "Layar 320 px tidak bergulir ke samping"
+        }
+      ]
+    },
+    {
+      "stage": "uji",
+      "slug": "uji-halaman-pencarian",
+      "title": "Uji halaman dengan server palsu",
+      "est_minutes": 60,
+      "body": "## Tiga lapis tes\n\n![Tes fungsi murni paling banyak dan cepat, tes halaman lebih sedikit, pemeriksaan manual paling atas](sim:piramida-tes)\n\n`film.spec.ts` menguji aturan, `alur-pencarian.spec.ts` menguji waktu, dan `app.spec.ts` menguji yang dilihat pemakai.\n\n## Langkah-langkah\n\n1. Buat `src/app/app.spec.ts`.\n2. Jalankan `npm test -- --watch=false`. Harus **10 tes di 3 berkas**, semuanya lulus.\n3. Tambah satu tes buatanmu, misalnya teks \"Tidak ada film\" saat `cari` mengembalikan daftar kosong.\n4. Commit: `Tes halaman pencarian`.\n\n## Cara membacanya\n\n- `FilmApi` diganti objek palsu lewat `providers`, jadi tes tidak bergantung pada server tiruan dan jedanya.\n- `vi.useFakeTimers()` membuat `debounceTime` dan `retry` berjalan seketika saat waktu dimajukan.\n- Tes memeriksa teks dan isi `localStorage`, bukan variabel di dalam komponen.\n\nKalau `npm test` tidak berhenti, kamu lupa `-- --watch=false`. Tekan `q`.",
+      "materials": [
+        {
+          "id": "film-app-spec",
+          "kind": "kode",
+          "name": "src/app/app.spec.ts",
+          "lang": "ts",
+          "content": "import { TestBed } from '@angular/core/testing';\nimport { of, throwError } from 'rxjs';\nimport { App } from './app';\nimport { appConfig } from './app.config';\nimport { KUNCI } from './daftar-tontonan';\nimport { FilmApi } from './film-api';\n\nconst film = { id: 1, judul: 'Senja di Pelabuhan', tahun: 2019, genre: 'Drama', sinopsis: 'Kapal.' };\n\ndescribe('halaman pencarian', () => {\n  beforeEach(() => {\n    localStorage.clear();\n    vi.useFakeTimers();\n  });\n  afterEach(() => vi.useRealTimers());\n\n  const buka = async (cari: FilmApi['cari']) => {\n    TestBed.configureTestingModule({\n      providers: [appConfig.providers, { provide: FilmApi, useValue: { cari } }],\n    });\n    const fixture = TestBed.createComponent(App);\n    const el: HTMLElement = fixture.nativeElement;\n    const tunggu = async (ms: number) => {\n      await vi.advanceTimersByTimeAsync(ms);\n      fixture.detectChanges();\n    };\n    const ketik = async (teks: string) => {\n      const kotak = el.querySelector<HTMLInputElement>('#kata')!;\n      kotak.value = teks;\n      kotak.dispatchEvent(new Event('input'));\n      await tunggu(300);\n    };\n    await tunggu(0);\n    return { el, ketik, tunggu };\n  };\n\n  it('menampilkan hasil dan menyimpannya ke daftar tontonan', async () => {\n    const { el, ketik, tunggu } = await buka(() => of([film]));\n    await ketik('senja');\n\n    expect(el.querySelector('[role=status]')!.textContent).toContain('1 film untuk \"senja\"');\n    el.querySelector<HTMLButtonElement>('.kartu button')!.click();\n    await tunggu(0);\n\n    expect(el.querySelector('aside')!.textContent).toContain('Mau ditonton (1)');\n    expect(JSON.parse(localStorage.getItem(KUNCI)!)).toEqual([film]);\n  });\n\n  it('menampilkan pesan dan tombol Coba lagi saat gagal', async () => {\n    const { el, ketik, tunggu } = await buka(() => throwError(() => new Error('500')));\n    await ketik('senja');\n    await tunggu(500);\n\n    expect(el.querySelector('[role=status]')!.textContent).toContain('gagal');\n    expect(el.querySelector('section button')!.textContent).toContain('Coba lagi');\n  });\n});\n"
+        },
+        {
+          "id": "film-doc-testing",
+          "kind": "tautan",
+          "name": "Angular: Testing",
+          "url": "https://angular.dev/guide/testing"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-uji-lulus",
+          "text": "Semua tes lulus, termasuk satu tes buatanmu"
+        },
+        {
+          "id": "film-uji-commit",
+          "text": "Commit tes sudah dibuat"
+        }
+      ]
+    },
+    {
+      "stage": "deploy",
+      "slug": "deploy-ke-github-pages",
+      "title": "Deploy ke GitHub Pages lewat Actions",
+      "est_minutes": 50,
+      "body": "## Tes dulu, baru terbit\n\n![Job deploy menunggu job build. Coba buat salah satu langkah gagal dan lihat apa yang dilewati](sim:pipeline-actions)\n\n## Langkah-langkah\n\n1. Buat `.github/workflows/deploy.yml`.\n2. Buat repositori publik kosong bernama `cari-film` di GitHub.\n3. Di repositori itu buka **Settings > Pages**, pada **Source** pilih **GitHub Actions**.\n4. Push:\n\n```bash\ngit add -A\ngit commit -m \"Workflow deploy\"\ngit branch -M main\ngit remote add origin https://github.com/USERNAME/cari-film.git\ngit push -u origin main\n```\n\n5. Buka tab **Actions**. Setelah dua job hijau, alamat situs tampil di job `deploy` (`https://USERNAME.github.io/cari-film/`).\n6. Buka di HP dan ulangi pencarian \"senja\" serta \"error\".\n\n## Yang perlu dipahami\n\n- Situs ada di subfolder, jadi build diberi `--base-href \"/nama-repo/\"`. Tanpa itu JavaScript dan data dicari di tempat yang salah.\n- Action dipatok ke SHA commit, bukan hanya nomor versi, supaya isinya tidak bisa diganti diam-diam.\n- Hak `pages: write` dan `id-token: write` hanya diberikan ke job `deploy`.",
+      "materials": [
+        {
+          "id": "film-workflow",
+          "kind": "kode",
+          "name": ".github/workflows/deploy.yml",
+          "lang": "yaml",
+          "content": "name: Uji dan deploy\n\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: pages\n  cancel-in-progress: true\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0\n        with:\n          node-version: 24\n          cache: npm\n      - run: npm ci\n      - run: npm test -- --watch=false\n      - run: npm run build -- --base-href \"/${{ github.event.repository.name }}/\"\n      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0\n        with:\n          path: dist/cari-film/browser\n\n  deploy:\n    needs: build\n    runs-on: ubuntu-latest\n    permissions:\n      pages: write\n      id-token: write\n    environment:\n      name: github-pages\n      url: ${{ steps.deployment.outputs.page_url }}\n    steps:\n      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n"
+        },
+        {
+          "id": "film-doc-pages",
+          "kind": "tautan",
+          "name": "GitHub Pages: workflow kustom",
+          "url": "https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages"
+        },
+        {
+          "id": "film-doc-ng-deploy",
+          "kind": "tautan",
+          "name": "Angular: deployment",
+          "url": "https://angular.dev/tools/cli/deployment"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-deploy-hijau",
+          "text": "Workflow hijau dan situs terbuka"
+        },
+        {
+          "id": "film-deploy-hp",
+          "text": "Pencarian bekerja di HP"
+        },
+        {
+          "id": "film-deploy-paham",
+          "text": "Kamu tahu fungsi --base-href"
+        }
+      ]
+    },
+    {
+      "stage": "dokumentasi",
+      "slug": "readme-dan-kirim-tautan",
+      "title": "Tulis README dan kirim tautanmu",
+      "est_minutes": 40,
+      "body": "## Ceritakan masalah yang kamu selesaikan\n\nREADME yang baik menjawab: apa ini, coba di mana, bagaimana menjalankannya, dan keputusan apa yang menarik. Untuk proyek ini, bagian terakhir adalah nilai jualmu: **mengapa switchMap**, dan apa yang terjadi tanpa itu.\n\n## Langkah-langkah\n\n1. Isi `README.md`, ganti `USERNAME`, dan tambahkan satu tangkapan layar.\n2. Commit dan push.\n3. Tempel alamat situs atau repositori di halaman ringkasan proyek ini.\n\n## Kalau ingin lanjut\n\n- Tambah saringan genre dan gabungkan dengan kata kunci memakai `combineLatest`.\n- Ganti server tiruan dengan API sungguhan. Hanya `film-api.ts` yang perlu berubah, pipanya tetap.",
+      "materials": [
+        {
+          "id": "film-readme",
+          "kind": "kode",
+          "name": "README.md",
+          "lang": "md",
+          "content": "# CariFilm\n\nPencarian film sambil mengetik dengan Angular 22 dan RxJS.\n\nCoba: https://USERNAME.github.io/cari-film/\n\n## Jalankan\n    npm ci\n    npm start\n    npm test -- --watch=false\n\n## Keputusan\n- debounceTime 300 ms agar tidak meminta di setiap huruf.\n- switchMap agar jawaban basi tidak menimpa hasil terbaru.\n- catchError di dalam switchMap agar satu kegagalan tidak mematikan pencarian.\n\nData film rekaan. Server ditiru oleh interceptor HTTP; ketik \"error\" untuk melihat keadaan gagal.\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "film-doc-readme",
+          "text": "README berisi tautan, cara menjalankan, dan keputusan desain"
+        },
+        {
+          "id": "film-doc-kirim",
+          "text": "Tautan sudah dikirim di halaman ringkasan proyek"
+        }
+      ]
+    }
+  ]
+}
