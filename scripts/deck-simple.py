@@ -5768,7 +5768,7 @@ class WidgetTree(Fit):
         return 0.25
 
 
-STYLES = {"rust": Pcb, "rxjs": Stream, "ngrx": Model, "angular-material": Artboard, "angular-ssr": Island, "terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "dart": Dartboard, "golang": GoPipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
+STYLES = {"csharp": Uml, "aspnet-core": Http, "java": Artisan, "spring-boot": Console, "django": Browser, "rust": Pcb, "rxjs": Stream, "ngrx": Model, "angular-material": Artboard, "angular-ssr": Island, "terraform": Plan, "nginx": Proxy, "prisma": Model, "angular": Tree, "dart": Dartboard, "golang": GoPipeline, "kripto": Cipher, "pentest": Reticle, "soc": Siem, "forensik": Evidence, "pysec": PortScan, "osint": Lens, "malware": Specimen, "grc": Matrix,
           "npm": Tarball, "saas": Tenant, "search": Serp, "abtest": Variant, "realtime": Wire, "extension": Popup, "scraping": Inspector, "events": Stream,"astro": Island, "dl": Network, "graphql": Schema, "websec": Audit, "nuxt": Sfc, "redis": Cli, "rest": Http, "nextjs": FileTree, "mongodb": Document, "ml": Plot, "laravel": Artisan, "mysql": Console, "php": Browser, "analisis-data": Notebook, "mobile-lanjut": Phone, "flutter": WidgetTree, "autentikasi-api": Keycard, "cicd": Pipeline, "uiux": Artboard,
           "basis-data": Table, "kubernetes": Cluster, "monitoring": Dashboard, "oop": Uml, "postgresql": Editorial,
           "tailwind": Chips, "testing": Test, "cloud": Sky,
