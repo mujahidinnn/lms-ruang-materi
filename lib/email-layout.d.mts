@@ -9,4 +9,6 @@ export function emailLayout(o: {
   meta?: string[];
   fallback?: boolean;
   footnote: string;
+  banner?: boolean;
+  extra?: string;
 }): string;
