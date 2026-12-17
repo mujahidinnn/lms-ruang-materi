@@ -1,4 +1,4 @@
-import { ArrowRight, Coffee, Laptop, Map, Megaphone, Share2, Sparkles, Star, UserRound, X } from "lucide-react";
+import { ArrowRight, Bot, Coffee, FlaskConical, FolderOpen, Laptop, Map, Megaphone, Network, Plus, Server, Share2, Sparkles, Star, Target, UserRound, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
@@ -9,7 +9,7 @@ type Notice = { id: string; title: string; body: string; link_url: string | null
 const TONES = ["bg-tile-mint", "bg-tile-peach", "bg-tile-butter", "bg-tile-pink"];
 const SPARK = "M0-10C1-3 3-1 10 0C3 1 1 3 0 10C-1 3-3 1-10 0C-3-1-1-3 0-10Z";
 // The emoji heading only picks the icon; it is never drawn.
-const ICONS: Record<string, typeof Sparkles> = { "🗺": Map, "💻": Laptop, "🧑‍🎨": UserRound, "⭐": Star, "📣": Share2, "☕": Coffee };
+const ICONS: Record<string, typeof Sparkles> = { "🗺": Map, "💻": Laptop, "🧑‍🎨": UserRound, "⭐": Star, "📣": Share2, "☕": Coffee, "🤖": Bot, "🧪": FlaskConical, "⚙": Server, "🎯": Target, "🗂": FolderOpen, "🌐": Network, "➕": Plus };
 
 function Modal({ notice, onClose }: { notice: Notice; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
