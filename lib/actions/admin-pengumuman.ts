@@ -1,5 +1,6 @@
 import { refresh } from "@/lib/request";
 import { z } from "zod";
+import { ICON_NAMES, unknownIcons } from "@/lib/announce-blocks";
 import { announcementHtml, sendEmails } from "@/lib/announce-mail";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/dal";
@@ -10,7 +11,10 @@ type Result = { error?: string; ok?: string };
 const link = z.string().trim().regex(/^(https:\/\/|\/[^/])/, "Tautan harus diawali https:// atau /").or(z.literal(""));
 const content = z.object({
   title: z.string().trim().min(1, "Judul wajib diisi.").max(120, "Judul paling panjang 120 karakter."),
-  body: z.string().trim().min(1, "Isi wajib diisi.").max(2000, "Isi paling panjang 2000 karakter."),
+  body: z.string().trim().min(1, "Isi wajib diisi.").max(2000, "Isi paling panjang 2000 karakter.").superRefine((body, ctx) => {
+    const bad = unknownIcons(body);
+    if (bad.length) ctx.addIssue({ code: "custom", message: `Ikon :${bad[0]}: tidak ada. Pilihan: ${ICON_NAMES.join(", ")}.` });
+  }),
   link,
 });
 const send = content.extend({

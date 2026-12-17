@@ -2,14 +2,15 @@ import { ArrowRight, Bot, Coffee, FlaskConical, FolderOpen, Laptop, Map, Megapho
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { primaryButton, secondaryButton } from "@/components/ui/styles";
-import { announceBlocks } from "@/lib/announce-blocks";
+import { announceBlocks, type IconName } from "@/lib/announce-blocks";
 
 type Notice = { id: string; title: string; body: string; link_url: string | null };
 
 const TONES = ["bg-tile-mint", "bg-tile-peach", "bg-tile-butter", "bg-tile-pink"];
 const SPARK = "M0-10C1-3 3-1 10 0C3 1 1 3 0 10C-1 3-3 1-10 0C-3-1-1-3 0-10Z";
-// The emoji heading only picks the icon; it is never drawn.
-const ICONS: Record<string, typeof Sparkles> = { "🗺": Map, "💻": Laptop, "🧑‍🎨": UserRound, "⭐": Star, "📣": Share2, "☕": Coffee, "🤖": Bot, "🧪": FlaskConical, "⚙": Server, "🎯": Target, "🗂": FolderOpen, "🌐": Network, "➕": Plus };
+const NAMED: Record<IconName, typeof Sparkles> = { map: Map, laptop: Laptop, avatar: UserRound, bintang: Star, bagikan: Share2, kopi: Coffee, bot: Bot, lab: FlaskConical, server: Server, target: Target, folder: FolderOpen, jaringan: Network, plus: Plus };
+// Announcements stored with an emoji heading. The heading only picks the icon.
+const ICONS: Record<string, typeof Sparkles> = { ...NAMED, "🗺": Map, "💻": Laptop, "🧑‍🎨": UserRound, "⭐": Star, "📣": Share2, "☕": Coffee };
 
 function Modal({ notice, onClose }: { notice: Notice; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);

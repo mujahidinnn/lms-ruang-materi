@@ -1,4 +1,4 @@
-import { CTA_LINE } from "@/lib/announce-blocks";
+import { CTA_LINE, ICON_PREFIX } from "@/lib/announce-blocks";
 import { emailLayout } from "@/lib/email-layout.mjs";
 import { SITE_URL } from "@/lib/site";
 
@@ -16,7 +16,7 @@ export function announcementHtml({ title, body, link, chip = "Pengumuman", footn
         .split("\n")
         .map((line) => {
           const m = line.match(CTA_LINE);
-          if (!m) return esc(line);
+          if (!m) return esc(line.replace(ICON_PREFIX, ""));
           const href = m[2].startsWith("/") ? SITE_URL + m[2] : m[2];
           return `<a href="${esc(href)}" style="color:#46681c;font-weight:700;">${esc(m[1])}</a>`;
         })
