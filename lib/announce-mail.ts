@@ -1,4 +1,4 @@
-import { announceBlocks, CTA_LINE, ICON_NAMES } from "@/lib/announce-blocks";
+import { CTA_LINE, ICON_PREFIX } from "@/lib/announce-blocks";
 import { emailLayout } from "@/lib/email-layout.mjs";
 import { SITE_URL } from "@/lib/site";
 
@@ -6,50 +6,30 @@ const FROM = "Ruang Materi <noreply@ruang-materi.my.id>";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const absolute = (path: string) => (path.startsWith("/") ? SITE_URL + path : path);
-const TONES = ["#c8de96", "#ece4b0", "#f2d2c8", "#e2ecc9"];
-
-const lines = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => {
-      const m = line.match(CTA_LINE);
-      return m ? `<a href="${esc(absolute(m[2]))}" style="color:#46681c;font-weight:700;">${esc(m[1])}</a>` : esc(line);
-    })
-    .join("<br>");
-
-// Same layout as the auth emails (lib/email-layout.mjs), with the dashboard
-// modal's cards: see announceBlocks for the body format.
+// Same layout as the auth emails (lib/email-layout.mjs). Blank lines in the
+// body start a new paragraph.
 export function announcementHtml({ title, body, link, chip = "Pengumuman", footnote }: { title: string; body: string; link?: string | null; chip?: string; footnote?: string }) {
-  const blocks = announceBlocks(body);
-  const first = blocks.findIndex((b) => "icon" in b);
-  const lead = blocks.slice(0, first < 0 ? blocks.length : first);
-  const P = '<p style="margin:12px 0 0 0;font-size:16px;line-height:1.65;color:#3a3b35;">';
-  let card = 0;
-  const extra = blocks
-    .slice(lead.length)
-    .map((b) => {
-      if (!("icon" in b)) return `${P}${lines(b.text)}</p>`;
-      // Old emoji headings have no sticker image; the emoji stays in the title.
-      const named = (ICON_NAMES as readonly string[]).includes(b.icon);
-      const icon = named ? `<td width="60" valign="middle"><img src="${SITE_URL}/email/ic-${b.icon}.png" width="48" height="48" alt="" style="display:block;border:0;"></td>` : "";
-      const button = b.cta
-        ? `<p style="margin:14px 0 0 0;"><a href="${esc(absolute(b.cta.url))}" style="display:inline-block;background:#ffffff;color:#0f100d;border:2px solid #0f100d;border-radius:999px;padding:9px 18px;font-size:14px;font-weight:800;text-decoration:none;">${esc(b.cta.label)} &#8594;</a></p>`
-        : "";
-      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;"><tr><td style="background:${TONES[card++ % TONES.length]};border-radius:18px;padding:18px;">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>${icon}<td valign="middle" style="font-size:17px;line-height:1.3;font-weight:800;color:#0f100d;">${named ? "" : `${esc(b.icon)} `}${esc(b.title)}</td></tr></table>
-<p style="margin:10px 0 0 0;font-size:15px;line-height:1.6;color:#23241f;">${lines(b.text)}</p>${button}
-</td></tr></table>`;
-    })
-    .join("");
+  const intro = body
+    .split(/\n{2,}/)
+    .map((p) =>
+      p
+        .split("\n")
+        .map((line) => {
+          const m = line.match(CTA_LINE);
+          if (!m) return esc(line.replace(ICON_PREFIX, ""));
+          const href = m[2].startsWith("/") ? SITE_URL + m[2] : m[2];
+          return `<a href="${esc(href)}" style="color:#46681c;font-weight:700;">${esc(m[1])}</a>`;
+        })
+        .join("<br>"),
+    )
+    .join('</p><p style="margin:12px 0 0 0;font-size:16px;line-height:1.65;color:#3a3b35;">');
+  const url = link ? (link.startsWith("/") ? SITE_URL + link : link) : null;
   return emailLayout({
     site: SITE_URL,
     title: esc(title),
-    intro: lead.map((b) => lines(b.text)).join(`</p>${P}`),
+    intro,
     chip,
-    extra,
-    banner: true,
-    button: link ? { label: "Buka di Ruang Materi", url: esc(absolute(link)) } : undefined,
+    button: url ? { label: "Buka di Ruang Materi", url: esc(url) } : undefined,
     footnote: footnote ?? `Kamu menerima email ini karena punya akun Ruang Materi. Matikan email pengumuman kapan saja di <a href="${SITE_URL}/profil" style="color:#46681c;">pengaturan profil</a>.`,
   });
 }
